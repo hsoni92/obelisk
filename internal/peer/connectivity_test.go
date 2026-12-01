@@ -10,7 +10,9 @@ import (
 	"github.com/hsoni92/obelisk/internal/history"
 )
 
-var t0 = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+// Fixed calendar dates fall outside history retention (24h) once wall clock moves on,
+// so monitor integration tests anchor to "now" at package init.
+var t0 = time.Now().UTC().Truncate(time.Second)
 
 func TestCombinedState(t *testing.T) {
 	now := t0
