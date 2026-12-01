@@ -63,6 +63,7 @@ func NormalizeProjects(projects []Project) []Project {
 			}
 		}
 		p.InstanceIDs = ids
+		NormalizeProjectInstanceDatabases(&p)
 		out = append(out, p)
 	}
 	return out

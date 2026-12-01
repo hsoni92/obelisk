@@ -41,6 +41,11 @@ func BuildProjectDiscovery(
 				_ = st // reserved for future state field on InstanceConnection
 			}
 		}
+		if allowed, scoped := ProjectDatabaseAllowlist(p, key); scoped {
+			if dbInst, _, ok := FindInstanceByTypeAndID(&spec, ic.Type, ic.ID); ok {
+				ic = ScopeInstanceConnection(spec, dbInst, ic, allowed)
+			}
+		}
 		inst = append(inst, InstanceConnectionForAudience(ic, audience))
 	}
 	for _, ref := range p.InstanceIDs {
