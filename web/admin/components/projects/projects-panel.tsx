@@ -33,7 +33,11 @@ import {
   exposureMemberLabel,
   isExposureMemberRef,
 } from "@/lib/project-members";
-import type { ProjectView } from "@/lib/types";
+import {
+  isRelationalInstanceType,
+  relationalDatabaseNamesFromStatus,
+} from "@/lib/relational-databases";
+import type { ProjectView, ServiceInstance } from "@/lib/types";
 import { toast } from "@/lib/toast";
 import { Disclosure } from "@/components/ui/disclosure";
 import { CardHeading } from "@/components/ui/card";
@@ -97,6 +101,9 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
   const [edit, setEdit] = useState<ProjectView | null>(null);
   const [name, setName] = useState("");
   const [members, setMembers] = useState<Set<string>>(() => new Set());
+  const [instanceDatabases, setInstanceDatabases] = useState<
+    Record<string, Set<string>>
+  >({});
   const [discovery, setDiscovery] = useState(false);
   const [tokenReveal, setTokenReveal] = useState<{
     projectId: string;
@@ -114,14 +121,17 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
     }
   }, [createSignal]);
 
+  const statusInstances = status?.instances;
+
   const instances = useMemo(() => {
-    const list = status?.instances ?? [];
+    const list = statusInstances ?? [];
     return list.map((i) => ({
       ref: instanceRef(i.type, i.id),
+      type: i.type,
       label: i.display_name?.trim() || `${i.type}/${i.id}`,
       enabled: i.enabled,
     }));
-  }, [status?.instances]);
+  }, [statusInstances]);
 
   const exposureMembers = useMemo(
     () => [
@@ -141,18 +151,82 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
     [mail, openRouter],
   );
 
+  function databaseSelectionForProject(
+    p: ProjectView,
+    instList: ServiceInstance[] | undefined,
+  ): Record<string, Set<string>> {
+    const dbMap: Record<string, Set<string>> = {};
+    for (const ref of p.instance_ids ?? []) {
+      const names = relationalDatabaseNamesFromStatus(instList, ref);
+      if (names.length === 0) continue;
+      const scoped = p.instance_databases?.[ref];
+      dbMap[ref] =
+        scoped?.length && scoped.length > 0
+          ? new Set(scoped.map((n) => n.toLowerCase()))
+          : new Set(names);
+    }
+    return dbMap;
+  }
+
   function resetForm(p?: ProjectView) {
     setEdit(p ?? null);
     setName(p?.name ?? "");
     setMembers(new Set(p?.instance_ids ?? []));
+    setInstanceDatabases(p ? databaseSelectionForProject(p, statusInstances) : {});
     setDiscovery(p?.discovery_enabled ?? false);
     if (!p) setTokenReveal(null);
+  }
+
+  function toggleMember(ref: string, type: string, on: boolean) {
+    const next = new Set(members);
+    const nextDb = { ...instanceDatabases };
+    if (on) {
+      next.add(ref);
+      if (isRelationalInstanceType(type)) {
+        const names = relationalDatabaseNamesFromStatus(statusInstances, ref);
+        nextDb[ref] = new Set(names.length > 0 ? [names[0]!] : ["default"]);
+      }
+    } else {
+      next.delete(ref);
+      delete nextDb[ref];
+    }
+    setMembers(next);
+    setInstanceDatabases(nextDb);
+  }
+
+  function toggleInstanceDatabase(ref: string, db: string, on: boolean) {
+    const cur = new Set(instanceDatabases[ref] ?? []);
+    if (on) cur.add(db.toLowerCase());
+    else cur.delete(db.toLowerCase());
+    setInstanceDatabases({ ...instanceDatabases, [ref]: cur });
+  }
+
+  function buildInstanceDatabasesPayload(): Record<string, string[]> | null {
+    const out: Record<string, string[]> = {};
+    for (const ref of members) {
+      if (isExposureMemberRef(ref)) continue;
+      const slash = ref.indexOf("/");
+      if (slash < 0) continue;
+      const type = ref.slice(0, slash);
+      if (!isRelationalInstanceType(type)) continue;
+      const selected = [...(instanceDatabases[ref] ?? [])].sort();
+      if (selected.length === 0) {
+        return null;
+      }
+      out[ref] = selected;
+    }
+    return out;
   }
 
   async function save() {
     const n = name.trim();
     if (!n) {
       toast.error("Name required");
+      return;
+    }
+    const instance_databases = buildInstanceDatabasesPayload();
+    if (instance_databases === null) {
+      toast.error("Select at least one database for each relational instance");
       return;
     }
     setBusy(true);
@@ -164,6 +238,7 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
           body: {
             name: n,
             instance_ids,
+            instance_databases,
             discovery_enabled: discovery,
           },
         }).unwrap();
@@ -172,6 +247,7 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
         await createProject({
           name: n,
           instance_ids,
+          instance_databases,
           discovery_enabled: discovery,
         }).unwrap();
         toast.success("Project created");
@@ -411,34 +487,69 @@ curl -sS \\
               <legend className="px-0 text-sm font-medium">
                 Data service instances
               </legend>
-              <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border border-border p-3">
+              <p className="text-xs text-muted-foreground">
+                For PostgreSQL, MySQL, and MongoDB, choose which logical
+                databases discovery may expose (defaults to bootstrap only).
+              </p>
+              <div className="max-h-52 space-y-3 overflow-y-auto rounded-md border border-border p-3">
                 {instances.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
                     No instances yet — create them under Services.
                   </p>
                 ) : (
-                  instances.map((inst) => (
-                    <label
-                      key={inst.ref}
-                      className="flex cursor-pointer items-center gap-2 text-sm"
-                    >
-                      <Checkbox
-                        checked={members.has(inst.ref)}
-                        onCheckedChange={(on) => {
-                          const next = new Set(members);
-                          if (on) next.add(inst.ref);
-                          else next.delete(inst.ref);
-                          setMembers(next);
-                        }}
-                      />
-                      <span
-                        className={inst.enabled ? "" : "text-muted-foreground"}
-                      >
-                        {inst.label}
-                        {!inst.enabled ? " (disabled)" : ""}
-                      </span>
-                    </label>
-                  ))
+                  instances.map((inst) => {
+                    const member = members.has(inst.ref);
+                    const dbNames = relationalDatabaseNamesFromStatus(
+                      statusInstances,
+                      inst.ref,
+                    );
+                    const showDbPicker =
+                      member &&
+                      isRelationalInstanceType(inst.type) &&
+                      dbNames.length > 0;
+                    const selected = instanceDatabases[inst.ref];
+                    return (
+                      <div key={inst.ref} className="space-y-1.5">
+                        <label className="flex cursor-pointer items-center gap-2 text-sm">
+                          <Checkbox
+                            checked={member}
+                            onCheckedChange={(on) =>
+                              toggleMember(inst.ref, inst.type, !!on)
+                            }
+                          />
+                          <span
+                            className={
+                              inst.enabled ? "" : "text-muted-foreground"
+                            }
+                          >
+                            {inst.label}
+                            {!inst.enabled ? " (disabled)" : ""}
+                          </span>
+                        </label>
+                        {showDbPicker ? (
+                          <div className="ml-6 space-y-1 border-l border-border/70 pl-3">
+                            <p className="text-[11px] text-muted-foreground">
+                              Logical databases
+                            </p>
+                            {dbNames.map((db) => (
+                              <label
+                                key={db}
+                                className="flex cursor-pointer items-center gap-2 text-xs"
+                              >
+                                <Checkbox
+                                  checked={selected?.has(db) ?? false}
+                                  onCheckedChange={(on) =>
+                                    toggleInstanceDatabase(inst.ref, db, !!on)
+                                  }
+                                />
+                                <code className="text-[11px]">{db}</code>
+                              </label>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </fieldset>

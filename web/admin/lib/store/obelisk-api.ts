@@ -188,7 +188,12 @@ export const obeliskApi = createApi({
     }),
     createProject: builder.mutation<
       ProjectView,
-      { name: string; instance_ids?: string[]; discovery_enabled?: boolean }
+      {
+        name: string;
+        instance_ids?: string[];
+        instance_databases?: Record<string, string[]>;
+        discovery_enabled?: boolean;
+      }
     >({
       query: (body) => ({
         url: "/projects",
@@ -204,6 +209,7 @@ export const obeliskApi = createApi({
         body: {
           name?: string;
           instance_ids?: string[];
+          instance_databases?: Record<string, string[]>;
           discovery_enabled?: boolean;
         };
       }

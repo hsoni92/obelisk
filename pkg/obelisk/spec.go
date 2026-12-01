@@ -108,6 +108,9 @@ type Project struct {
 	ID               string   `yaml:"id" json:"id"`
 	Name             string   `yaml:"name" json:"name"`
 	InstanceIDs      []string `yaml:"instance_ids,omitempty" json:"instance_ids,omitempty"`
+	// InstanceDatabases scopes logical DB names per instance ref (type/id). When unset for
+	// a member, discovery includes every logical database on that instance.
+	InstanceDatabases map[string][]string `yaml:"instance_databases,omitempty" json:"instance_databases,omitempty"`
 	DiscoveryEnabled bool     `yaml:"discovery_enabled,omitempty" json:"discovery_enabled,omitempty"`
 	// Deprecated: ignored after migration; was never wired to the UI.
 	PostgresDB string `yaml:"postgres_db,omitempty" json:"-"`

@@ -141,6 +141,8 @@ export type ProjectView = {
   id: string;
   name: string;
   instance_ids?: string[];
+  /** Logical databases to expose per instance ref (type/id); omitted means all DBs. */
+  instance_databases?: Record<string, string[]>;
   discovery_enabled: boolean;
   discovery_configured: boolean;
   /** Path on the admin/Kong HTTP edge (remote clients). */

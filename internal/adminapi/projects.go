@@ -17,10 +17,11 @@ import (
 )
 
 type projectView struct {
-	ID                        string   `json:"id"`
-	Name                      string   `json:"name"`
-	InstanceIDs               []string `json:"instance_ids,omitempty"`
-	DiscoveryEnabled          bool     `json:"discovery_enabled"`
+	ID                        string              `json:"id"`
+	Name                      string              `json:"name"`
+	InstanceIDs               []string            `json:"instance_ids,omitempty"`
+	InstanceDatabases         map[string][]string `json:"instance_databases,omitempty"`
+	DiscoveryEnabled          bool                `json:"discovery_enabled"`
 	DiscoveryConfigured       bool     `json:"discovery_configured"`
 	DiscoveryURL              string   `json:"discovery_url,omitempty"`
 	DiscoveryURLInCluster     string   `json:"discovery_url_in_cluster,omitempty"`
@@ -32,6 +33,7 @@ func (s *Server) enrichProjectView(cfg string, p obelisk.Project) projectView {
 		ID:               p.ID,
 		Name:             p.Name,
 		InstanceIDs:      append([]string(nil), p.InstanceIDs...),
+		InstanceDatabases: cloneInstanceDatabases(p.InstanceDatabases),
 		DiscoveryEnabled: p.DiscoveryEnabled,
 	}
 	if p.DiscoveryEnabled {
@@ -58,10 +60,22 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
+func cloneInstanceDatabases(m map[string][]string) map[string][]string {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(m))
+	for k, v := range m {
+		out[k] = append([]string(nil), v...)
+	}
+	return out
+}
+
 type createProjectRequest struct {
-	Name             string   `json:"name"`
-	InstanceIDs      []string `json:"instance_ids"`
-	DiscoveryEnabled *bool    `json:"discovery_enabled"`
+	Name              string              `json:"name"`
+	InstanceIDs       []string            `json:"instance_ids"`
+	InstanceDatabases map[string][]string `json:"instance_databases"`
+	DiscoveryEnabled  *bool               `json:"discovery_enabled"`
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
@@ -84,14 +98,19 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := obelisk.Project{
-		ID:          obelisk.NewProjectID(),
-		Name:        name,
-		InstanceIDs: req.InstanceIDs,
+		ID:                obelisk.NewProjectID(),
+		Name:              name,
+		InstanceIDs:       req.InstanceIDs,
+		InstanceDatabases: req.InstanceDatabases,
 	}
 	if req.DiscoveryEnabled != nil {
 		p.DiscoveryEnabled = *req.DiscoveryEnabled
 	}
 	if err := obelisk.ValidateProjectInstanceRefs(spec, p); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := obelisk.ValidateProjectDatabaseScopes(spec, p); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -112,9 +131,10 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 }
 
 type patchProjectRequest struct {
-	Name             *string  `json:"name"`
-	InstanceIDs      []string `json:"instance_ids"`
-	DiscoveryEnabled *bool    `json:"discovery_enabled"`
+	Name              *string             `json:"name"`
+	InstanceIDs       []string            `json:"instance_ids"`
+	InstanceDatabases map[string][]string `json:"instance_databases"`
+	DiscoveryEnabled  *bool               `json:"discovery_enabled"`
 }
 
 func (s *Server) handlePatchProject(w http.ResponseWriter, r *http.Request) {
@@ -154,10 +174,17 @@ func (s *Server) handlePatchProject(w http.ResponseWriter, r *http.Request) {
 	if req.InstanceIDs != nil {
 		p.InstanceIDs = req.InstanceIDs
 	}
+	if req.InstanceDatabases != nil {
+		p.InstanceDatabases = req.InstanceDatabases
+	}
 	if req.DiscoveryEnabled != nil {
 		p.DiscoveryEnabled = *req.DiscoveryEnabled
 	}
 	if err := obelisk.ValidateProjectInstanceRefs(spec, *p); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := obelisk.ValidateProjectDatabaseScopes(spec, *p); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
