@@ -213,6 +213,13 @@ export function ConfigureInstanceDialog({
       const password = String(data.get("password") || "");
       if (username) body.username = username;
       if (password) body.password = password;
+    } else if (instance.type === "forgejo") {
+      const username = String(data.get("username") || "").trim();
+      const password = String(data.get("password") || "");
+      const secret_key = String(data.get("secret_key") || "");
+      if (username) body.username = username;
+      if (password) body.password = password;
+      if (secret_key) body.secret_key = secret_key;
     }
     if (Object.keys(body).length > 0) {
       patch.credentials = body;
@@ -348,12 +355,25 @@ export function ConfigureInstanceDialog({
                 </>
               )}
               {instance.type === "forgejo" && (
-                <Field
-                  label="Secret key"
-                  name="secret_key"
-                  type="password"
-                  placeholder="Leave blank to keep current"
-                />
+                <>
+                  <Field
+                    label="Admin username"
+                    name="username"
+                    defaultValue={instance.credentials.username || "obelisk"}
+                  />
+                  <Field
+                    label="Admin password"
+                    name="password"
+                    type="password"
+                    placeholder="Leave blank to keep current"
+                  />
+                  <Field
+                    label="Secret key"
+                    name="secret_key"
+                    type="password"
+                    placeholder="Leave blank to keep current (instance crypto)"
+                  />
+                </>
               )}
             </div>
 

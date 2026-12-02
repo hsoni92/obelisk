@@ -1,0 +1,46 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-bootstrap
+data:
+  bootstrap.sh: |
+    #!/bin/sh
+    set -eu
+    MARKER=/data/.obelisk-forgejo-bootstrapped
+    if [ -f "$MARKER" ]; then
+      exit 0
+    fi
+    mkdir -p /data/gitea/conf /data/git/repositories
+    chown -R 1000:1000 /data
+
+    if command -v forgejo >/dev/null 2>&1; then
+      BIN=forgejo
+    elif command -v gitea >/dev/null 2>&1; then
+      BIN=gitea
+    else
+      BIN=/usr/local/bin/gitea
+    fi
+
+    run_as_git() {
+      if command -v su-exec >/dev/null 2>&1; then
+        su-exec git:git "$@"
+      else
+        su -s /bin/sh git -c "$*"
+      fi
+    }
+
+    # Write env (FORGEJO__*) into app.ini before migrate.
+    run_as_git "$BIN" config environment-to-ini
+    run_as_git "$BIN" migrate
+
+    admin_user="${FORGEJO_ADMIN_USER:-obelisk}"
+    if ! run_as_git "$BIN" admin user list 2>/dev/null | grep -qw "${admin_user}"; then
+      run_as_git "$BIN" admin user create --admin \
+        --username "${admin_user}" \
+        --password "${FORGEJO_ADMIN_PASSWORD}" \
+        --email "${FORGEJO_ADMIN_EMAIL:-${admin_user}@obelisk.local}" \
+        --must-change-password=false
+    fi
+
+    touch "$MARKER"
+    chown 1000:1000 "$MARKER"

@@ -338,7 +338,19 @@ func instanceUse(spec Spec, inst ServiceInstance, ic InstanceConnection) string 
 		if ic.ForgejoHTTP == "" {
 			return ""
 		}
-		return fmt.Sprintf("FORGEJO_URL=%s", strings.TrimRight(ic.ForgejoHTTP, "/"))
+		user := strings.TrimSpace(inst.Credentials.Username)
+		if user == "" {
+			user = "obelisk"
+		}
+		pass := strings.TrimSpace(inst.Credentials.Password)
+		lines := []string{
+			fmt.Sprintf("FORGEJO_URL=%s", strings.TrimRight(ic.ForgejoHTTP, "/")),
+			fmt.Sprintf("FORGEJO_ADMIN_USER=%s", user),
+		}
+		if pass != "" {
+			lines = append(lines, fmt.Sprintf("FORGEJO_ADMIN_PASSWORD=%s", pass))
+		}
+		return strings.Join(lines, "\n")
 	case "bunqueue":
 		if ic.BunqueueTCP == "" {
 			return ""

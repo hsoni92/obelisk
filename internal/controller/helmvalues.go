@@ -28,7 +28,10 @@ func writeInstanceValues(vpsEdge, edgeTLSReady bool, inst obelisk.ServiceInstanc
 	case "searxng":
 		creds["secretKey"] = inst.Credentials.SecretKey
 	case "forgejo":
+		creds["username"] = inst.Credentials.Username
+		creds["password"] = inst.Credentials.Password
 		creds["secretKey"] = inst.Credentials.SecretKey
+		creds["internalToken"] = inst.Credentials.AccessKey
 	case "redpanda":
 		creds["username"] = inst.Credentials.Username
 		creds["password"] = inst.Credentials.Password
@@ -61,6 +64,11 @@ func writeInstanceValues(vpsEdge, edgeTLSReady bool, inst obelisk.ServiceInstanc
 		}
 	}
 	if inst.Type == "forgejo" && inst.Enabled {
+		if h := obelisk.PublicEdgeHost(inst); h != "" {
+			vals["serverDomain"] = h
+		} else {
+			vals["serverDomain"] = inst.ReleaseName()
+		}
 		if vpsEdge && obelisk.AdminUIEdgeEnabled(inst) {
 			if u := obelisk.PublicHTTPEdgeURL(inst); u != "" {
 				vals["rootURL"] = strings.TrimRight(u, "/") + "/"

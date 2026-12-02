@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/credentials"
 	"github.com/hsoni92/obelisk/internal/exposure"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
@@ -201,6 +202,9 @@ func (r *Reconciler) helmUpgradeInstance(ctx context.Context, vpsEdge bool, inst
 	ns := r.Namespace
 	if ns == "" {
 		ns = "obelisk"
+	}
+	if inst.Type == "forgejo" {
+		inst.Credentials = credentials.MergeInstanceCredentials(ctx, ns, inst)
 	}
 	valuesPath, cleanup, err := writeInstanceValues(vpsEdge, r.edgeTLSSecretReady(ctx), inst)
 	if err != nil {
