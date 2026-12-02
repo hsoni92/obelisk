@@ -59,10 +59,8 @@ spec:
               port: http
             initialDelaySeconds: 30
             periodSeconds: 15
-          securityContext:
-            runAsUser: 1000
-            runAsGroup: 1000
-            allowPrivilegeEscalation: false
+          # Forgejo's image starts s6 as root, then drops to USER_UID/USER_GID. Forcing
+          # runAsUser here breaks the entrypoint with "s6-svscan: Permission denied".
           volumeMounts:
             - name: data
               mountPath: /data
