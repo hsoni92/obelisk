@@ -54,6 +54,19 @@ spec:
             - name: bootstrap-script
               mountPath: /scripts
               readOnly: true
+        # Runs every pod schedule (not on main-container restarts). Ensures git data
+        # stays owned by UID 1000 when the Forgejo image touches /data as root.
+        - name: git-data-perms
+          image: alpine:3.20
+          command:
+            - sh
+            - -c
+            - mkdir -p /data/git/.ssh /data/git/repositories && chown -R 1000:1000 /data && chmod 700 /data/git/.ssh 2>/dev/null || true
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: data
+              mountPath: /data
       containers:
         - name: forgejo
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
