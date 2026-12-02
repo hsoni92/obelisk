@@ -19,6 +19,7 @@ export const SERVICE_TYPES = [
   "unimeter",
   "bunqueue",
   "browserless",
+  "forgejo",
 ] as const;
 
 export const SERVICE_STATES = [
@@ -44,6 +45,7 @@ export const SERVICE_TYPE_LABEL: Record<(typeof SERVICE_TYPES)[number], string> 
     unimeter: "Unimeter",
     bunqueue: "bunqueue",
     browserless: "Browserless",
+    forgejo: "Forgejo",
   };
 
 export function defaultServicesFilters(): SurfaceFilterState {

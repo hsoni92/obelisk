@@ -39,6 +39,7 @@ import {
   Activity,
   ListOrdered,
   Globe,
+  GitBranch,
 } from "lucide-react";
 import * as React from "react";
 
@@ -51,15 +52,23 @@ const BACKUP_RESTORE_TYPES: InstanceType[] = [
   "mongodb",
   "rustfs",
   "qdrant",
+  "forgejo",
 ];
 
-type Category = "Databases" | "Vector & search" | "Object storage" | "Cache & messaging" | "Metering";
+type Category =
+  | "Databases"
+  | "Vector & search"
+  | "Object storage"
+  | "Cache & messaging"
+  | "Metering"
+  | "Dev tools";
 
 const CATEGORY_ORDER: Category[] = [
   "Databases",
   "Vector & search",
   "Object storage",
   "Cache & messaging",
+  "Dev tools",
   "Metering",
 ];
 
@@ -81,6 +90,7 @@ const TYPES: {
   { id: "bunqueue", label: "bunqueue", desc: "Bun job queue · TCP 6789 / HTTP 6790.", category: "Cache & messaging", icon: ListOrdered },
   { id: "browserless", label: "Browserless", desc: "Headless Chromium over HTTP/WebSocket · 1 vCPU / 1 GiB cap.", category: "Vector & search", icon: Globe },
   { id: "unimeter", label: "Unimeter", desc: "Usage metering and billing events.", category: "Metering", icon: Activity },
+  { id: "forgejo", label: "Forgejo", desc: "Self-hosted Git forge (HTTP UI). Admin web access is off until you enable it in Configure.", category: "Dev tools", icon: GitBranch },
 ];
 
 export type CreateInstanceInput = {

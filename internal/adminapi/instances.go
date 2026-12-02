@@ -24,12 +24,13 @@ type instanceDeploymentView struct {
 
 type instanceView struct {
 	obelisk.ServiceInstance
-	State      string                 `json:"state"`
-	ReasonCode string                 `json:"reason_code,omitempty"`
-	Reason     string                 `json:"reason,omitempty"`
-	Origin     string                 `json:"origin,omitempty"` // local | federated
-	PeerID     string                 `json:"peer_id,omitempty"`
-	Deployment instanceDeploymentView `json:"deployment"`
+	State      string                     `json:"state"`
+	ReasonCode string                     `json:"reason_code,omitempty"`
+	Reason     string                     `json:"reason,omitempty"`
+	Origin     string                     `json:"origin,omitempty"` // local | federated
+	PeerID     string                     `json:"peer_id,omitempty"`
+	AdminUI    obelisk.InstanceAdminUIView `json:"admin_ui"`
+	Deployment instanceDeploymentView     `json:"deployment"`
 }
 
 type createInstanceFromBackup struct {
@@ -50,10 +51,15 @@ type patchInstanceBackupRequest struct {
 	ClearPolicyOverride *bool                                 `json:"clear_policy_override,omitempty"`
 }
 
+type patchInstanceAdminUIRequest struct {
+	EdgeEnabled *bool `json:"edge_enabled,omitempty"`
+}
+
 type patchInstanceRequest struct {
 	Type        *string                      `json:"type,omitempty"`
 	DisplayName *string                      `json:"display_name,omitempty"`
 	Enabled     *bool                        `json:"enabled,omitempty"`
+	AdminUI     *patchInstanceAdminUIRequest `json:"admin_ui,omitempty"`
 	Backup      *patchInstanceBackupRequest  `json:"backup,omitempty"`
 	Credentials *obelisk.InstanceCredentials `json:"credentials,omitempty"`
 }
@@ -70,6 +76,7 @@ func enrichInstanceView(inst obelisk.ServiceInstance, state string, spec obelisk
 	view := instanceView{
 		ServiceInstance: maskInstance(inst),
 		State:           state,
+		AdminUI:         obelisk.BuildInstanceAdminUIView(spec, inst),
 		Deployment: instanceDeploymentView{
 			Release:   inst.ReleaseName(),
 			Namespace: instanceNamespace(),
@@ -295,6 +302,11 @@ func (s *Server) handlePatchInstance(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Enabled != nil {
 		inst.Enabled = *req.Enabled
+	}
+	if req.AdminUI != nil && obelisk.ServiceTypeHasAdminUI(inst.Type) {
+		if req.AdminUI.EdgeEnabled != nil {
+			inst.AdminUI.EdgeEnabled = req.AdminUI.EdgeEnabled
+		}
 	}
 	if req.Backup != nil {
 		if req.Backup.Enabled != nil {

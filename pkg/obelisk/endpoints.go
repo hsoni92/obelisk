@@ -38,6 +38,8 @@ type InstanceConnection struct {
 	BunqueueHealthHTTP string               `json:"bunqueue_health_http,omitempty"`
 	BrowserlessHTTP    string               `json:"browserless_http,omitempty"`
 	BrowserlessWS      string               `json:"browserless_ws,omitempty"`
+	ForgejoHTTP        string               `json:"forgejo_http,omitempty"`
+	AdminUIHTTP        string               `json:"admin_ui_http,omitempty"`
 	KafkaBootstrap     string               `json:"kafka_bootstrap,omitempty"`
 	SchemaRegistryHTTP string               `json:"schema_registry_http,omitempty"`
 	Databases          []DatabaseConnection `json:"databases,omitempty"`
@@ -86,7 +88,9 @@ func BuildConnections(spec Spec, states map[string]string) Connections {
 		}
 		if vpsEdge {
 			if h := PublicEdgeHost(inst); h != "" {
-				ic.PublicPath = h
+				if !HTTPEdgeRequiresAdminUIEnabled(inst.Type) || AdminUIEdgeEnabled(inst) {
+					ic.PublicPath = h
+				}
 			}
 		} else if p := PublicHTTPPath(inst); p != "" {
 			ic.PublicPath = p
@@ -156,18 +160,18 @@ func BuildConnections(spec Spec, states map[string]string) Connections {
 				ic.S3HTTP = PublicS3Endpoint(inst)
 			}
 		case "qdrant":
-			if vpsEdge {
+			if vpsEdge && AdminUIEdgeEnabled(inst) {
 				ic.QdrantHTTP = PublicHTTPEdgeURL(inst)
 				ic.QdrantGRPC = ""
 			} else {
-				ic.QdrantHTTP = fmt.Sprintf("http://%s:6333", host)
-				ic.QdrantGRPC = fmt.Sprintf("%s:6334", host)
+				ic.QdrantHTTP = fmt.Sprintf("http://%s:6333", inst.ReleaseName())
+				ic.QdrantGRPC = fmt.Sprintf("%s:6334", inst.ReleaseName())
 			}
 		case "searxng":
-			if vpsEdge {
+			if vpsEdge && AdminUIEdgeEnabled(inst) {
 				ic.SearXNGHTTP = PublicHTTPEdgeURL(inst)
 			} else {
-				ic.SearXNGHTTP = fmt.Sprintf("http://%s:8080", host)
+				ic.SearXNGHTTP = fmt.Sprintf("http://%s:8080", inst.ReleaseName())
 			}
 		case "redpanda":
 			bootstrapHost := host
@@ -189,12 +193,12 @@ func BuildConnections(spec Spec, states map[string]string) Connections {
 			ic.UnimeterAPI = fmt.Sprintf("%s:7001", apiHost)
 			ic.UnimeterHealthHTTP = fmt.Sprintf("http://%s:9090/health", healthHost)
 		case "browserless":
-			if vpsEdge {
+			if vpsEdge && AdminUIEdgeEnabled(inst) {
 				ic.BrowserlessHTTP = PublicHTTPEdgeURL(inst)
 				ic.BrowserlessWS = strings.Replace(ic.BrowserlessHTTP, "http://", "ws://", 1)
 			} else {
-				ic.BrowserlessHTTP = fmt.Sprintf("http://%s:3000", host)
-				ic.BrowserlessWS = fmt.Sprintf("ws://%s:3000", host)
+				ic.BrowserlessHTTP = fmt.Sprintf("http://%s:3000", inst.ReleaseName())
+				ic.BrowserlessWS = fmt.Sprintf("ws://%s:3000", inst.ReleaseName())
 			}
 		case "bunqueue":
 			queueHost := host
@@ -212,6 +216,19 @@ func BuildConnections(spec Spec, states map[string]string) Connections {
 			ic.BunqueueTCP = fmt.Sprintf("%s:6789", queueHost)
 			if ic.BunqueueHealthHTTP == "" {
 				ic.BunqueueHealthHTTP = fmt.Sprintf("http://%s:6790/health", healthHost)
+			}
+		case "forgejo":
+			if vpsEdge && AdminUIEdgeEnabled(inst) {
+				ic.ForgejoHTTP = PublicHTTPEdgeURL(inst)
+			} else {
+				ic.ForgejoHTTP = fmt.Sprintf("http://%s:3000", inst.ReleaseName())
+			}
+		}
+		if ui := BuildInstanceAdminUIView(spec, inst); ui.Available {
+			if ui.EdgeEnabled && ui.PublicURL != "" {
+				ic.AdminUIHTTP = strings.TrimRight(ui.PublicURL, "/")
+			} else if ui.InClusterURL != "" {
+				ic.AdminUIHTTP = strings.TrimRight(ui.InClusterURL, "/")
 			}
 		}
 		if IsRelationalEngine(inst.Type) {
@@ -317,6 +334,11 @@ func instanceUse(spec Spec, inst ServiceInstance, ic InstanceConnection) string 
 			lines = append(lines, fmt.Sprintf("BROWSERLESS_TOKEN=%s", tok))
 		}
 		return strings.Join(lines, "\n")
+	case "forgejo":
+		if ic.ForgejoHTTP == "" {
+			return ""
+		}
+		return fmt.Sprintf("FORGEJO_URL=%s", strings.TrimRight(ic.ForgejoHTTP, "/"))
 	case "bunqueue":
 		if ic.BunqueueTCP == "" {
 			return ""

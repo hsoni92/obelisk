@@ -65,7 +65,7 @@ func credentialsComplete(typ string, c obelisk.InstanceCredentials) bool {
 		return strings.TrimSpace(c.AccessKey) != ""
 	case "browserless":
 		return strings.TrimSpace(c.AccessKey) != ""
-	case "searxng":
+	case "searxng", "forgejo":
 		return strings.TrimSpace(c.SecretKey) != ""
 	case "redpanda":
 		return strings.TrimSpace(c.Username) != "" && strings.TrimSpace(c.Password) != ""
@@ -89,7 +89,7 @@ func secretKeysForType(typ string) map[string]string {
 		return map[string]string{"access_key": "apiKey"}
 	case "browserless":
 		return map[string]string{"access_key": "token"}
-	case "searxng":
+	case "searxng", "forgejo":
 		return map[string]string{"secret_key": "secretKey"}
 	case "redpanda":
 		return map[string]string{

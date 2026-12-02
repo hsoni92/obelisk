@@ -21,9 +21,10 @@ type InstanceCredentials struct {
 type ServiceInstance struct {
 	// ID is the immutable route slug (e.g. calm-otter) used in edge hostnames and Helm release names.
 	ID          string                 `yaml:"id" json:"id"`
-	Type        string                 `yaml:"type" json:"type"` // postgres | mysql | mongodb | redis | rustfs | qdrant | searxng | redpanda | unimeter | bunqueue | browserless
+	Type        string                 `yaml:"type" json:"type"` // postgres | mysql | mongodb | redis | rustfs | qdrant | searxng | redpanda | unimeter | bunqueue | browserless | forgejo
 	DisplayName string                 `yaml:"display_name,omitempty" json:"display_name,omitempty"`
 	Enabled     bool                   `yaml:"enabled" json:"enabled"`
+	AdminUI     InstanceAdminUISettings `yaml:"admin_ui,omitempty" json:"-"`
 	Backup      InstanceBackupSettings `yaml:"backup,omitempty" json:"backup,omitempty"`
 	Credentials InstanceCredentials    `yaml:"credentials" json:"credentials"`
 	// Databases lists extra logical DBs beyond BootstrapDatabaseName (relational engines only).
@@ -70,6 +71,10 @@ func DefaultCredentialsForType(typ string) InstanceCredentials {
 	case "browserless":
 		return InstanceCredentials{
 			AccessKey: randomDevSecret(32),
+		}
+	case "forgejo":
+		return InstanceCredentials{
+			SecretKey: randomDevSecret(32),
 		}
 	case "redpanda":
 		return InstanceCredentials{
@@ -132,10 +137,10 @@ func SlugID(s string) string {
 
 func ValidateServiceType(typ string) error {
 	switch typ {
-	case "postgres", "mysql", "mongodb", "redis", "rustfs", "qdrant", "searxng", "redpanda", "unimeter", "bunqueue", "browserless":
+	case "postgres", "mysql", "mongodb", "redis", "rustfs", "qdrant", "searxng", "redpanda", "unimeter", "bunqueue", "browserless", "forgejo":
 		return nil
 	default:
-		return fmt.Errorf("type must be postgres, mysql, mongodb, redis, rustfs, qdrant, searxng, redpanda, unimeter, bunqueue, or browserless")
+		return fmt.Errorf("type must be postgres, mysql, mongodb, redis, rustfs, qdrant, searxng, redpanda, unimeter, bunqueue, browserless, or forgejo")
 	}
 }
 
@@ -214,6 +219,9 @@ func NormalizeInstances(spec *Spec) {
 		}
 		if spec.Services.Browserless.Enabled {
 			spec.Instances = append(spec.Instances, legacyInstance("browserless", "default", spec))
+		}
+		if spec.Services.Forgejo.Enabled {
+			spec.Instances = append(spec.Instances, legacyInstance("forgejo", "default", spec))
 		}
 	}
 	for i := range spec.Instances {
@@ -307,6 +315,8 @@ func legacyInstance(typ, id string, spec *Spec) ServiceInstance {
 		enabled = spec.Services.Bunqueue.Enabled
 	case "browserless":
 		enabled = spec.Services.Browserless.Enabled
+	case "forgejo":
+		enabled = spec.Services.Forgejo.Enabled
 	}
 	return ServiceInstance{
 		ID:          id,
@@ -331,6 +341,7 @@ func SyncLegacyServiceFlags(spec *Spec) {
 	spec.Services.Unimeter.Enabled = anyInstanceEnabled(spec, "unimeter")
 	spec.Services.Bunqueue.Enabled = anyInstanceEnabled(spec, "bunqueue")
 	spec.Services.Browserless.Enabled = anyInstanceEnabled(spec, "browserless")
+	spec.Services.Forgejo.Enabled = anyInstanceEnabled(spec, "forgejo")
 }
 
 func anyInstanceEnabled(spec *Spec, typ string) bool {

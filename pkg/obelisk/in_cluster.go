@@ -46,6 +46,7 @@ type ConnectionBlock struct {
 	BunqueueHealthHTTP string               `json:"bunqueue_health_http,omitempty"`
 	BrowserlessHTTP    string               `json:"browserless_http,omitempty"`
 	BrowserlessWS      string               `json:"browserless_ws,omitempty"`
+	ForgejoHTTP        string               `json:"forgejo_http,omitempty"`
 	KafkaBootstrap     string               `json:"kafka_bootstrap,omitempty"`
 	SchemaRegistryHTTP string               `json:"schema_registry_http,omitempty"`
 	Databases          []DatabaseConnection `json:"databases,omitempty"`
@@ -143,6 +144,8 @@ func buildInClusterBlock(spec Spec, inst ServiceInstance, namespace string) Conn
 	case "browserless":
 		b.BrowserlessHTTP = fmt.Sprintf("http://%s:3000", host)
 		b.BrowserlessWS = fmt.Sprintf("ws://%s:3000", host)
+	case "forgejo":
+		b.ForgejoHTTP = fmt.Sprintf("http://%s:3000", host)
 	}
 
 	if IsRelationalEngine(inst.Type) {

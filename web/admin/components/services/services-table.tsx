@@ -42,6 +42,7 @@ import {
   Activity,
   ListOrdered,
   Globe,
+  GitBranch,
 } from "lucide-react";
 import * as React from "react";
 
@@ -57,6 +58,7 @@ const TYPE_ICONS = {
   unimeter: Activity,
   bunqueue: ListOrdered,
   browserless: Globe,
+  forgejo: GitBranch,
 } as const;
 
 const GRID =

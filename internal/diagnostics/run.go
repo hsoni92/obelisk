@@ -182,6 +182,12 @@ func probeInstance(ctx context.Context, inst obelisk.ServiceInstance, ic obelisk
 			return nil, fmt.Errorf("missing bunqueue health url")
 		}
 		return probeBunqueue(ctx, ic.BunqueueHealthHTTP)
+	case "forgejo":
+		url := ic.ForgejoHTTP
+		if url == "" {
+			return nil, fmt.Errorf("missing forgejo url")
+		}
+		return probeSearXNG(ctx, url)
 	default:
 		return nil, fmt.Errorf("unsupported type %q", inst.Type)
 	}

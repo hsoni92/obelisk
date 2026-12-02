@@ -201,6 +201,9 @@ func mergeInstanceRoutes(baseYAML []byte, spec obelisk.Spec, federated []peer.Fe
 		if svc, ok := kongHTTPServiceForInstance(inst); ok {
 			filtered = append(filtered, svc)
 		}
+		if svc, ok := kongAdminUIHTTPServiceForInstance(inst); ok {
+			filtered = append(filtered, svc)
+		}
 		// Native TLS data services use obelisk-native-edge (nginx stream SNI), not Kong stream.
 	}
 	if backhaul != nil && backhaul.GatewayEdgeDomain != "" {
@@ -284,10 +287,13 @@ func NeedsNativeEdgeTLS(spec obelisk.Spec) bool {
 }
 
 func isManagedInstanceRoute(name string) bool {
-	return strings.HasPrefix(name, "route-") || strings.HasPrefix(name, "rustfs-s3")
+	return strings.HasPrefix(name, "route-") || strings.HasPrefix(name, "route-admin-") || strings.HasPrefix(name, "rustfs-s3")
 }
 
 func kongHTTPServiceForInstance(inst obelisk.ServiceInstance) (kongService, bool) {
+	if obelisk.HTTPEdgeRequiresAdminUIEnabled(inst.Type) && !obelisk.AdminUIEdgeEnabled(inst) {
+		return kongService{}, false
+	}
 	port, ok := obelisk.HTTPEdgeTypes[inst.Type]
 	if !ok {
 		return kongService{}, false
@@ -327,6 +333,34 @@ func kongHTTPServiceForInstance(inst obelisk.ServiceInstance) (kongService, bool
 		}
 	}
 	return svc, true
+}
+
+func kongAdminUIHTTPServiceForInstance(inst obelisk.ServiceInstance) (kongService, bool) {
+	if inst.Type != "rustfs" || !obelisk.AdminUIEdgeEnabled(inst) {
+		return kongService{}, false
+	}
+	port, ok := obelisk.AdminUIUpstreamPort(inst.Type)
+	if !ok {
+		return kongService{}, false
+	}
+	hosts := obelisk.KongAdminUIEdgeHosts(inst)
+	if len(hosts) == 0 {
+		return kongService{}, false
+	}
+	name := obelisk.KongAdminUIRouteServiceName(inst)
+	strip := false
+	preserve := true
+	return kongService{
+		Name: name,
+		URL:  fmt.Sprintf("http://%s:%d", inst.ReleaseName(), port),
+		Routes: []kongRoute{{
+			Name:         name,
+			Hosts:        hosts,
+			Paths:        []string{"/"},
+			StripPath:    &strip,
+			PreserveHost: &preserve,
+		}},
+	}, true
 }
 
 func kongTCPServiceForInstance(inst obelisk.ServiceInstance) (kongService, bool) {

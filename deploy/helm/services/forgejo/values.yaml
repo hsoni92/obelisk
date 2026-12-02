@@ -1,0 +1,14 @@
+replicas: 1
+image:
+  repository: codeberg.org/forgejo/forgejo
+  tag: "11"
+  pullPolicy: IfNotPresent
+
+credentials:
+  secretKey: ""
+
+# Public ROOT_URL (set by controller from edge hostname when admin UI is exposed).
+rootURL: ""
+
+storage:
+  size: 20Gi
