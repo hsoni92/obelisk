@@ -87,10 +87,9 @@ export function ServiceDetailsDialog({
   const inst = row?.instance;
   const backup = inst?.deployment?.backup;
   const adminUi = inst?.admin_ui;
-  const adminOpenUrl =
-    adminUi?.edge_enabled && adminUi.public_url
-      ? adminUi.public_url
-      : adminUi?.in_cluster_url;
+  const adminOpenUrl = adminUi?.public_url?.trim()
+    ? adminUi.public_url
+    : adminUi?.in_cluster_url;
   return (
     <Dialog open={!!row} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl">

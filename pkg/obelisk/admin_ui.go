@@ -66,9 +66,6 @@ func AdminUIEdgeEnabled(inst ServiceInstance) bool {
 	if inst.AdminUI.EdgeEnabled != nil {
 		return *inst.AdminUI.EdgeEnabled
 	}
-	if inst.Type == "forgejo" {
-		return false
-	}
 	return true
 }
 
