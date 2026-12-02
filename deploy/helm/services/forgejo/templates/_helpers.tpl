@@ -11,6 +11,12 @@
   value: "true"
 - name: FORGEJO__server__HTTP_PORT
   value: "3000"
+- name: FORGEJO__server__DISABLE_SSH
+  value: "true"
+- name: FORGEJO__server__START_SSH_SERVER
+  value: "false"
+- name: DISABLE_SSH
+  value: "true"
 {{- if .Values.serverDomain }}
 - name: FORGEJO__server__DOMAIN
   value: {{ .Values.serverDomain | quote }}
