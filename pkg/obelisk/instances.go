@@ -74,7 +74,10 @@ func DefaultCredentialsForType(typ string) InstanceCredentials {
 		}
 	case "forgejo":
 		return InstanceCredentials{
+			Username:  "obelisk",
+			Password:  randomDevSecret(16),
 			SecretKey: randomDevSecret(32),
+			AccessKey: randomDevSecret(32), // FORGEJO INTERNAL_TOKEN
 		}
 	case "redpanda":
 		return InstanceCredentials{
@@ -178,6 +181,10 @@ func normalizeInstanceCredentials(inst *ServiceInstance) {
 			inst.Credentials.Database = BootstrapDatabaseName
 		}
 	case "redpanda":
+		if strings.TrimSpace(inst.Credentials.Username) == "" {
+			inst.Credentials.Username = "obelisk"
+		}
+	case "forgejo":
 		if strings.TrimSpace(inst.Credentials.Username) == "" {
 			inst.Credentials.Username = "obelisk"
 		}

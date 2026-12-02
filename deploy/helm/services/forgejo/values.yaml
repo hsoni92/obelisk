@@ -5,9 +5,16 @@ image:
   pullPolicy: IfNotPresent
 
 credentials:
+  username: obelisk
+  password: ""
   secretKey: ""
+  internalToken: ""
 
-# Public ROOT_URL (set by controller from edge hostname when admin UI is exposed).
+# Login email for the bootstrap admin account.
+adminEmail: obelisk@obelisk.local
+
+# Public ROOT_URL and DOMAIN (set by controller from the HTTP edge hostname).
+serverDomain: ""
 rootURL: ""
 
 storage:
