@@ -29,8 +29,42 @@ data:
       fi
     }
 
-    # Write env (FORGEJO__*) into app.ini before migrate.
-    run_as_git "$BIN" config environment-to-ini
+    APP_INI=/data/gitea/conf/app.ini
+    if [ ! -f "$APP_INI" ]; then
+      # Forgejo 11 removed Gitea's "config environment-to-ini"; write app.ini from chart env.
+      domain="${FORGEJO__server__DOMAIN:-localhost}"
+      root_url="${FORGEJO__server__ROOT_URL:-http://localhost:3000/}"
+      db_type="${FORGEJO__database__DB_TYPE:-sqlite3}"
+      db_path="${FORGEJO__database__PATH:-/data/gitea/gitea.db}"
+      repo_root="${FORGEJO__repository__ROOT:-/data/git/repositories}"
+      http_port="${FORGEJO__server__HTTP_PORT:-3000}"
+      secret_key="${FORGEJO__security__SECRET_KEY:?missing secret key}"
+      internal_token="${FORGEJO__security__INTERNAL_TOKEN:?missing internal token}"
+      disable_reg="${FORGEJO__service__DISABLE_REGISTRATION:-true}"
+      cat >"$APP_INI" <<EOF
+    [database]
+    DB_TYPE = ${db_type}
+    PATH = ${db_path}
+
+    [repository]
+    ROOT = ${repo_root}
+
+    [server]
+    HTTP_PORT = ${http_port}
+    DOMAIN = ${domain}
+    ROOT_URL = ${root_url}
+
+    [security]
+    INSTALL_LOCK = true
+    SECRET_KEY = ${secret_key}
+    INTERNAL_TOKEN = ${internal_token}
+
+    [service]
+    DISABLE_REGISTRATION = ${disable_reg}
+    EOF
+      chown 1000:1000 "$APP_INI"
+    fi
+
     run_as_git "$BIN" migrate
 
     admin_user="${FORGEJO_ADMIN_USER:-obelisk}"
