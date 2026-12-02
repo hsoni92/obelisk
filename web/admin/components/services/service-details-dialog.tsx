@@ -18,6 +18,7 @@ import { formatDuration, relativeTime } from "@/lib/overview-series";
 import { ConnectionCredentialsPanel } from "@/components/services/connection-credentials";
 import { BackupLineagePanel } from "@/components/services/backup-lineage-panel";
 import { InstanceDatabasesPanel } from "@/components/services/instance-databases-panel";
+import { inUseProjects, isManuallyLocked, isProjectLocked } from "@/lib/instance-lock";
 import { type ServiceRow } from "@/lib/service-rows";
 import { ExternalLink } from "lucide-react";
 import * as React from "react";
@@ -140,6 +141,27 @@ export function ServiceDetailsDialog({
                   />
                 </dl>
               </Section>
+
+              {isProjectLocked(inst) || isManuallyLocked(inst) ? (
+                <Section title="Termination protection">
+                  <dl>
+                    <Field
+                      label="Project membership"
+                      value={
+                        isProjectLocked(inst)
+                          ? inUseProjects(inst)
+                              .map((p) => p.name)
+                              .join(", ")
+                          : "—"
+                      }
+                    />
+                    <Field
+                      label="Operator lock"
+                      value={isManuallyLocked(inst) ? "Locked" : "Off"}
+                    />
+                  </dl>
+                </Section>
+              ) : null}
 
               <Section title="Backup">
                 <dl>

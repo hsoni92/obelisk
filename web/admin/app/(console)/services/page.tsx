@@ -31,6 +31,11 @@ import {
   ConfigureInstanceDialog,
   type ConfigureInstanceSave,
 } from "@/components/services/configure-instance-dialog";
+import { TerminateBlockedDialog } from "@/components/services/terminate-blocked-dialog";
+import {
+  categorizeTerminateSelection,
+  type TerminateBlockedRow,
+} from "@/lib/instance-lock";
 import {
   rtkErrorMessage,
   rtkQueryLoadFailed,
@@ -81,6 +86,10 @@ function ServicesPageContent() {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [terminateConfirm, setTerminateConfirm] = useState(false);
   const [terminateBusy, setTerminateBusy] = useState(false);
+  const [terminateBlocked, setTerminateBlocked] = useState<
+    TerminateBlockedRow[] | null
+  >(null);
+  const [unlockBusy, setUnlockBusy] = useState(false);
   const [deleteBackupsOnTerminate, setDeleteBackupsOnTerminate] = useState(false);
   const [configureTarget, setConfigureTarget] =
     useState<ServiceInstance | null>(null);
@@ -209,6 +218,11 @@ function ServicesPageContent() {
     [tableRows, selected],
   );
 
+  const terminateSelection = useMemo(
+    () => categorizeTerminateSelection(selectedRows),
+    [selectedRows],
+  );
+
   async function runBulk(action: "start" | "stop") {
     setBulkBusy(true);
     try {
@@ -252,7 +266,42 @@ function ServicesPageContent() {
       toast.warning("Nothing to terminate", "Select one or more services first.");
       return;
     }
+    const { blocked } = categorizeTerminateSelection(selectedRows);
+    if (blocked.length > 0) {
+      setTerminateBlocked(blocked);
+      return;
+    }
     setTerminateConfirm(true);
+  }
+
+  async function unlockBlockedRows(rows: TerminateBlockedRow[]) {
+    setUnlockBusy(true);
+    let ok = 0;
+    try {
+      for (const row of rows) {
+        const inst = selectedRows.find((r) => r.rowKey === row.rowKey)?.instance;
+        if (!inst) continue;
+        await patchInstance({
+          id: inst.id,
+          body: {
+            type: inst.type,
+            locked: false,
+            unlock_confirm: "confirm",
+          },
+        }).unwrap();
+        ok += 1;
+      }
+      if (ok > 0) {
+        toast.success(
+          ok === 1 ? "Service unlocked" : "Services unlocked",
+          "You can terminate after removing any remaining project members.",
+        );
+      }
+    } catch (e) {
+      toast.error("Unlock failed", rtkErrorMessage(e));
+    } finally {
+      setUnlockBusy(false);
+    }
   }
 
   async function confirmBulkTerminate() {
@@ -260,7 +309,8 @@ function ServicesPageContent() {
     setBulkBusy(true);
     let ok = 0;
     let fail = 0;
-    for (const row of selectedRows) {
+    const { allowed } = categorizeTerminateSelection(selectedRows);
+    for (const row of allowed) {
       const key = row.rowKey;
       setBusy(key);
       try {
@@ -387,6 +437,16 @@ function ServicesPageContent() {
 
   return (
     <>
+      <TerminateBlockedDialog
+        blocked={terminateBlocked ?? []}
+        open={terminateBlocked !== null && terminateBlocked.length > 0}
+        onOpenChange={(o) => {
+          if (!o) setTerminateBlocked(null);
+        }}
+        onUnlockManual={(rows) => unlockBlockedRows(rows)}
+        unlockBusy={unlockBusy}
+      />
+
       <DiagnosticsResultsDialog
         open={diagOpen}
         onOpenChange={setDiagOpen}
@@ -401,8 +461,8 @@ function ServicesPageContent() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Terminate {selectedRows.length} instance
-              {selectedRows.length === 1 ? "" : "s"}?
+              Terminate {terminateSelection.allowed.length} instance
+              {terminateSelection.allowed.length === 1 ? "" : "s"}?
             </AlertDialogTitle>
             <AlertDialogDescription>
               This removes each instance from the appliance config, uninstalls
@@ -426,7 +486,7 @@ function ServicesPageContent() {
           <AlertDialogFooter>
             <AlertDialogCancel disabled={terminateBusy}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              disabled={terminateBusy || selectedRows.length === 0}
+              disabled={terminateBusy || terminateSelection.allowed.length === 0}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={(e) => {
                 e.preventDefault();

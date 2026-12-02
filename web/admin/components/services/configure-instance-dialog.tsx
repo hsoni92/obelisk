@@ -19,12 +19,27 @@ import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { BACKUP_SCHEDULE_PRESETS } from "@/lib/backup-schedule-presets";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
 import { useGetBackupConfigQuery } from "@/lib/api";
+import { inUseProjects, isProjectLocked } from "@/lib/instance-lock";
 import type { ServiceInstance } from "@/lib/types";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 export type ConfigureInstanceSave = {
   display_name?: string;
+  locked?: boolean;
+  unlock_confirm?: string;
   admin_ui?: { edge_enabled?: boolean };
   credentials?: ServiceInstance["credentials"];
   backup?: {
@@ -88,6 +103,11 @@ export function ConfigureInstanceDialog({
   const [displayName, setDisplayName] = useState(
     instance.display_name?.trim() || "",
   );
+  const [lockOn, setLockOn] = useState(Boolean(instance.locked));
+  const [unlockDialog, setUnlockDialog] = useState(false);
+  const [unlockPhrase, setUnlockPhrase] = useState("");
+  const projectLocked = isProjectLocked(instance);
+  const projects = inUseProjects(instance);
 
   const scheduleIsPreset = useMemo(
     () => BACKUP_SCHEDULE_PRESETS.some((p) => p.value === schedule),
@@ -97,6 +117,9 @@ export function ConfigureInstanceDialog({
   useEffect(() => {
     if (!open) return;
     setDisplayName(instance.display_name?.trim() || "");
+    setLockOn(Boolean(instance.locked));
+    setUnlockPhrase("");
+    setUnlockDialog(false);
     setAdminEdgeOn(adminMeta?.edge_enabled ?? false);
     setBackupOn(backupMeta?.enabled ?? instance.backup?.enabled ?? true);
     const pol = backupMeta?.policy;
@@ -225,6 +248,14 @@ export function ConfigureInstanceDialog({
       patch.credentials = body;
     }
 
+    const wasLocked = Boolean(instance.locked);
+    if (lockOn !== wasLocked) {
+      patch.locked = lockOn;
+      if (!lockOn && wasLocked) {
+        patch.unlock_confirm = "confirm";
+      }
+    }
+
     await onSave(patch);
     onOpenChange(false);
   }
@@ -237,6 +268,47 @@ export function ConfigureInstanceDialog({
     : "Global defaults load from DR policy.";
 
   return (
+    <>
+    <AlertDialog open={unlockDialog} onOpenChange={setUnlockDialog}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Unlock service?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Termination will be allowed again after you save. Type{" "}
+            <span className="font-mono">confirm</span> to unlock.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="px-6 pb-4">
+          <Input
+            value={unlockPhrase}
+            onChange={(e) => setUnlockPhrase(e.target.value)}
+            placeholder="confirm"
+            autoComplete="off"
+            aria-label="Unlock confirmation"
+          />
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel
+            onClick={() => {
+              setUnlockPhrase("");
+            }}
+          >
+            Cancel
+          </AlertDialogCancel>
+          <AlertDialogAction
+            disabled={unlockPhrase.trim() !== "confirm"}
+            onClick={(e) => {
+              e.preventDefault();
+              setLockOn(false);
+              setUnlockPhrase("");
+              setUnlockDialog(false);
+            }}
+          >
+            Unlock
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <form onSubmit={(e) => void submit(e)} className="contents">
@@ -405,6 +477,57 @@ export function ConfigureInstanceDialog({
               </div>
             ) : null}
 
+            {instance.origin !== "federated" ? (
+            <div className="space-y-3 border-t border-border pt-3">
+              <Label className="text-eyebrow">Termination protection</Label>
+              {projectLocked ? (
+                <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
+                  <p className="text-muted-foreground">
+                    This instance is a member of{" "}
+                    {projects.length === 1 ? "a project" : `${projects.length} projects`}
+                    {" "}and cannot be terminated until you remove it from:
+                  </p>
+                  <ul className="mt-2 list-disc pl-5 text-metadata">
+                    {projects.map((p) => (
+                      <li key={p.id}>{p.name}</li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-metadata text-muted-foreground">
+                    Edit membership on{" "}
+                    <Link href="/projects" className="underline">
+                      Projects
+                    </Link>
+                    .
+                  </p>
+                </div>
+              ) : null}
+              <label className="flex items-center justify-between gap-3 text-sm">
+                <span>Lock against termination</span>
+                <Switch
+                  checked={lockOn || projectLocked}
+                  disabled={projectLocked}
+                  onCheckedChange={(on) => {
+                    if (on) {
+                      setLockOn(true);
+                      return;
+                    }
+                    if (lockOn) {
+                      setUnlockDialog(true);
+                    }
+                  }}
+                  aria-label="Lock instance against termination"
+                />
+              </label>
+              <p className="text-metadata text-muted-foreground">
+                {projectLocked
+                  ? "Project membership already prevents termination."
+                  : lockOn
+                    ? "Terminate is blocked until you unlock and type confirm."
+                    : "When locked, terminate requires unlock with confirm."}
+              </p>
+            </div>
+            ) : null}
+
             <div className="space-y-3 border-t border-border pt-3">
               <Label className="text-eyebrow">Disaster recovery</Label>
               {backupSupported ? (
@@ -526,5 +649,6 @@ export function ConfigureInstanceDialog({
         </form>
       </DialogContent>
     </Dialog>
+    </>
   );
 }

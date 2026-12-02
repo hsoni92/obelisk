@@ -271,6 +271,8 @@ export const obeliskApi = createApi({
           type?: string;
           display_name?: string;
           enabled?: boolean;
+          locked?: boolean;
+          unlock_confirm?: string;
           admin_ui?: { edge_enabled?: boolean };
           backup?: {
             enabled?: boolean;

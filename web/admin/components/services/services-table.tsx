@@ -43,7 +43,9 @@ import {
   ListOrdered,
   Globe,
   GitBranch,
+  LockKeyhole,
 } from "lucide-react";
+import { isManuallyLocked, isProjectLocked } from "@/lib/instance-lock";
 import * as React from "react";
 
 const TYPE_ICONS = {
@@ -232,6 +234,8 @@ export function ServicesTable({
             TYPE_ICONS[inst.type as keyof typeof TYPE_ICONS] ?? Database;
           const label = inst.display_name || inst.id;
           const federated = inst.origin === "federated";
+          const protectedRow =
+            !federated && (isProjectLocked(inst) || isManuallyLocked(inst));
           return (
             <div className="flex min-w-0 items-center gap-2.5">
               <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-broadcast-tint text-foreground">
@@ -251,6 +255,20 @@ export function ServicesTable({
                     <Badge variant="info" className="shrink-0 text-[10px] px-1.5 py-0">
                       remote
                     </Badge>
+                  ) : null}
+                  {protectedRow ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="inline-flex shrink-0 text-muted-foreground">
+                          <LockKeyhole className="size-3.5" aria-hidden />
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {isProjectLocked(inst)
+                          ? "In use by a project — remove from projects to terminate"
+                          : "Locked — unlock before terminate"}
+                      </TooltipContent>
+                    </Tooltip>
                   ) : null}
                 </span>
                 {inst.display_name || federated ? (
