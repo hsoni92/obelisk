@@ -113,6 +113,8 @@ func dataExt(typ string) string {
 		return ".tar"
 	case "qdrant":
 		return ".snapshot"
+	case "forgejo":
+		return ".tar"
 	default:
 		return ".sql"
 	}
@@ -140,6 +142,8 @@ func dumpInstanceK8s(ctx context.Context, spec obelisk.Spec, inst obelisk.Servic
 		return rustfsDumpK8s(ctx, ns, pod)
 	case "qdrant":
 		return qdrantDumpK8s(ctx, ns, pod, qdrantAPIKey(inst))
+	case "forgejo":
+		return forgejoDumpK8s(ctx, ns, pod)
 	default:
 		return nil, fmt.Errorf("unsupported type %q", inst.Type)
 	}

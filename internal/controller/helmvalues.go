@@ -27,6 +27,8 @@ func writeInstanceValues(vpsEdge, edgeTLSReady bool, inst obelisk.ServiceInstanc
 		creds["token"] = inst.Credentials.AccessKey
 	case "searxng":
 		creds["secretKey"] = inst.Credentials.SecretKey
+	case "forgejo":
+		creds["secretKey"] = inst.Credentials.SecretKey
 	case "redpanda":
 		creds["username"] = inst.Credentials.Username
 		creds["password"] = inst.Credentials.Password
@@ -56,6 +58,15 @@ func writeInstanceValues(vpsEdge, edgeTLSReady bool, inst obelisk.ServiceInstanc
 			}
 		} else {
 			vals["baseUrl"] = fmt.Sprintf("http://%s:8080/", inst.ReleaseName())
+		}
+	}
+	if inst.Type == "forgejo" && inst.Enabled {
+		if vpsEdge && obelisk.AdminUIEdgeEnabled(inst) {
+			if u := obelisk.PublicHTTPEdgeURL(inst); u != "" {
+				vals["rootURL"] = strings.TrimRight(u, "/") + "/"
+			}
+		} else {
+			vals["rootURL"] = fmt.Sprintf("http://%s:3000/", inst.ReleaseName())
 		}
 	}
 	if inst.Type == "unimeter" && inst.Enabled && strings.TrimSpace(os.Getenv("OBELISK_DEV")) != "" {

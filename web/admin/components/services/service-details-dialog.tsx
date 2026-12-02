@@ -19,6 +19,7 @@ import { ConnectionCredentialsPanel } from "@/components/services/connection-cre
 import { BackupLineagePanel } from "@/components/services/backup-lineage-panel";
 import { InstanceDatabasesPanel } from "@/components/services/instance-databases-panel";
 import { type ServiceRow } from "@/lib/service-rows";
+import { ExternalLink } from "lucide-react";
 import * as React from "react";
 
 function Section({
@@ -85,6 +86,11 @@ export function ServiceDetailsDialog({
 }: Props) {
   const inst = row?.instance;
   const backup = inst?.deployment?.backup;
+  const adminUi = inst?.admin_ui;
+  const adminOpenUrl =
+    adminUi?.edge_enabled && adminUi.public_url
+      ? adminUi.public_url
+      : adminUi?.in_cluster_url;
   return (
     <Dialog open={!!row} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl">
@@ -286,6 +292,33 @@ export function ServiceDetailsDialog({
                 </dl>
               </Section>
 
+              {adminUi?.available ? (
+                <Section title="Admin web UI">
+                  <dl>
+                    <Field
+                      label="HTTP edge"
+                      value={adminUi.edge_enabled ? "Exposed" : "Off"}
+                    />
+                    {adminUi.public_url ? (
+                      <Field
+                        label="Public URL"
+                        value={adminUi.public_url}
+                        mono
+                        copy={adminUi.public_url}
+                      />
+                    ) : null}
+                    {adminUi.in_cluster_url ? (
+                      <Field
+                        label="In-cluster URL"
+                        value={adminUi.in_cluster_url}
+                        mono
+                        copy={adminUi.in_cluster_url}
+                      />
+                    ) : null}
+                  </dl>
+                </Section>
+              ) : null}
+
               {(inst.type === "postgres" ||
                 inst.type === "mysql" ||
                 inst.type === "mongodb") && (
@@ -310,7 +343,23 @@ export function ServiceDetailsDialog({
                 />
               </Section>
             </DialogBody>
-            <DialogFooter>
+            <DialogFooter className="gap-2 sm:justify-between">
+              {adminUi?.available &&
+              row.state === "running" &&
+              adminOpenUrl ? (
+                <Button variant="outline" asChild>
+                  <a
+                    href={adminOpenUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Open admin UI
+                    <ExternalLink className="ml-2 size-4" aria-hidden />
+                  </a>
+                </Button>
+              ) : (
+                <span />
+              )}
               <Button
                 variant="ink"
                 onClick={() => {

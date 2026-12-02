@@ -25,6 +25,7 @@ import { useEffect, useMemo, useState } from "react";
 
 export type ConfigureInstanceSave = {
   display_name?: string;
+  admin_ui?: { edge_enabled?: boolean };
   credentials?: ServiceInstance["credentials"];
   backup?: {
     enabled?: boolean;
@@ -54,7 +55,12 @@ export function ConfigureInstanceDialog({
   const backupMeta = instance.deployment?.backup;
   const backupSupported = backupMeta?.supported ?? false;
   const effective = backupMeta?.policy;
+  const adminMeta = instance.admin_ui;
+  const adminCapable = adminMeta?.available ?? false;
 
+  const [adminEdgeOn, setAdminEdgeOn] = useState(
+    adminMeta?.edge_enabled ?? false,
+  );
   const [backupOn, setBackupOn] = useState(
     backupMeta?.enabled ?? instance.backup?.enabled ?? true,
   );
@@ -91,6 +97,7 @@ export function ConfigureInstanceDialog({
   useEffect(() => {
     if (!open) return;
     setDisplayName(instance.display_name?.trim() || "");
+    setAdminEdgeOn(adminMeta?.edge_enabled ?? false);
     setBackupOn(backupMeta?.enabled ?? instance.backup?.enabled ?? true);
     const pol = backupMeta?.policy;
     const g = globalBackup?.policy;
@@ -118,6 +125,7 @@ export function ConfigureInstanceDialog({
     backupMeta,
     instance.backup?.enabled,
     instance.display_name,
+    adminMeta?.edge_enabled,
     globalBackup?.policy,
   ]);
 
@@ -129,6 +137,13 @@ export function ConfigureInstanceDialog({
     const priorName = instance.display_name?.trim() || "";
     if (trimmedName !== priorName) {
       patch.display_name = trimmedName;
+    }
+
+    if (
+      adminCapable &&
+      adminEdgeOn !== (adminMeta?.edge_enabled ?? false)
+    ) {
+      patch.admin_ui = { edge_enabled: adminEdgeOn };
     }
 
     if (backupSupported) {
@@ -332,7 +347,43 @@ export function ConfigureInstanceDialog({
                   />
                 </>
               )}
+              {instance.type === "forgejo" && (
+                <Field
+                  label="Secret key"
+                  name="secret_key"
+                  type="password"
+                  placeholder="Leave blank to keep current"
+                />
+              )}
             </div>
+
+            {adminCapable ? (
+              <div className="space-y-3 border-t border-border pt-3">
+                <Label className="text-eyebrow">Admin web UI</Label>
+                <p className="text-metadata text-muted-foreground">
+                  When enabled, Kong exposes this service&apos;s dashboard on the
+                  HTTP edge (per-instance hostname). Keep off when you only
+                  need in-cluster or Git-over-SSH access.
+                </p>
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  <span>Expose admin UI on HTTP edge</span>
+                  <Switch
+                    checked={adminEdgeOn}
+                    onCheckedChange={setAdminEdgeOn}
+                    aria-label="Expose service admin UI on HTTP edge"
+                  />
+                </label>
+                {adminMeta?.public_url ? (
+                  <p className="font-mono text-[11px] text-muted-foreground">
+                    {adminMeta.public_url}
+                  </p>
+                ) : adminMeta?.in_cluster_url ? (
+                  <p className="font-mono text-[11px] text-muted-foreground">
+                    In-cluster: {adminMeta.in_cluster_url}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="space-y-3 border-t border-border pt-3">
               <Label className="text-eyebrow">Disaster recovery</Label>

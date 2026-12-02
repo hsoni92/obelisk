@@ -71,6 +71,7 @@ const TYPES = [
   "unimeter",
   "bunqueue",
   "browserless",
+  "forgejo",
 ] as const;
 
 function ServicesPageContent() {

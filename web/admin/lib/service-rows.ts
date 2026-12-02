@@ -88,6 +88,8 @@ export function resolveConnection(
       inner.bunqueue_health_http ?? conn.bunqueue_health_http,
     browserless_http: inner.browserless_http ?? conn.browserless_http,
     browserless_ws: inner.browserless_ws ?? conn.browserless_ws,
+    forgejo_http: inner.forgejo_http ?? conn.forgejo_http,
+    admin_ui_http: inner.admin_ui_http ?? conn.admin_ui_http,
     public_path: inner.host ?? conn.public_path,
   };
 }
@@ -129,6 +131,8 @@ export function connectionEntries(
     out.push({ label: "Browserless HTTP", value: view.browserless_http });
   if (view.browserless_ws)
     out.push({ label: "Browserless WS", value: view.browserless_ws });
+  if (view.forgejo_http)
+    out.push({ label: "Forgejo", value: view.forgejo_http });
   if (audience === "in_cluster" && conn?.in_cluster?.host) {
     out.unshift({ label: "Service DNS", value: conn.in_cluster.host });
   }

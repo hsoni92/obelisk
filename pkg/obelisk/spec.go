@@ -64,6 +64,7 @@ type ServiceFlags struct {
 	Unimeter    ServiceToggle `yaml:"unimeter"`
 	Bunqueue    ServiceToggle `yaml:"bunqueue"`
 	Browserless ServiceToggle `yaml:"browserless"`
+	Forgejo     ServiceToggle `yaml:"forgejo"`
 }
 
 type ServiceToggle struct {

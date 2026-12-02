@@ -6,7 +6,7 @@ func TestBackupScopeExcludesRedis(t *testing.T) {
 	if ServiceTypeSupportsBackup("redis") {
 		t.Fatal("redis must not be backed up")
 	}
-	for _, typ := range []string{"postgres", "mysql", "mongodb", "rustfs", "qdrant"} {
+	for _, typ := range []string{"postgres", "mysql", "mongodb", "rustfs", "qdrant", "forgejo"} {
 		if !ServiceTypeSupportsBackup(typ) {
 			t.Fatalf("%s should support backup", typ)
 		}

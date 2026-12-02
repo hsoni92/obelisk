@@ -45,6 +45,9 @@ func restoreInstanceK8s(ctx context.Context, spec obelisk.Spec, inst obelisk.Ser
 			return fmt.Errorf("qdrant api key missing in instance credentials")
 		}
 		return qdrantRestoreFullSnapshotK8s(ctx, ns, pod, key, dump)
+	case "forgejo":
+		inner := fmt.Sprintf(`tar -xf - -C %s`, forgejoDataDir)
+		return kubectlStdin(ctx, bytes.NewReader(dump), "exec", "-i", "-n", ns, pod, "-c", "forgejo", "--", "sh", "-ec", inner)
 	default:
 		return fmt.Errorf("unsupported type %q", inst.Type)
 	}

@@ -92,6 +92,13 @@ export type InstanceDeploymentView = {
   backup: InstanceBackupView;
 };
 
+export type InstanceAdminUIView = {
+  available: boolean;
+  edge_enabled: boolean;
+  public_url?: string;
+  in_cluster_url?: string;
+};
+
 export type ServiceInstance = {
   id: string;
   type:
@@ -105,12 +112,14 @@ export type ServiceInstance = {
     | "redpanda"
     | "unimeter"
     | "bunqueue"
-    | "browserless";
+    | "browserless"
+    | "forgejo";
   display_name?: string;
   enabled: boolean;
   state?: string;
   origin?: "local" | "federated";
   peer_id?: string;
+  admin_ui?: InstanceAdminUIView;
   deployment?: InstanceDeploymentView;
   backup?: {
     enabled?: boolean;
@@ -346,6 +355,8 @@ export type ConnectionBlock = {
   bunqueue_health_http?: string;
   browserless_http?: string;
   browserless_ws?: string;
+  forgejo_http?: string;
+  admin_ui_http?: string;
   databases?: { name: string; url: string }[];
 };
 
@@ -376,6 +387,8 @@ export type ConnectionsResponse = {
   bunqueue_health_http?: string;
     browserless_http?: string;
     browserless_ws?: string;
+    forgejo_http?: string;
+    admin_ui_http?: string;
     in_cluster?: ConnectionBlock;
   }[];
   notes?: string;
