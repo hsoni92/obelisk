@@ -31,9 +31,12 @@ import {
   ConfigureInstanceDialog,
   type ConfigureInstanceSave,
 } from "@/components/services/configure-instance-dialog";
+import { ServiceUnlockConfirmDialog } from "@/components/services/service-unlock-confirm-dialog";
 import { TerminateBlockedDialog } from "@/components/services/terminate-blocked-dialog";
 import {
+  bulkLockActionCounts,
   categorizeTerminateSelection,
+  isManuallyLocked,
   type TerminateBlockedRow,
 } from "@/lib/instance-lock";
 import {
@@ -90,6 +93,8 @@ function ServicesPageContent() {
     TerminateBlockedRow[] | null
   >(null);
   const [unlockBusy, setUnlockBusy] = useState(false);
+  const [unlockConfirmOpen, setUnlockConfirmOpen] = useState(false);
+  const [unlockTargets, setUnlockTargets] = useState<ServiceInstance[]>([]);
   const [deleteBackupsOnTerminate, setDeleteBackupsOnTerminate] = useState(false);
   const [configureTarget, setConfigureTarget] =
     useState<ServiceInstance | null>(null);
@@ -204,6 +209,10 @@ function ServicesPageContent() {
   }, [allTableRows, serviceFilters, statusHints]);
 
   const bulkCounts = useBulkActionCounts(tableRows, selected);
+  const lockCounts = useMemo(
+    () => bulkLockActionCounts(tableRows, selected),
+    [tableRows, selected],
+  );
   const diagnoseCount = useMemo(() => {
     let n = 0;
     for (const row of tableRows) {
@@ -274,13 +283,11 @@ function ServicesPageContent() {
     setTerminateConfirm(true);
   }
 
-  async function unlockBlockedRows(rows: TerminateBlockedRow[]) {
+  async function patchInstancesUnlocked(instances: ServiceInstance[]) {
     setUnlockBusy(true);
     let ok = 0;
     try {
-      for (const row of rows) {
-        const inst = selectedRows.find((r) => r.rowKey === row.rowKey)?.instance;
-        if (!inst) continue;
+      for (const inst of instances) {
         await patchInstance({
           id: inst.id,
           body: {
@@ -294,14 +301,104 @@ function ServicesPageContent() {
       if (ok > 0) {
         toast.success(
           ok === 1 ? "Service unlocked" : "Services unlocked",
-          "You can terminate after removing any remaining project members.",
+          "Operator lock removed. Remove project members before terminate if still in use.",
         );
       }
+      setUnlockConfirmOpen(false);
+      setUnlockTargets([]);
     } catch (e) {
       toast.error("Unlock failed", rtkErrorMessage(e));
     } finally {
       setUnlockBusy(false);
     }
+  }
+
+  async function unlockBlockedRows(rows: TerminateBlockedRow[]) {
+    const instances = rows
+      .map((row) => selectedRows.find((r) => r.rowKey === row.rowKey)?.instance)
+      .filter((inst): inst is ServiceInstance => !!inst);
+    await patchInstancesUnlocked(instances);
+  }
+
+  function beginUnlock(instances: ServiceInstance[]) {
+    const manual = instances.filter(isManuallyLocked);
+    if (manual.length === 0) {
+      toast.warning(
+        "Nothing to unlock",
+        "Unlock only removes operator locks. Services in use by projects stay protected until detached.",
+      );
+      return;
+    }
+    setUnlockTargets(manual);
+    setUnlockConfirmOpen(true);
+  }
+
+  async function runBulkLock() {
+    const targets = selectedRows.filter(
+      (r) =>
+        r.instance.origin !== "federated" && !isManuallyLocked(r.instance),
+    );
+    if (targets.length === 0) {
+      toast.warning("Nothing to lock", "Select local services that are not already locked.");
+      return;
+    }
+    setBulkBusy(true);
+    let ok = 0;
+    let fail = 0;
+    try {
+      for (const row of targets) {
+        const key = row.rowKey;
+        setBusy(key);
+        try {
+          await patchInstance({
+            id: row.instance.id,
+            body: { type: row.instance.type, locked: true },
+          }).unwrap();
+          ok += 1;
+        } catch (e) {
+          fail += 1;
+          toast.error(
+            `Lock failed (${row.instance.type}/${row.instance.id})`,
+            rtkErrorMessage(e),
+          );
+        } finally {
+          setBusy(null);
+        }
+      }
+      if (ok > 0 && fail === 0) {
+        toast.success(
+          ok === 1 ? "Service locked" : "Services locked",
+          "Terminate is blocked until you unlock with confirm.",
+        );
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  function runBulkUnlock() {
+    beginUnlock(selectedRows.map((r) => r.instance));
+  }
+
+  async function lockOne(inst: ServiceInstance) {
+    if (inst.origin === "federated" || isManuallyLocked(inst)) return;
+    const key = serviceRowKey(inst);
+    setBusy(key);
+    try {
+      await patchInstance({
+        id: inst.id,
+        body: { type: inst.type, locked: true },
+      }).unwrap();
+      toast.success("Service locked", "Terminate is blocked until you unlock with confirm.");
+    } catch (e) {
+      toast.error("Lock failed", rtkErrorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function unlockOne(inst: ServiceInstance) {
+    beginUnlock([inst]);
   }
 
   async function confirmBulkTerminate() {
@@ -437,6 +534,19 @@ function ServicesPageContent() {
 
   return (
     <>
+      <ServiceUnlockConfirmDialog
+        open={unlockConfirmOpen}
+        onOpenChange={(o) => {
+          if (!o && !unlockBusy) {
+            setUnlockConfirmOpen(false);
+            setUnlockTargets([]);
+          }
+        }}
+        count={unlockTargets.length}
+        busy={unlockBusy}
+        onConfirm={() => patchInstancesUnlocked(unlockTargets)}
+      />
+
       <TerminateBlockedDialog
         blocked={terminateBlocked ?? []}
         open={terminateBlocked !== null && terminateBlocked.length > 0}
@@ -522,12 +632,16 @@ function ServicesPageContent() {
               stopCount={bulkCounts.stop}
               restartCount={bulkCounts.restart}
               diagnoseCount={diagnoseCount}
+              lockCount={lockCounts.lock}
+              unlockCount={lockCounts.unlock}
               busy={bulkBusy}
               disabled={busy !== null}
               onStart={() => void runBulk("start")}
               onStop={() => void runBulk("stop")}
               onRestart={() => void runBulkRestart()}
               onDiagnose={() => void runConnectionDiagnostics()}
+              onLock={() => void runBulkLock()}
+              onUnlock={() => runBulkUnlock()}
               onTerminate={() => void runBulkTerminate()}
               onClear={() => setSelected(new Set())}
             />
@@ -548,6 +662,8 @@ function ServicesPageContent() {
             router.replace("/services", { scroll: false });
           }}
           onConfigure={setConfigureTarget}
+          onLock={(inst) => void lockOne(inst)}
+          onUnlock={unlockOne}
         />
       </div>
     </>
