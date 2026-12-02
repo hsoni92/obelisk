@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Build controller + admin UI images and import into the local k3s containerd.
+# Dockerfiles use BuildKit cache mounts; enable BuildKit for local builds.
 set -euo pipefail
+
+export DOCKER_BUILDKIT=1
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="${OBELISK_IMAGE_TAG:-0.1.0}"
@@ -30,7 +33,7 @@ log "building obelisk-controller:${TAG}"
 docker_cmd build -f "$ROOT/Dockerfile.controller" -t "obelisk-controller:${TAG}" "$ROOT"
 
 log "building obelisk-admin-ui:${TAG}"
-docker_cmd build -f "$ROOT/Dockerfile.admin-ui" -t "obelisk-admin-ui:${TAG}" "$ROOT"
+docker_cmd build -f "$ROOT/Dockerfile.admin-ui" -t "obelisk-admin-ui:${TAG}" "$ROOT/web/admin"
 
 k3s_import "obelisk-controller:${TAG}"
 k3s_import "obelisk-admin-ui:${TAG}"

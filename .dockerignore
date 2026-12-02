@@ -1,11 +1,8 @@
-# Whitelist build context: everything is excluded unless re-included below.
-# Keeps .env, .git, local binaries and docs out of images and out of the cache key.
+# Controller build context (repo root). Admin UI uses context web/admin (see web/admin/.dockerignore).
+# Whitelist: keeps .env, .git, docs, and web/admin out so UI changes do not bust Go layer cache.
 **
 !go.mod
 !go.sum
 !cmd/**
 !internal/**
 !pkg/**
-!web/admin/**
-web/admin/node_modules
-web/admin/.next
