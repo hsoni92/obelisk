@@ -24,13 +24,15 @@ type instanceDeploymentView struct {
 
 type instanceView struct {
 	obelisk.ServiceInstance
-	State      string                     `json:"state"`
-	ReasonCode string                     `json:"reason_code,omitempty"`
-	Reason     string                     `json:"reason,omitempty"`
-	Origin     string                     `json:"origin,omitempty"` // local | federated
-	PeerID     string                     `json:"peer_id,omitempty"`
-	AdminUI    obelisk.InstanceAdminUIView `json:"admin_ui"`
-	Deployment instanceDeploymentView     `json:"deployment"`
+	State         string                         `json:"state"`
+	ReasonCode    string                         `json:"reason_code,omitempty"`
+	Reason        string                         `json:"reason,omitempty"`
+	Origin        string                         `json:"origin,omitempty"` // local | federated
+	PeerID        string                         `json:"peer_id,omitempty"`
+	AdminUI       obelisk.InstanceAdminUIView    `json:"admin_ui"`
+	Deployment    instanceDeploymentView         `json:"deployment"`
+	ProjectLocked bool                           `json:"project_locked"`
+	InUseProjects []obelisk.InstanceInUseProject `json:"in_use_projects,omitempty"`
 }
 
 type createInstanceFromBackup struct {
@@ -56,12 +58,14 @@ type patchInstanceAdminUIRequest struct {
 }
 
 type patchInstanceRequest struct {
-	Type        *string                      `json:"type,omitempty"`
-	DisplayName *string                      `json:"display_name,omitempty"`
-	Enabled     *bool                        `json:"enabled,omitempty"`
-	AdminUI     *patchInstanceAdminUIRequest `json:"admin_ui,omitempty"`
-	Backup      *patchInstanceBackupRequest  `json:"backup,omitempty"`
-	Credentials *obelisk.InstanceCredentials `json:"credentials,omitempty"`
+	Type          *string                      `json:"type,omitempty"`
+	DisplayName   *string                      `json:"display_name,omitempty"`
+	Enabled       *bool                        `json:"enabled,omitempty"`
+	Locked        *bool                        `json:"locked,omitempty"`
+	UnlockConfirm *string                      `json:"unlock_confirm,omitempty"`
+	AdminUI       *patchInstanceAdminUIRequest `json:"admin_ui,omitempty"`
+	Backup        *patchInstanceBackupRequest  `json:"backup,omitempty"`
+	Credentials   *obelisk.InstanceCredentials `json:"credentials,omitempty"`
 }
 
 func instanceNamespace() string {
@@ -92,6 +96,9 @@ func enrichInstanceView(inst obelisk.ServiceInstance, state string, spec obelisk
 			view.Reason = st.Detail
 		}
 	}
+	inUse := obelisk.ProjectsReferencingInstance(spec, inst.StateKey())
+	view.InUseProjects = inUse
+	view.ProjectLocked = len(inUse) > 0
 	return view
 }
 
@@ -303,6 +310,20 @@ func (s *Server) handlePatchInstance(w http.ResponseWriter, r *http.Request) {
 	if req.Enabled != nil {
 		inst.Enabled = *req.Enabled
 	}
+	if req.Locked != nil {
+		if !*req.Locked && inst.Locked {
+			confirm := ""
+			if req.UnlockConfirm != nil {
+				confirm = strings.TrimSpace(*req.UnlockConfirm)
+			}
+			if confirm != "confirm" {
+				s.mu.Unlock()
+				http.Error(w, `unlock_confirm must be "confirm"`, http.StatusBadRequest)
+				return
+			}
+		}
+		inst.Locked = *req.Locked
+	}
 	if req.AdminUI != nil && obelisk.ServiceTypeHasAdminUI(inst.Type) {
 		if req.AdminUI.EdgeEnabled != nil {
 			inst.AdminUI.EdgeEnabled = req.AdminUI.EdgeEnabled
@@ -457,6 +478,19 @@ func (s *Server) handleDeleteInstance(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		s.mu.Unlock()
 		http.Error(w, "instance not found", http.StatusNotFound)
+		return
+	}
+	switch obelisk.InstanceDeleteBlocked(spec, inst) {
+	case "projects":
+		s.mu.Unlock()
+		writeJSONStatus(w, http.StatusConflict, map[string]any{
+			"error":          "instance_in_use",
+			"in_use_projects": obelisk.ProjectsReferencingInstance(spec, inst.StateKey()),
+		})
+		return
+	case "locked":
+		s.mu.Unlock()
+		writeJSONStatus(w, http.StatusConflict, map[string]string{"error": "instance_locked"})
 		return
 	}
 	obelisk.SyncLegacyServiceFlags(&spec)

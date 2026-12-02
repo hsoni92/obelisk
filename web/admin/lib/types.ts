@@ -99,6 +99,11 @@ export type InstanceAdminUIView = {
   in_cluster_url?: string;
 };
 
+export type InstanceInUseProject = {
+  id: string;
+  name: string;
+};
+
 export type ServiceInstance = {
   id: string;
   type:
@@ -116,6 +121,11 @@ export type ServiceInstance = {
     | "forgejo";
   display_name?: string;
   enabled: boolean;
+  /** Operator lock — blocks termination until unlocked. */
+  locked?: boolean;
+  /** True when one or more projects reference this instance. */
+  project_locked?: boolean;
+  in_use_projects?: InstanceInUseProject[];
   state?: string;
   origin?: "local" | "federated";
   peer_id?: string;

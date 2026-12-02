@@ -24,6 +24,8 @@ type ServiceInstance struct {
 	Type        string                 `yaml:"type" json:"type"` // postgres | mysql | mongodb | redis | rustfs | qdrant | searxng | redpanda | unimeter | bunqueue | browserless | forgejo
 	DisplayName string                 `yaml:"display_name,omitempty" json:"display_name,omitempty"`
 	Enabled     bool                   `yaml:"enabled" json:"enabled"`
+	// Locked blocks termination until unlocked (independent of project membership).
+	Locked      bool                   `yaml:"locked,omitempty" json:"locked,omitempty"`
 	AdminUI     InstanceAdminUISettings `yaml:"admin_ui,omitempty" json:"-"`
 	Backup      InstanceBackupSettings `yaml:"backup,omitempty" json:"backup,omitempty"`
 	Credentials InstanceCredentials    `yaml:"credentials" json:"credentials"`
