@@ -30,6 +30,22 @@ export function canTerminate(inst: ServiceInstance) {
   return terminateBlockReason(inst) === null;
 }
 
+/** Counts for bulk Lock / Unlock in the services Actions menu. */
+export function bulkLockActionCounts(
+  rows: { rowKey: string; instance: ServiceInstance }[],
+  selected: Set<string>,
+): { lock: number; unlock: number } {
+  let lock = 0;
+  let unlock = 0;
+  for (const row of rows) {
+    if (!selected.has(row.rowKey)) continue;
+    if (row.instance.origin === "federated") continue;
+    if (isManuallyLocked(row.instance)) unlock += 1;
+    else lock += 1;
+  }
+  return { lock, unlock };
+}
+
 export type TerminateBlockedRow = {
   rowKey: string;
   label: string;

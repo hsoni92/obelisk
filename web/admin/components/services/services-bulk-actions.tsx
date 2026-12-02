@@ -12,7 +12,16 @@ import {
 import { toast } from "@/lib/toast";
 import { startStopTarget, type ServiceRow } from "@/lib/service-rows";
 import type { ServiceInstance } from "@/lib/api";
-import { Activity, ChevronDown, Play, RotateCcw, Square, Trash2 } from "lucide-react";
+import {
+  Activity,
+  ChevronDown,
+  LockKeyhole,
+  LockOpen,
+  Play,
+  RotateCcw,
+  Square,
+  Trash2,
+} from "lucide-react";
 import { useMemo } from "react";
 
 export type RowPending = { from: string; to: "start" | "stop" };
@@ -123,6 +132,8 @@ type ServicesBulkActionsMenuProps = {
   stopCount: number;
   restartCount?: number;
   diagnoseCount?: number;
+  lockCount?: number;
+  unlockCount?: number;
   disabled?: boolean;
   busy?: boolean;
   onStart: () => void;
@@ -130,6 +141,8 @@ type ServicesBulkActionsMenuProps = {
   onRestart?: () => void;
   onTerminate?: () => void;
   onDiagnose?: () => void;
+  onLock?: () => void;
+  onUnlock?: () => void;
   onClear: () => void;
 };
 
@@ -144,9 +157,13 @@ export function ServicesBulkActionsMenu({
   onRestart,
   onTerminate,
   onDiagnose,
+  onLock,
+  onUnlock,
   onClear,
   restartCount = 0,
   diagnoseCount = 0,
+  lockCount = 0,
+  unlockCount = 0,
 }: ServicesBulkActionsMenuProps) {
   const locked = disabled || busy;
 
@@ -213,6 +230,31 @@ export function ServicesBulkActionsMenu({
             Test connections
             {diagnoseCount > 0 ? ` (${diagnoseCount})` : ""}
           </DropdownMenuItem>
+        ) : null}
+        {onLock || onUnlock ? (
+          <>
+            <DropdownMenuSeparator />
+            {onLock ? (
+              <DropdownMenuItem
+                disabled={locked || lockCount === 0}
+                onSelect={() => onLock()}
+              >
+                <LockKeyhole className="size-3.5" aria-hidden />
+                Lock against terminate
+                {lockCount > 0 ? ` (${lockCount})` : ""}
+              </DropdownMenuItem>
+            ) : null}
+            {onUnlock ? (
+              <DropdownMenuItem
+                disabled={locked || unlockCount === 0}
+                onSelect={() => onUnlock()}
+              >
+                <LockOpen className="size-3.5" aria-hidden />
+                Unlock
+                {unlockCount > 0 ? ` (${unlockCount})` : ""}
+              </DropdownMenuItem>
+            ) : null}
+          </>
         ) : null}
         {onTerminate ? (
           <>

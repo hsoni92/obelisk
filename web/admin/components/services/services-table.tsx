@@ -44,7 +44,16 @@ import {
   Globe,
   GitBranch,
   LockKeyhole,
+  LockOpen,
+  MoreHorizontal,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { isManuallyLocked, isProjectLocked } from "@/lib/instance-lock";
 import * as React from "react";
 
@@ -64,7 +73,7 @@ const TYPE_ICONS = {
 } as const;
 
 const GRID =
-  "grid grid-cols-[40px_minmax(150px,1fr)_80px_76px_92px_72px_96px_104px_minmax(120px,1fr)_44px] items-center gap-2";
+  "grid grid-cols-[40px_minmax(150px,1fr)_80px_76px_92px_72px_96px_104px_minmax(120px,1fr)_76px] items-center gap-2";
 
 const ROW_HEIGHT = 56;
 
@@ -82,6 +91,8 @@ type ServicesTableProps = {
   onSelectedChange: React.Dispatch<React.SetStateAction<Set<string>>>;
   selectionDisabled?: boolean;
   onConfigure: (inst: ServiceInstance) => void;
+  onLock?: (inst: ServiceInstance) => void;
+  onUnlock?: (inst: ServiceInstance) => void;
   onClearFilters?: () => void;
   inClusterNotes?: string;
 };
@@ -167,6 +178,8 @@ export function ServicesTable({
   onSelectedChange,
   selectionDisabled = false,
   onConfigure,
+  onLock,
+  onUnlock,
   onClearFilters,
   inClusterNotes,
 }: ServicesTableProps) {
@@ -386,6 +399,12 @@ export function ServicesTable({
           const label = inst.display_name || inst.id;
           const busy = busyKey === row.original.rowKey;
           const backupCapable = inst.deployment?.backup?.supported;
+          const federated = inst.origin === "federated";
+          const manualLocked = isManuallyLocked(inst);
+          const canLock =
+            !federated && !manualLocked && onLock !== undefined;
+          const canUnlock =
+            !federated && manualLocked && onUnlock !== undefined;
           return (
             <div className="flex justify-end gap-1">
               {backupCapable ? (
@@ -409,31 +428,66 @@ export function ServicesTable({
                   <TooltipContent>Backup history & lineage</TooltipContent>
                 </Tooltip>
               ) : null}
-              <Tooltip>
-                <TooltipTrigger asChild>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
                   <Button
                     type="button"
                     variant="icon"
                     size="icon"
                     className="size-8 shrink-0 bg-card ring-1 ring-border shadow-none hover:bg-muted"
                     disabled={busy}
-                    aria-label={`Configure ${label}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onConfigure(inst);
-                    }}
+                    aria-label={`Actions for ${label}`}
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <SlidersHorizontal className="size-4" aria-hidden />
+                    <MoreHorizontal className="size-4" aria-hidden />
                   </Button>
-                </TooltipTrigger>
-                <TooltipContent>Configure</TooltipContent>
-              </Tooltip>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuItem
+                    onSelect={() => onConfigure(inst)}
+                  >
+                    <SlidersHorizontal className="size-3.5" aria-hidden />
+                    Configure
+                  </DropdownMenuItem>
+                  {canLock ? (
+                    <DropdownMenuItem onSelect={() => onLock(inst)}>
+                      <LockKeyhole className="size-3.5" aria-hidden />
+                      Lock against terminate
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canUnlock ? (
+                    <DropdownMenuItem onSelect={() => onUnlock(inst)}>
+                      <LockOpen className="size-3.5" aria-hidden />
+                      Unlock
+                    </DropdownMenuItem>
+                  ) : null}
+                  {backupCapable ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onSelect={() => setBackupsKey(row.original.rowKey)}
+                      >
+                        <DatabaseBackup className="size-3.5" aria-hidden />
+                        Backup history
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           );
         },
       },
     ],
-    [busyKey, onConfigure, onSelectedChange, selected, selectionLocked],
+    [
+      busyKey,
+      onConfigure,
+      onLock,
+      onUnlock,
+      onSelectedChange,
+      selected,
+      selectionLocked,
+    ],
   );
 
   const table = useReactTable({
