@@ -1,5 +1,5 @@
 replicas: 1
-image: victoriametrics/victoria-logs:v1.24.0
+image: victoriametrics/victoria-logs:v1.24.0-victorialogs
 retentionPeriod: 7d
 maxDiskSpaceUsageBytes: 2GiB
 storage:
