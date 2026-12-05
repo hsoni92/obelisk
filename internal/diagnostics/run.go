@@ -188,6 +188,12 @@ func probeInstance(ctx context.Context, inst obelisk.ServiceInstance, ic obelisk
 			return nil, fmt.Errorf("missing forgejo url")
 		}
 		return probeSearXNG(ctx, url)
+	case "victorialogs":
+		base := strings.TrimRight(ic.VictoriaLogsHTTP, "/")
+		if base == "" {
+			return nil, fmt.Errorf("missing victorialogs url")
+		}
+		return probeVictoriaLogs(ctx, base+"/health")
 	default:
 		return nil, fmt.Errorf("unsupported type %q", inst.Type)
 	}

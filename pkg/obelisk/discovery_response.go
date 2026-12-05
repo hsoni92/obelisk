@@ -46,6 +46,11 @@ func BuildProjectDiscovery(
 				ic = ScopeInstanceConnection(spec, dbInst, ic, allowed)
 			}
 		}
+		if allowed, scoped := ProjectLogTenantAllowlist(p, key); scoped {
+			if vlInst, _, ok := FindInstanceByTypeAndID(&spec, ic.Type, ic.ID); ok {
+				ic = ScopeInstanceLogTenants(spec, vlInst, ic, allowed)
+			}
+		}
 		inst = append(inst, InstanceConnectionForAudience(ic, audience))
 	}
 	for _, ref := range p.InstanceIDs {

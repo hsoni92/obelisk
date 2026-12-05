@@ -40,6 +40,7 @@ import {
   ListOrdered,
   Globe,
   GitBranch,
+  ScrollText,
 } from "lucide-react";
 import * as React from "react";
 
@@ -91,6 +92,7 @@ const TYPES: {
   { id: "browserless", label: "Browserless", desc: "Headless Chromium over HTTP/WebSocket · 1 vCPU / 1 GiB cap.", category: "Vector & search", icon: Globe },
   { id: "unimeter", label: "Unimeter", desc: "Usage metering and billing events.", category: "Metering", icon: Activity },
   { id: "forgejo", label: "Forgejo", desc: "Self-hosted Git forge with a ready obelisk admin login. Web UI is on the HTTP edge by default.", category: "Dev tools", icon: GitBranch },
+  { id: "victorialogs", label: "VictoriaLogs", desc: "Centralized logs with per-app org/project tenants. Default 7d and 2GiB retention.", category: "Vector & search", icon: ScrollText },
 ];
 
 export type CreateInstanceInput = {

@@ -21,6 +21,7 @@ type projectView struct {
 	Name                      string              `json:"name"`
 	InstanceIDs               []string            `json:"instance_ids,omitempty"`
 	InstanceDatabases         map[string][]string `json:"instance_databases,omitempty"`
+	InstanceLogTenants        map[string][]string `json:"instance_log_tenants,omitempty"`
 	DiscoveryEnabled          bool                `json:"discovery_enabled"`
 	DiscoveryConfigured       bool     `json:"discovery_configured"`
 	DiscoveryURL              string   `json:"discovery_url,omitempty"`
@@ -33,8 +34,9 @@ func (s *Server) enrichProjectView(cfg string, p obelisk.Project) projectView {
 		ID:               p.ID,
 		Name:             p.Name,
 		InstanceIDs:      append([]string(nil), p.InstanceIDs...),
-		InstanceDatabases: cloneInstanceDatabases(p.InstanceDatabases),
-		DiscoveryEnabled: p.DiscoveryEnabled,
+		InstanceDatabases:  cloneInstanceDatabases(p.InstanceDatabases),
+		InstanceLogTenants: cloneInstanceDatabases(p.InstanceLogTenants),
+		DiscoveryEnabled:   p.DiscoveryEnabled,
 	}
 	if p.DiscoveryEnabled {
 		v.DiscoveryURL = obelisk.ProjectDiscoveryPath(p.ID)
@@ -75,6 +77,7 @@ type createProjectRequest struct {
 	Name              string              `json:"name"`
 	InstanceIDs       []string            `json:"instance_ids"`
 	InstanceDatabases map[string][]string `json:"instance_databases"`
+	InstanceLogTenants map[string][]string `json:"instance_log_tenants"`
 	DiscoveryEnabled  *bool               `json:"discovery_enabled"`
 }
 
@@ -101,7 +104,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		ID:                obelisk.NewProjectID(),
 		Name:              name,
 		InstanceIDs:       req.InstanceIDs,
-		InstanceDatabases: req.InstanceDatabases,
+		InstanceDatabases:  req.InstanceDatabases,
+		InstanceLogTenants: req.InstanceLogTenants,
 	}
 	if req.DiscoveryEnabled != nil {
 		p.DiscoveryEnabled = *req.DiscoveryEnabled
@@ -111,6 +115,10 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := obelisk.ValidateProjectDatabaseScopes(spec, p); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := obelisk.ValidateProjectLogTenantScopes(spec, p); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -134,6 +142,7 @@ type patchProjectRequest struct {
 	Name              *string             `json:"name"`
 	InstanceIDs       []string            `json:"instance_ids"`
 	InstanceDatabases map[string][]string `json:"instance_databases"`
+	InstanceLogTenants map[string][]string `json:"instance_log_tenants"`
 	DiscoveryEnabled  *bool               `json:"discovery_enabled"`
 }
 
@@ -177,6 +186,9 @@ func (s *Server) handlePatchProject(w http.ResponseWriter, r *http.Request) {
 	if req.InstanceDatabases != nil {
 		p.InstanceDatabases = req.InstanceDatabases
 	}
+	if req.InstanceLogTenants != nil {
+		p.InstanceLogTenants = req.InstanceLogTenants
+	}
 	if req.DiscoveryEnabled != nil {
 		p.DiscoveryEnabled = *req.DiscoveryEnabled
 	}
@@ -185,6 +197,10 @@ func (s *Server) handlePatchProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := obelisk.ValidateProjectDatabaseScopes(spec, *p); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := obelisk.ValidateProjectLogTenantScopes(spec, *p); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

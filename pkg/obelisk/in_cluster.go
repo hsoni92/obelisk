@@ -50,6 +50,8 @@ type ConnectionBlock struct {
 	KafkaBootstrap     string               `json:"kafka_bootstrap,omitempty"`
 	SchemaRegistryHTTP string               `json:"schema_registry_http,omitempty"`
 	Databases          []DatabaseConnection `json:"databases,omitempty"`
+	VictoriaLogsHTTP   string               `json:"victorialogs_http,omitempty"`
+	LogTenants         []LogTenantConnection `json:"log_tenants,omitempty"`
 }
 
 // ObeliskNamespace is the Kubernetes namespace Obelisk workloads run in.
@@ -146,6 +148,10 @@ func buildInClusterBlock(spec Spec, inst ServiceInstance, namespace string) Conn
 		b.BrowserlessWS = fmt.Sprintf("ws://%s:3000", host)
 	case "forgejo":
 		b.ForgejoHTTP = fmt.Sprintf("http://%s:3000", host)
+	case "victorialogs":
+		base := fmt.Sprintf("http://%s:9428", host)
+		b.VictoriaLogsHTTP = base
+		b.LogTenants = BuildLogTenantConnections(spec, inst, DesiredLogTenants(inst))
 	}
 
 	if IsRelationalEngine(inst.Type) {
@@ -216,6 +222,8 @@ func connectionBlockAsInstance(b ConnectionBlock) InstanceConnection {
 		KafkaBootstrap:     b.KafkaBootstrap,
 		SchemaRegistryHTTP: b.SchemaRegistryHTTP,
 		Databases:          b.Databases,
+		VictoriaLogsHTTP:   b.VictoriaLogsHTTP,
+		LogTenants:         b.LogTenants,
 	}
 }
 
@@ -255,6 +263,8 @@ func applyConnectionBlock(ic InstanceConnection, b ConnectionBlock) InstanceConn
 	out.KafkaBootstrap = b.KafkaBootstrap
 	out.SchemaRegistryHTTP = b.SchemaRegistryHTTP
 	out.Databases = b.Databases
+	out.VictoriaLogsHTTP = b.VictoriaLogsHTTP
+	out.LogTenants = b.LogTenants
 	if b.Host != "" {
 		out.PublicPath = b.Host
 	}

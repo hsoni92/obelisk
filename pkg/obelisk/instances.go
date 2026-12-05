@@ -21,7 +21,7 @@ type InstanceCredentials struct {
 type ServiceInstance struct {
 	// ID is the immutable route slug (e.g. calm-otter) used in edge hostnames and Helm release names.
 	ID          string                 `yaml:"id" json:"id"`
-	Type        string                 `yaml:"type" json:"type"` // postgres | mysql | mongodb | redis | rustfs | qdrant | searxng | redpanda | unimeter | bunqueue | browserless | forgejo
+	Type        string                 `yaml:"type" json:"type"` // postgres | mysql | mongodb | redis | rustfs | qdrant | searxng | redpanda | unimeter | bunqueue | browserless | forgejo | victorialogs
 	DisplayName string                 `yaml:"display_name,omitempty" json:"display_name,omitempty"`
 	Enabled     bool                   `yaml:"enabled" json:"enabled"`
 	// Locked blocks termination until unlocked (independent of project membership).
@@ -31,6 +31,10 @@ type ServiceInstance struct {
 	Credentials InstanceCredentials    `yaml:"credentials" json:"credentials"`
 	// Databases lists extra logical DBs beyond BootstrapDatabaseName (relational engines only).
 	Databases []string `yaml:"databases,omitempty" json:"databases,omitempty"`
+	// LogTenants lists extra VictoriaLogs tenants beyond bootstrap default (0:0).
+	LogTenants []LogTenant `yaml:"log_tenants,omitempty" json:"log_tenants,omitempty"`
+	// VictoriaLogs holds retention flags for victorialogs instances.
+	VictoriaLogs *InstanceVictoriaLogsSettings `yaml:"victorialogs,omitempty" json:"victorialogs,omitempty"`
 }
 
 func (i ServiceInstance) ReleaseName() string {
@@ -117,6 +121,10 @@ func NewServiceInstance(typ, id, displayName string) (ServiceInstance, error) {
 	if IsRelationalEngine(typ) {
 		inst.Credentials.Database = BootstrapDatabaseName
 	}
+	if IsVictoriaLogsEngine(typ) {
+		v := DefaultVictoriaLogsSettings()
+		inst.VictoriaLogs = &v
+	}
 	return inst, nil
 }
 
@@ -142,10 +150,10 @@ func SlugID(s string) string {
 
 func ValidateServiceType(typ string) error {
 	switch typ {
-	case "postgres", "mysql", "mongodb", "redis", "rustfs", "qdrant", "searxng", "redpanda", "unimeter", "bunqueue", "browserless", "forgejo":
+	case "postgres", "mysql", "mongodb", "redis", "rustfs", "qdrant", "searxng", "redpanda", "unimeter", "bunqueue", "browserless", "forgejo", "victorialogs":
 		return nil
 	default:
-		return fmt.Errorf("type must be postgres, mysql, mongodb, redis, rustfs, qdrant, searxng, redpanda, unimeter, bunqueue, browserless, or forgejo")
+		return fmt.Errorf("type must be postgres, mysql, mongodb, redis, rustfs, qdrant, searxng, redpanda, unimeter, bunqueue, browserless, forgejo, or victorialogs")
 	}
 }
 
@@ -232,9 +240,13 @@ func NormalizeInstances(spec *Spec) {
 		if spec.Services.Forgejo.Enabled {
 			spec.Instances = append(spec.Instances, legacyInstance("forgejo", "default", spec))
 		}
+		if spec.Services.VictoriaLogs.Enabled {
+			spec.Instances = append(spec.Instances, legacyInstance("victorialogs", "default", spec))
+		}
 	}
 	for i := range spec.Instances {
 		normalizeInstanceCredentials(&spec.Instances[i])
+		NormalizeVictoriaLogsInstance(&spec.Instances[i])
 	}
 	repairDuplicateInstanceIDs(spec)
 	remapCanonicalDefaultIDs(spec)
@@ -326,6 +338,8 @@ func legacyInstance(typ, id string, spec *Spec) ServiceInstance {
 		enabled = spec.Services.Browserless.Enabled
 	case "forgejo":
 		enabled = spec.Services.Forgejo.Enabled
+	case "victorialogs":
+		enabled = spec.Services.VictoriaLogs.Enabled
 	}
 	return ServiceInstance{
 		ID:          id,
@@ -351,6 +365,7 @@ func SyncLegacyServiceFlags(spec *Spec) {
 	spec.Services.Bunqueue.Enabled = anyInstanceEnabled(spec, "bunqueue")
 	spec.Services.Browserless.Enabled = anyInstanceEnabled(spec, "browserless")
 	spec.Services.Forgejo.Enabled = anyInstanceEnabled(spec, "forgejo")
+	spec.Services.VictoriaLogs.Enabled = anyInstanceEnabled(spec, "victorialogs")
 }
 
 func anyInstanceEnabled(spec *Spec, typ string) bool {

@@ -95,7 +95,8 @@ var HTTPEdgeTypes = map[string]int{
 	"redpanda":    8081,
 	"bunqueue":    6790,
 	"browserless": 3000,
-	"forgejo":     3000,
+	"forgejo":      3000,
+	"victorialogs": 9428,
 }
 
 func nativeEdgePort(typ string) (int, bool) {

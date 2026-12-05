@@ -43,6 +43,7 @@ import {
   ListOrdered,
   Globe,
   GitBranch,
+  ScrollText,
   LockKeyhole,
   LockOpen,
   MoreHorizontal,
@@ -70,6 +71,7 @@ const TYPE_ICONS = {
   bunqueue: ListOrdered,
   browserless: Globe,
   forgejo: GitBranch,
+  victorialogs: ScrollText,
 } as const;
 
 const GRID =

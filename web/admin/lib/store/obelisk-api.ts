@@ -17,6 +17,7 @@ import type {
   OverviewResponse,
   StatusResponse,
   InstanceDatabasesResponse,
+  InstanceLogTenantsResponse,
   InstanceBackupLineageResponse,
   BackupCatalogResponse,
   CloneBackupResponse,
@@ -192,6 +193,7 @@ export const obeliskApi = createApi({
         name: string;
         instance_ids?: string[];
         instance_databases?: Record<string, string[]>;
+        instance_log_tenants?: Record<string, string[]>;
         discovery_enabled?: boolean;
       }
     >({
@@ -210,6 +212,7 @@ export const obeliskApi = createApi({
           name?: string;
           instance_ids?: string[];
           instance_databases?: Record<string, string[]>;
+          instance_log_tenants?: Record<string, string[]>;
           discovery_enabled?: boolean;
         };
       }
@@ -284,6 +287,10 @@ export const obeliskApi = createApi({
             clear_policy_override?: boolean;
           };
           credentials?: ServiceInstance["credentials"];
+          victorialogs?: {
+            retention_period?: string;
+            max_disk_space_usage_bytes?: string;
+          };
         };
       }
     >({
@@ -443,6 +450,41 @@ export const obeliskApi = createApi({
     >({
       query: ({ id, type, name }) => ({
         url: `/instances/${encodeURIComponent(id)}/databases/${encodeURIComponent(name)}?type=${encodeURIComponent(type)}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Connections", "Status"],
+    }),
+    getInstanceLogTenants: builder.query<
+      InstanceLogTenantsResponse,
+      { id: string; type: string }
+    >({
+      query: ({ id, type }) =>
+        `/instances/${encodeURIComponent(id)}/log-tenants?type=${encodeURIComponent(type)}`,
+      providesTags: ["Connections"],
+    }),
+    addInstanceLogTenant: builder.mutation<
+      unknown,
+      {
+        id: string;
+        type: string;
+        name: string;
+        account_id: number;
+        project_id: number;
+      }
+    >({
+      query: ({ id, type, name, account_id, project_id }) => ({
+        url: `/instances/${encodeURIComponent(id)}/log-tenants?type=${encodeURIComponent(type)}`,
+        method: "POST",
+        body: { name, account_id, project_id },
+      }),
+      invalidatesTags: ["Connections", "Status"],
+    }),
+    removeInstanceLogTenant: builder.mutation<
+      unknown,
+      { id: string; type: string; name: string }
+    >({
+      query: ({ id, type, name }) => ({
+        url: `/instances/${encodeURIComponent(id)}/log-tenants/${encodeURIComponent(name)}?type=${encodeURIComponent(type)}`,
         method: "DELETE",
       }),
       invalidatesTags: ["Connections", "Status"],
@@ -904,6 +946,9 @@ export const {
   useGetInstanceDatabasesQuery,
   useAddInstanceDatabaseMutation,
   useRemoveInstanceDatabaseMutation,
+  useGetInstanceLogTenantsQuery,
+  useAddInstanceLogTenantMutation,
+  useRemoveInstanceLogTenantMutation,
   usePatchInstanceMutation,
   useRestartInstanceMutation,
   useDeleteInstanceMutation,
