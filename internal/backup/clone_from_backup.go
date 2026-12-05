@@ -53,7 +53,7 @@ func WaitInstanceRunning(
 	}
 }
 
-// WaitInstanceProvisioned waits until the instance StatefulSet exists and its data PVC is bound.
+// WaitInstanceProvisioned waits until the instance StatefulSet exists and its data PVC is present.
 func WaitInstanceProvisioned(
 	ctx context.Context,
 	serviceType, instanceID string,

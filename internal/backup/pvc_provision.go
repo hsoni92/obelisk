@@ -26,9 +26,11 @@ type stsVolumeClaims struct {
 	} `json:"spec"`
 }
 
-// ensureInstanceDataPVC waits for the StatefulSet and ensures its data PVC exists and is bound.
+// ensureInstanceDataPVC waits for the StatefulSet and ensures its data PVC exists.
 // With replicas=0, Kubernetes does not create claim templates until a pod schedules — we pre-create
 // the PVC so offline volume restore can use a helper pod before the workload starts.
+// We do not require Bound here; storage classes with volumeBindingMode WaitForFirstConsumer
+// stay Pending until that helper (or the workload pod) mounts the volume.
 func ensureInstanceDataPVC(ctx context.Context, inst obelisk.ServiceInstance, timeout time.Duration) error {
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
@@ -66,7 +68,9 @@ func ensureInstanceDataPVC(ctx context.Context, inst obelisk.ServiceInstance, ti
 		if err != nil {
 			return err
 		}
-		if phase == "Bound" {
+		// Bound is ideal. Pending is OK for WaitForFirstConsumer storage (e.g. k3s local-path):
+		// the claim binds once the offline restore helper pod mounts it.
+		if phase == "Bound" || phase == "Pending" {
 			return nil
 		}
 		select {
