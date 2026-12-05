@@ -96,6 +96,7 @@ var HTTPEdgeTypes = map[string]int{
 	"bunqueue":    6790,
 	"browserless": 3000,
 	"forgejo":      3000,
+	"silverbullet": 3000,
 	"victorialogs": 9428,
 }
 

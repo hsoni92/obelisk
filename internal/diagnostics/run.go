@@ -188,6 +188,12 @@ func probeInstance(ctx context.Context, inst obelisk.ServiceInstance, ic obelisk
 			return nil, fmt.Errorf("missing forgejo url")
 		}
 		return probeSearXNG(ctx, url)
+	case "silverbullet":
+		url := ic.SilverbulletHTTP
+		if url == "" {
+			return nil, fmt.Errorf("missing silverbullet url")
+		}
+		return probeSearXNG(ctx, url)
 	case "victorialogs":
 		base := strings.TrimRight(ic.VictoriaLogsHTTP, "/")
 		if base == "" {

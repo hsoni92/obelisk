@@ -119,6 +119,7 @@ export type ServiceInstance = {
     | "bunqueue"
     | "browserless"
     | "forgejo"
+    | "silverbullet"
     | "victorialogs";
   display_name?: string;
   enabled: boolean;
@@ -393,6 +394,7 @@ export type ConnectionBlock = {
   browserless_http?: string;
   browserless_ws?: string;
   forgejo_http?: string;
+  silverbullet_http?: string;
   admin_ui_http?: string;
   databases?: { name: string; url: string }[];
   victorialogs_http?: string;
@@ -433,6 +435,7 @@ export type ConnectionsResponse = {
     browserless_http?: string;
     browserless_ws?: string;
     forgejo_http?: string;
+    silverbullet_http?: string;
     victorialogs_http?: string;
     log_tenants?: ConnectionBlock["log_tenants"];
     admin_ui_http?: string;

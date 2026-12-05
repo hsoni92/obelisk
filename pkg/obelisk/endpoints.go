@@ -39,6 +39,7 @@ type InstanceConnection struct {
 	BrowserlessHTTP    string               `json:"browserless_http,omitempty"`
 	BrowserlessWS      string               `json:"browserless_ws,omitempty"`
 	ForgejoHTTP        string               `json:"forgejo_http,omitempty"`
+	SilverbulletHTTP   string               `json:"silverbullet_http,omitempty"`
 	AdminUIHTTP        string               `json:"admin_ui_http,omitempty"`
 	KafkaBootstrap     string               `json:"kafka_bootstrap,omitempty"`
 	SchemaRegistryHTTP string               `json:"schema_registry_http,omitempty"`
@@ -225,6 +226,12 @@ func BuildConnections(spec Spec, states map[string]string) Connections {
 			} else {
 				ic.ForgejoHTTP = fmt.Sprintf("http://%s:3000", inst.ReleaseName())
 			}
+		case "silverbullet":
+			if vpsEdge && AdminUIEdgeEnabled(inst) {
+				ic.SilverbulletHTTP = PublicHTTPEdgeURL(inst)
+			} else {
+				ic.SilverbulletHTTP = fmt.Sprintf("http://%s:3000", inst.ReleaseName())
+			}
 		case "victorialogs":
 			base := victoriaLogsHTTPBase(spec, inst)
 			ic.VictoriaLogsHTTP = base
@@ -357,6 +364,11 @@ func instanceUse(spec Spec, inst ServiceInstance, ic InstanceConnection) string 
 			lines = append(lines, fmt.Sprintf("FORGEJO_ADMIN_PASSWORD=%s", pass))
 		}
 		return strings.Join(lines, "\n")
+	case "silverbullet":
+		if ic.SilverbulletHTTP == "" {
+			return ""
+		}
+		return fmt.Sprintf("SILVERBULLET_URL=%s", strings.TrimRight(ic.SilverbulletHTTP, "/"))
 	case "bunqueue":
 		if ic.BunqueueTCP == "" {
 			return ""

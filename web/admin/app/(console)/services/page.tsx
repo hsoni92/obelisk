@@ -80,6 +80,7 @@ const TYPES = [
   "bunqueue",
   "browserless",
   "forgejo",
+  "silverbullet",
   "victorialogs",
 ] as const;
 

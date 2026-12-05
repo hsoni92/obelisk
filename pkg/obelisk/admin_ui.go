@@ -26,8 +26,9 @@ type adminUICapability struct {
 }
 
 var adminUICapableTypes = map[string]adminUICapability{
-	"forgejo":     {Port: 3000, Kind: "primary"},
-	"searxng":     {Port: 8080, Kind: "primary"},
+	"forgejo":      {Port: 3000, Kind: "primary"},
+	"silverbullet": {Port: 3000, Kind: "primary"},
+	"searxng":      {Port: 8080, Kind: "primary"},
 	"browserless": {Port: 3000, Kind: "primary"},
 	"qdrant":      {Port: 6333, Kind: "primary"},
 	"redpanda":    {Port: 8081, Kind: "primary"},

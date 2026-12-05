@@ -48,6 +48,9 @@ func restoreInstanceK8s(ctx context.Context, spec obelisk.Spec, inst obelisk.Ser
 	case "forgejo":
 		_ = pod
 		return restoreForgejoK8s(ctx, inst, dump)
+	case "silverbullet":
+		_ = pod
+		return restoreSilverbulletK8s(ctx, inst, dump)
 	default:
 		return fmt.Errorf("unsupported type %q", inst.Type)
 	}

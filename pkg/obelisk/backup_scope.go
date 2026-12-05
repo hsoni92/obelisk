@@ -6,7 +6,7 @@ import (
 )
 
 // Data backup scope: postgres, mysql, mongodb, rustfs, qdrant (not redis, searxng, redpanda, unimeter, bunqueue, browserless, …).
-var BackupDataServiceTypes = []string{"postgres", "mysql", "mongodb", "rustfs", "qdrant", "forgejo"}
+var BackupDataServiceTypes = []string{"postgres", "mysql", "mongodb", "rustfs", "qdrant", "forgejo", "silverbullet"}
 
 // InstanceBackupPolicyOverride overrides global backup.policy for one instance.
 type InstanceBackupPolicyOverride struct {
@@ -62,7 +62,7 @@ func BackupMethodForType(typ string) string {
 		return "object-sync"
 	case "qdrant":
 		return "snapshot"
-	case "forgejo":
+	case "forgejo", "silverbullet":
 		return "volume-archive"
 	default:
 		return ""

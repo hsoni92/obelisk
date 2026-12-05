@@ -1,0 +1,5 @@
+apiVersion: v2
+name: obelisk-silverbullet
+type: application
+version: 0.1.0
+description: SilverBullet personal knowledge workspace (https://docs.silverbullet.md/Administration/Server/Docker)

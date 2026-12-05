@@ -47,6 +47,7 @@ type ConnectionBlock struct {
 	BrowserlessHTTP    string               `json:"browserless_http,omitempty"`
 	BrowserlessWS      string               `json:"browserless_ws,omitempty"`
 	ForgejoHTTP        string               `json:"forgejo_http,omitempty"`
+	SilverbulletHTTP   string               `json:"silverbullet_http,omitempty"`
 	KafkaBootstrap     string               `json:"kafka_bootstrap,omitempty"`
 	SchemaRegistryHTTP string               `json:"schema_registry_http,omitempty"`
 	Databases          []DatabaseConnection `json:"databases,omitempty"`
@@ -148,6 +149,8 @@ func buildInClusterBlock(spec Spec, inst ServiceInstance, namespace string) Conn
 		b.BrowserlessWS = fmt.Sprintf("ws://%s:3000", host)
 	case "forgejo":
 		b.ForgejoHTTP = fmt.Sprintf("http://%s:3000", host)
+	case "silverbullet":
+		b.SilverbulletHTTP = fmt.Sprintf("http://%s:3000", host)
 	case "victorialogs":
 		base := fmt.Sprintf("http://%s:9428", host)
 		b.VictoriaLogsHTTP = base

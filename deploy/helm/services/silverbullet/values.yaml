@@ -1,0 +1,5 @@
+replicas: 1
+image: ghcr.io/silverbulletmd/silverbullet:latest
+imagePullPolicy: IfNotPresent
+storage:
+  size: 5Gi
