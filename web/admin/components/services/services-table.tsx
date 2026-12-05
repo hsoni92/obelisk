@@ -557,9 +557,22 @@ export function ServicesTable({
         row={backupsRow}
         onOpenChange={(o) => !o && setBackupsKey(null)}
       />
+      <ServicesMobileList
+        className="md:hidden"
+        rows={tableRows.map((r) => r.original)}
+        selected={selected}
+        selectionLocked={selectionLocked}
+        onSelectedChange={onSelectedChange}
+        busyKey={busyKey}
+        onConfigure={onConfigure}
+        onLock={onLock}
+        onUnlock={onUnlock}
+        onOpenDetails={setDetailsKey}
+        onOpenBackups={setBackupsKey}
+      />
       <div
         ref={parentRef}
-        className="max-h-[min(640px,calc(100vh-18rem))] overflow-auto"
+        className="hidden max-h-[min(640px,calc(100dvh-16rem))] overflow-auto md:block"
         role="region"
         aria-label="Services table"
       >
@@ -757,6 +770,157 @@ function UsageSkeleton() {
       <Skeleton className="h-3.5 w-10" />
       <Skeleton className="mt-1.5 h-[3px] w-full" />
     </div>
+  );
+}
+
+type ServicesMobileListProps = {
+  className?: string;
+  rows: ServiceRow[];
+  selected: Set<string>;
+  selectionLocked: boolean;
+  onSelectedChange: React.Dispatch<React.SetStateAction<Set<string>>>;
+  busyKey: string | null;
+  onConfigure: (inst: ServiceInstance) => void;
+  onLock?: (inst: ServiceInstance) => void;
+  onUnlock?: (inst: ServiceInstance) => void;
+  onOpenDetails: (key: string) => void;
+  onOpenBackups: (key: string) => void;
+};
+
+function ServicesMobileList({
+  className,
+  rows,
+  selected,
+  selectionLocked,
+  onSelectedChange,
+  busyKey,
+  onConfigure,
+  onLock,
+  onUnlock,
+  onOpenDetails,
+  onOpenBackups,
+}: ServicesMobileListProps) {
+  return (
+    <ul className={cn("divide-y divide-border", className)}>
+      {rows.map((row) => {
+        const inst = row.instance;
+        const label = inst.display_name || inst.id;
+        const Icon = TYPE_ICONS[inst.type as keyof typeof TYPE_ICONS] ?? Database;
+        const busy = busyKey === row.rowKey;
+        const backupCapable = inst.deployment?.backup?.supported;
+        const federated = inst.origin === "federated";
+        const manualLocked = isManuallyLocked(inst);
+        const canLock = !federated && !manualLocked && onLock !== undefined;
+        const canUnlock = !federated && manualLocked && onUnlock !== undefined;
+        const cpu = usageMeter(row, "cpu");
+        const mem = usageMeter(row, "memory");
+        return (
+          <li key={row.rowKey} className="flex gap-3 px-3 py-3">
+            <div className="pt-1">
+              <Checkbox
+                checked={selected.has(row.rowKey)}
+                disabled={selectionLocked}
+                onCheckedChange={(v) => {
+                  const key = row.rowKey;
+                  onSelectedChange((prev) => {
+                    const next = new Set(prev);
+                    if (v === true) next.add(key);
+                    else next.delete(key);
+                    return next;
+                  });
+                }}
+                aria-label={`Select ${label}`}
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <button
+                type="button"
+                className="flex w-full min-w-0 items-start gap-2.5 text-left"
+                onClick={() => onOpenDetails(row.rowKey)}
+              >
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-broadcast-tint">
+                  <Icon className="size-4" aria-hidden />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-sm font-medium capitalize">
+                      {label}
+                    </span>
+                    <StateStatus state={row.state} title={row.statusHint} />
+                  </div>
+                  <p className="truncate font-mono text-[11px] text-muted-foreground">
+                    {inst.type}
+                    {federated && inst.peer_id ? ` · ${inst.peer_id}` : ""}
+                  </p>
+                  <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">
+                    <div>
+                      <dt className="text-muted-foreground">CPU</dt>
+                      <dd className="tabular-nums">
+                        {cpu
+                          ? `${cpu.percent < 10 ? cpu.percent.toFixed(1) : Math.round(cpu.percent)}%`
+                          : "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Memory</dt>
+                      <dd className="tabular-nums">
+                        {mem ? formatBytes(mem.used_bytes ?? 0) : "—"}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              </button>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => onConfigure(inst)}
+                >
+                  <SlidersHorizontal className="size-3.5" aria-hidden />
+                  Configure
+                </Button>
+                {backupCapable ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => onOpenBackups(row.rowKey)}
+                  >
+                    <DatabaseBackup className="size-3.5" aria-hidden />
+                    Backups
+                  </Button>
+                ) : null}
+                {canLock ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => onLock!(inst)}
+                  >
+                    Lock
+                  </Button>
+                ) : null}
+                {canUnlock ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => onUnlock!(inst)}
+                  >
+                    Unlock
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

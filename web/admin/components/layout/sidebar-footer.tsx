@@ -16,6 +16,7 @@ import { GITHUB_SHORT_LABEL, STATE_META } from "@/components/blueprint/github-he
 import { StatusDot, type StatusTone } from "@/components/ui/status-dot";
 import { Fingerprint, Loader2, LogOut, Server } from "lucide-react";
 import { CopyableId } from "@/components/ui/copyable-id";
+import { InstallAppButton } from "@/components/pwa/install-app-button";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 
@@ -88,12 +89,18 @@ function Avatar({ login, className }: { login?: string; className?: string }) {
   );
 }
 
-export function SidebarFooter({ rail }: { rail: boolean }) {
+export function SidebarFooter({
+  rail,
+  className,
+}: {
+  rail: boolean;
+  className?: string;
+}) {
   const { data, tone, label, profile, machineId } = useSidebarStatus();
   const { signOut, busy } = useSignOut();
 
   return (
-    <div className="mt-auto">
+    <div className={cn("mt-auto", className)}>
       <AnimatePresence initial={false} mode="wait">
         {!rail ? (
           <motion.div
@@ -105,7 +112,7 @@ export function SidebarFooter({ rail }: { rail: boolean }) {
               transition: { delay: 0.18, duration: 0.2 },
             }}
             exit={{ opacity: 0, y: 8, transition: { duration: 0.1 } }}
-            className="w-[220px] overflow-clip rounded-[28px] bg-feature p-4 text-feature-foreground shadow-rb-2"
+            className="w-full max-w-[280px] overflow-clip rounded-[28px] bg-feature p-4 text-feature-foreground shadow-rb-2 md:w-[220px]"
           >
             <div className="flex items-center gap-3">
               <Avatar login={data?.login} className="size-10 text-base" />
@@ -169,6 +176,7 @@ export function SidebarFooter({ rail }: { rail: boolean }) {
                 </div>
               ) : null}
             </dl>
+            <InstallAppButton />
           </motion.div>
         ) : (
           <motion.div
