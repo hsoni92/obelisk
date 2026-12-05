@@ -129,6 +129,7 @@ export type ServiceInstance = {
   project_locked?: boolean;
   in_use_projects?: InstanceInUseProject[];
   state?: string;
+  reason?: string;
   origin?: "local" | "federated";
   peer_id?: string;
   admin_ui?: InstanceAdminUIView;
@@ -449,6 +450,8 @@ export type CreateInstanceFromBackupResult = {
   source_type: string;
   source_instance_id: string;
   backup_id: string;
+  /** True when restore continues in the background after create returns. */
+  restore_pending?: boolean;
   restore_ok: boolean;
   restore_error?: string;
 };

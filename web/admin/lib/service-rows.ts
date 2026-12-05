@@ -45,6 +45,7 @@ export function buildServiceRows(
       rowKey: key,
       instance: inst,
       state,
+      statusHint: inst.reason?.trim() || undefined,
       connection: connMap.get(key),
       lastBackupAt: lastBackups?.[`${inst.type}/${inst.id}`],
       vitals: vitals?.[`${inst.type}/${inst.id}`],
@@ -254,6 +255,7 @@ export function isTransitionalState(state: string) {
   return (
     state === "starting" ||
     state === "stopping" ||
+    state === "restoring" ||
     state === "pending" ||
     state === "loading"
   );

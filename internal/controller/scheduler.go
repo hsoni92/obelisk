@@ -81,6 +81,10 @@ func (s *Scheduler) ObserveStates(ctx context.Context, spec obelisk.Spec) map[st
 	out := map[string]string{}
 	for _, inst := range spec.Instances {
 		key := inst.StateKey()
+		if st, _, _, override := BackupRestorePresentation(key); override {
+			out[key] = st
+			continue
+		}
 		if st := s.status.get(key); st != nil && st.State != "" {
 			out[key] = st.State
 			continue
