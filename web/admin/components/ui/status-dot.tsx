@@ -88,10 +88,6 @@ export function StatusLabel({
   );
 }
 
-const STATE_LABELS: Record<string, string> = {
-  restoring: "Restoring from backup",
-};
-
 /** Convenience wrapper for service states (running, degraded, …). */
 export function StateStatus({
   state,
@@ -103,10 +99,9 @@ export function StateStatus({
   className?: string;
 }) {
   const tone = stateTone(state);
-  const label = STATE_LABELS[state] ?? state;
   return (
     <StatusLabel tone={tone} pulse={tone === "warn"} title={title} className={className}>
-      {label}
+      {state}
     </StatusLabel>
   );
 }

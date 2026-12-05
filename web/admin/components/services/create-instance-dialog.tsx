@@ -237,7 +237,7 @@ function CreateInstanceBody({
         const label = created.instance.display_name || created.instance.id;
         toast.success(
           "Restore started",
-          `${label} was created. Its row will show “Restoring from backup” until data seeding finishes, then start normally.`,
+          `${label} was created. Its row will show “Restoring” until data seeding finishes, then start normally.`,
         );
         onClose();
         return;

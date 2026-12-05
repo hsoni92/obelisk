@@ -53,39 +53,14 @@ func WaitInstanceRunning(
 	}
 }
 
-// WaitInstanceProvisioned waits until the instance StatefulSet and data PVC exist.
+// WaitInstanceProvisioned waits until the instance StatefulSet exists and its data PVC is bound.
 func WaitInstanceProvisioned(
 	ctx context.Context,
 	serviceType, instanceID string,
 	timeout time.Duration,
 ) error {
-	if timeout <= 0 {
-		timeout = 3 * time.Minute
-	}
 	inst := obelisk.ServiceInstance{Type: serviceType, ID: instanceID}
-	release := inst.ReleaseName()
-	pvc := "data-" + release + "-0"
-	ns := obeliskNamespace()
-	deadline := time.Now().Add(timeout)
-	key := inst.StateKey()
-	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("timeout waiting for %s storage to be provisioned", key)
-		}
-		if _, err := kubectlOutput(ctx, "get", "statefulset", release, "-n", ns); err == nil {
-			if _, err := kubectlOutput(ctx, "get", "pvc", pvc, "-n", ns); err == nil {
-				return nil
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(2 * time.Second):
-		}
-	}
+	return ensureInstanceDataPVC(ctx, inst, timeout)
 }
 
 // PrepareCloneInstance validates the backup and appends a new instance to spec (caller must Save).
@@ -167,7 +142,7 @@ func CompleteCloneRestore(
 	var restoreOpts RestoreOpts
 	if offline {
 		restoreOpts.KeepWorkloadScaledDown = true
-		if err := WaitInstanceProvisioned(ctx, inst.Type, inst.ID, 3*time.Minute); err != nil {
+		if err := WaitInstanceProvisioned(ctx, inst.Type, inst.ID, 5*time.Minute); err != nil {
 			out.RestoreError = err.Error()
 			_ = lineage.SetForestProvenance(configPath, inst.Type, inst.ID, sourceBackupID)
 			return out, fmt.Errorf("instance created; restore pending: %w", err)
@@ -194,11 +169,8 @@ func CompleteCloneRestore(
 			return out, fmt.Errorf("restore ok; enable instance: %w", enableErr)
 		}
 		out.Instance = enabled
-		if _, reconcileErr := rec.Reconcile(ctx); reconcileErr != nil {
-			out.RestoreError = reconcileErr.Error()
-			_ = lineage.SetForestProvenance(configPath, inst.Type, inst.ID, sourceBackupID)
-			return out, fmt.Errorf("restore ok; start workload: %w", reconcileErr)
-		}
+		// Data is on disk; let the scheduler bring the release up (helm --wait can exceed VPS pull time).
+		controller.ReconcileAsync(rec)
 	}
 
 	out.RestoreOK = true
