@@ -65,6 +65,7 @@ type ServiceFlags struct {
 	Bunqueue    ServiceToggle `yaml:"bunqueue"`
 	Browserless ServiceToggle `yaml:"browserless"`
 	Forgejo      ServiceToggle `yaml:"forgejo"`
+	Silverbullet ServiceToggle `yaml:"silverbullet"`
 	VictoriaLogs ServiceToggle `yaml:"victorialogs"`
 }
 

@@ -43,6 +43,7 @@ import {
   ListOrdered,
   Globe,
   GitBranch,
+  BookOpen,
   ScrollText,
   LockKeyhole,
   LockOpen,
@@ -71,6 +72,7 @@ const TYPE_ICONS = {
   bunqueue: ListOrdered,
   browserless: Globe,
   forgejo: GitBranch,
+  silverbullet: BookOpen,
   victorialogs: ScrollText,
 } as const;
 

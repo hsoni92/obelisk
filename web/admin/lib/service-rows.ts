@@ -89,6 +89,7 @@ export function resolveConnection(
     browserless_http: inner.browserless_http ?? conn.browserless_http,
     browserless_ws: inner.browserless_ws ?? conn.browserless_ws,
     forgejo_http: inner.forgejo_http ?? conn.forgejo_http,
+    silverbullet_http: inner.silverbullet_http ?? conn.silverbullet_http,
     victorialogs_http: inner.victorialogs_http ?? conn.victorialogs_http,
     log_tenants: inner.log_tenants ?? conn.log_tenants,
     admin_ui_http: inner.admin_ui_http ?? conn.admin_ui_http,
@@ -135,6 +136,8 @@ export function connectionEntries(
     out.push({ label: "Browserless WS", value: view.browserless_ws });
   if (view.forgejo_http)
     out.push({ label: "Forgejo", value: view.forgejo_http });
+  if (view.silverbullet_http)
+    out.push({ label: "SilverBullet", value: view.silverbullet_http });
   if (view.victorialogs_http)
     out.push({ label: "VictoriaLogs", value: view.victorialogs_http });
   if (audience === "in_cluster" && conn?.in_cluster?.host) {

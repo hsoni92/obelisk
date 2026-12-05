@@ -20,6 +20,7 @@ export const SERVICE_TYPES = [
   "bunqueue",
   "browserless",
   "forgejo",
+  "silverbullet",
   "victorialogs",
 ] as const;
 
@@ -47,6 +48,7 @@ export const SERVICE_TYPE_LABEL: Record<(typeof SERVICE_TYPES)[number], string> 
     bunqueue: "bunqueue",
     browserless: "Browserless",
     forgejo: "Forgejo",
+    silverbullet: "SilverBullet",
     victorialogs: "VictoriaLogs",
   };
 

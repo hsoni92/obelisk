@@ -21,7 +21,7 @@ type InstanceCredentials struct {
 type ServiceInstance struct {
 	// ID is the immutable route slug (e.g. calm-otter) used in edge hostnames and Helm release names.
 	ID          string                 `yaml:"id" json:"id"`
-	Type        string                 `yaml:"type" json:"type"` // postgres | mysql | mongodb | redis | rustfs | qdrant | searxng | redpanda | unimeter | bunqueue | browserless | forgejo | victorialogs
+	Type        string                 `yaml:"type" json:"type"` // postgres | mysql | mongodb | redis | rustfs | qdrant | searxng | redpanda | unimeter | bunqueue | browserless | forgejo | silverbullet | victorialogs
 	DisplayName string                 `yaml:"display_name,omitempty" json:"display_name,omitempty"`
 	Enabled     bool                   `yaml:"enabled" json:"enabled"`
 	// Locked blocks termination until unlocked (independent of project membership).
@@ -150,10 +150,10 @@ func SlugID(s string) string {
 
 func ValidateServiceType(typ string) error {
 	switch typ {
-	case "postgres", "mysql", "mongodb", "redis", "rustfs", "qdrant", "searxng", "redpanda", "unimeter", "bunqueue", "browserless", "forgejo", "victorialogs":
+	case "postgres", "mysql", "mongodb", "redis", "rustfs", "qdrant", "searxng", "redpanda", "unimeter", "bunqueue", "browserless", "forgejo", "silverbullet", "victorialogs":
 		return nil
 	default:
-		return fmt.Errorf("type must be postgres, mysql, mongodb, redis, rustfs, qdrant, searxng, redpanda, unimeter, bunqueue, browserless, forgejo, or victorialogs")
+		return fmt.Errorf("type must be postgres, mysql, mongodb, redis, rustfs, qdrant, searxng, redpanda, unimeter, bunqueue, browserless, forgejo, silverbullet, or victorialogs")
 	}
 }
 
@@ -239,6 +239,9 @@ func NormalizeInstances(spec *Spec) {
 		}
 		if spec.Services.Forgejo.Enabled {
 			spec.Instances = append(spec.Instances, legacyInstance("forgejo", "default", spec))
+		}
+		if spec.Services.Silverbullet.Enabled {
+			spec.Instances = append(spec.Instances, legacyInstance("silverbullet", "default", spec))
 		}
 		if spec.Services.VictoriaLogs.Enabled {
 			spec.Instances = append(spec.Instances, legacyInstance("victorialogs", "default", spec))
@@ -338,6 +341,8 @@ func legacyInstance(typ, id string, spec *Spec) ServiceInstance {
 		enabled = spec.Services.Browserless.Enabled
 	case "forgejo":
 		enabled = spec.Services.Forgejo.Enabled
+	case "silverbullet":
+		enabled = spec.Services.Silverbullet.Enabled
 	case "victorialogs":
 		enabled = spec.Services.VictoriaLogs.Enabled
 	}
@@ -365,6 +370,7 @@ func SyncLegacyServiceFlags(spec *Spec) {
 	spec.Services.Bunqueue.Enabled = anyInstanceEnabled(spec, "bunqueue")
 	spec.Services.Browserless.Enabled = anyInstanceEnabled(spec, "browserless")
 	spec.Services.Forgejo.Enabled = anyInstanceEnabled(spec, "forgejo")
+	spec.Services.Silverbullet.Enabled = anyInstanceEnabled(spec, "silverbullet")
 	spec.Services.VictoriaLogs.Enabled = anyInstanceEnabled(spec, "victorialogs")
 }
 
