@@ -38,6 +38,17 @@ type InstanceBackupView struct {
 	Policy    InstanceBackupPolicyView `json:"policy"`
 }
 
+// ServiceTypeUsesOfflineVolumeRestore reports types whose K8s restore can run while the
+// workload is scaled to zero (helper pod + PVC) so data is seeded before the first app start.
+func ServiceTypeUsesOfflineVolumeRestore(typ string) bool {
+	switch strings.ToLower(strings.TrimSpace(typ)) {
+	case "forgejo", "silverbullet":
+		return true
+	default:
+		return false
+	}
+}
+
 // ServiceTypeSupportsBackup reports whether this service type can be in data/ backups.
 func ServiceTypeSupportsBackup(typ string) bool {
 	typ = strings.ToLower(strings.TrimSpace(typ))

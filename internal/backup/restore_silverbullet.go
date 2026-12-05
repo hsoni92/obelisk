@@ -10,7 +10,7 @@ import (
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
-func restoreSilverbulletK8s(ctx context.Context, inst obelisk.ServiceInstance, dump []byte) error {
+func restoreSilverbulletK8s(ctx context.Context, inst obelisk.ServiceInstance, dump []byte, keepScaledDown bool) error {
 	ns := obeliskNamespace()
 	release := inst.ReleaseName()
 	pvc := "data-" + release + "-0"
@@ -24,9 +24,11 @@ func restoreSilverbulletK8s(ctx context.Context, inst obelisk.ServiceInstance, d
 	_, _ = kubectlOutput(waitCtx, "wait", "--for=delete", "pod/"+release+"-0",
 		"-n", ns, "--timeout=180s")
 
-	defer func() {
-		_, _ = kubectlOutput(ctx, "scale", "statefulset", "-n", ns, release, "--replicas=1")
-	}()
+	if !keepScaledDown {
+		defer func() {
+			_, _ = kubectlOutput(ctx, "scale", "statefulset", "-n", ns, release, "--replicas=1")
+		}()
+	}
 
 	manifest := fmt.Sprintf(`{
   "apiVersion": "v1",

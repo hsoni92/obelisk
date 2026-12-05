@@ -2,6 +2,15 @@ package obelisk
 
 import "testing"
 
+func TestServiceTypeUsesOfflineVolumeRestore(t *testing.T) {
+	if !ServiceTypeUsesOfflineVolumeRestore("silverbullet") || !ServiceTypeUsesOfflineVolumeRestore("forgejo") {
+		t.Fatal("expected offline volume restore for app data services")
+	}
+	if ServiceTypeUsesOfflineVolumeRestore("postgres") {
+		t.Fatal("postgres restore requires a running pod")
+	}
+}
+
 func TestBackupScopeExcludesRedis(t *testing.T) {
 	if ServiceTypeSupportsBackup("redis") {
 		t.Fatal("redis must not be backed up")

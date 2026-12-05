@@ -12,7 +12,7 @@ import (
 
 // restoreForgejoK8s applies a volume tar while the StatefulSet is scaled to zero so
 // SQLite is not open and the backup payload cannot leave the database readonly.
-func restoreForgejoK8s(ctx context.Context, inst obelisk.ServiceInstance, dump []byte) error {
+func restoreForgejoK8s(ctx context.Context, inst obelisk.ServiceInstance, dump []byte, keepScaledDown bool) error {
 	ns := obeliskNamespace()
 	release := inst.ReleaseName()
 	pvc := "data-" + release + "-0"
@@ -26,9 +26,11 @@ func restoreForgejoK8s(ctx context.Context, inst obelisk.ServiceInstance, dump [
 	_, _ = kubectlOutput(waitCtx, "wait", "--for=delete", "pod/"+release+"-0",
 		"-n", ns, "--timeout=180s")
 
-	defer func() {
-		_, _ = kubectlOutput(ctx, "scale", "statefulset", "-n", ns, release, "--replicas=1")
-	}()
+	if !keepScaledDown {
+		defer func() {
+			_, _ = kubectlOutput(ctx, "scale", "statefulset", "-n", ns, release, "--replicas=1")
+		}()
+	}
 
 	manifest := fmt.Sprintf(`{
   "apiVersion": "v1",

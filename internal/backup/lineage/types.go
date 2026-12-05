@@ -1,5 +1,7 @@
 package lineage
 
+import "github.com/hsoni92/obelisk/pkg/obelisk"
+
 // IndexVersion is the backup-index.json schema version.
 const IndexVersion = 1
 
@@ -51,6 +53,8 @@ type Forest struct {
 	SourceBackupID string          `json:"source_backup_id,omitempty"` // deploy-from-backup provenance
 	Clone          bool            `json:"clone,omitempty"`
 	CloneSourceKey string          `json:"clone_source_key,omitempty"`
+	// OrphanCredentials preserves instance secrets when the service row is removed but backups remain.
+	OrphanCredentials *obelisk.InstanceCredentials `json:"orphan_credentials,omitempty"`
 }
 
 // Index is the machine-local authority for backup metadata.
