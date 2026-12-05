@@ -3,6 +3,7 @@ package adminapi
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -266,9 +267,18 @@ func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
 				if errMsg == "" {
 					errMsg = cloneErr.Error()
 				}
-				ok = false
+				if !out.RestoreOK {
+					ok = false
+				}
+			}
+			if ok {
+				errMsg = ""
 			}
 			controller.FinishBackupRestore(stateKey, ok, errMsg)
+			if !ok {
+				slog.Warn("deploy-from-backup restore failed",
+					"instance", stateKey, "error", errMsg)
+			}
 			if eng := controller.GlobalEngine(); eng != nil {
 				eng.TriggerInstance(stateKey)
 			} else {

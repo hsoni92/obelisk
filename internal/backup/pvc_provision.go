@@ -29,8 +29,7 @@ type stsVolumeClaims struct {
 // ensureInstanceDataPVC waits for the StatefulSet and ensures its data PVC exists.
 // With replicas=0, Kubernetes does not create claim templates until a pod schedules — we pre-create
 // the PVC so offline volume restore can use a helper pod before the workload starts.
-// We do not require Bound here; storage classes with volumeBindingMode WaitForFirstConsumer
-// stay Pending until that helper (or the workload pod) mounts the volume.
+// WaitForFirstConsumer storage (k3s local-path) is bound via a short-lived consumer pod when needed.
 func ensureInstanceDataPVC(ctx context.Context, inst obelisk.ServiceInstance, timeout time.Duration) error {
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
@@ -68,17 +67,77 @@ func ensureInstanceDataPVC(ctx context.Context, inst obelisk.ServiceInstance, ti
 		if err != nil {
 			return err
 		}
-		// Bound is ideal. Pending is OK for WaitForFirstConsumer storage (e.g. k3s local-path):
-		// the claim binds once the offline restore helper pod mounts it.
-		if phase == "Bound" || phase == "Pending" {
+		if phase == "Bound" {
 			return nil
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(2 * time.Second):
-		}
+		// k3s local-path (WaitForFirstConsumer) stays Pending until a pod mounts the claim.
+		return bindDataPVCWithConsumerPod(ctx, inst, pvc, ns, deadline)
 	}
+}
+
+func offlineVolumeBindPodName(inst obelisk.ServiceInstance) string {
+	s := strings.ReplaceAll(inst.StateKey(), "/", "-")
+	if len(s) > 40 {
+		s = s[len(s)-40:]
+	}
+	return "obelisk-offline-bind-" + s
+}
+
+// bindDataPVCWithConsumerPod schedules a short-lived pod so WaitForFirstConsumer PVCs bind.
+func bindDataPVCWithConsumerPod(ctx context.Context, inst obelisk.ServiceInstance, pvc, ns string, deadline time.Time) error {
+	pod := offlineVolumeBindPodName(inst)
+	_, _ = kubectlOutput(ctx, "delete", "pod", pod, "-n", ns, "--ignore-not-found", "--wait=true")
+
+	manifest := fmt.Sprintf(`{
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {
+    "name": %q,
+    "namespace": %q,
+    "labels": {"app.kubernetes.io/component": "offline-volume-bind"}
+  },
+  "spec": {
+    "restartPolicy": "Never",
+    "volumes": [{"name": "data", "persistentVolumeClaim": {"claimName": %q}}],
+    "containers": [{
+      "name": "bind",
+      "image": "alpine:3.20",
+      "command": ["sleep", "300"],
+      "volumeMounts": [{"name": "data", "mountPath": "/data"}],
+      "securityContext": {"runAsUser": 0}
+    }]
+  }
+}`, pod, ns, pvc)
+
+	if err := kubectlStdin(ctx, strings.NewReader(manifest), "apply", "-f", "-"); err != nil {
+		return fmt.Errorf("offline volume bind pod: %w", err)
+	}
+	defer func() {
+		_, _ = kubectlOutput(ctx, "delete", "pod", pod, "-n", ns, "--ignore-not-found", "--wait=true")
+	}()
+
+	waitSec := int(time.Until(deadline).Seconds())
+	if waitSec < 30 {
+		waitSec = 30
+	}
+	if waitSec > 300 {
+		waitSec = 300
+	}
+	waitArgs := fmt.Sprintf("%ds", waitSec)
+	bindCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	if _, err := kubectlOutput(bindCtx, "wait", "--for=condition=Ready", "pod/"+pod,
+		"-n", ns, "--timeout="+waitArgs); err != nil {
+		return fmt.Errorf("offline volume bind pod not ready (pvc %s): %w", pvc, err)
+	}
+	phase, err := pvcPhase(ctx, pvc, ns)
+	if err != nil {
+		return err
+	}
+	if phase != "Bound" {
+		return fmt.Errorf("pvc %s still %q after bind pod", pvc, phase)
+	}
+	return nil
 }
 
 func pvcExists(ctx context.Context, name, ns string) (bool, error) {
