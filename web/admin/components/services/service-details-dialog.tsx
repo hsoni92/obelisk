@@ -94,7 +94,7 @@ export function ServiceDetailsDialog({
     : adminUi?.in_cluster_url;
   return (
     <Dialog open={!!row} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-w-xl max-sm:max-h-[92dvh]">
         {row && inst && (
           <div className="contents">
             <DialogHeader>
