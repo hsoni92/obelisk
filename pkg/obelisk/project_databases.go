@@ -61,8 +61,9 @@ func NormalizeDatabaseNameList(names []string) []string {
 	return out
 }
 
-// ValidateProjectDatabaseScopes checks instance_databases keys and names against spec.
-func ValidateProjectDatabaseScopes(spec Spec, p Project) error {
+// ValidateProjectDatabaseScopes checks instance_databases keys and names against spec
+// and optional federated catalog rows on gateways.
+func ValidateProjectDatabaseScopes(spec Spec, p Project, federated []ServiceInstance) error {
 	if len(p.InstanceDatabases) == 0 {
 		return nil
 	}
@@ -82,7 +83,7 @@ func ValidateProjectDatabaseScopes(spec Spec, p Project) error {
 		if !ok {
 			return fmt.Errorf("invalid instance ref %q", ref)
 		}
-		inst, _, found := FindInstanceByTypeAndID(&spec, typ, id)
+		inst, found := LookupProjectInstance(spec, typ, id, federated)
 		if !found {
 			return fmt.Errorf("unknown instance %q", ref)
 		}

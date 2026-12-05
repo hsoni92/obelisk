@@ -13,8 +13,20 @@ import (
 	disc "github.com/hsoni92/obelisk/internal/discovery"
 	"github.com/hsoni92/obelisk/internal/mail"
 	"github.com/hsoni92/obelisk/internal/openrouter"
+	"github.com/hsoni92/obelisk/internal/peer"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
+
+func federatedProjectCatalog(cfg string, spec obelisk.Spec) []obelisk.ServiceInstance {
+	if !obelisk.IsGateway(spec) {
+		return nil
+	}
+	reg, err := peer.LoadRegistry(cfg)
+	if err != nil {
+		return nil
+	}
+	return peer.FederatedInstances(spec, reg)
+}
 
 type projectView struct {
 	ID                        string              `json:"id"`
@@ -110,15 +122,16 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	if req.DiscoveryEnabled != nil {
 		p.DiscoveryEnabled = *req.DiscoveryEnabled
 	}
-	if err := obelisk.ValidateProjectInstanceRefs(spec, p); err != nil {
+	federated := federatedProjectCatalog(cfg, spec)
+	if err := obelisk.ValidateProjectInstanceRefs(spec, p, federated); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := obelisk.ValidateProjectDatabaseScopes(spec, p); err != nil {
+	if err := obelisk.ValidateProjectDatabaseScopes(spec, p, federated); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := obelisk.ValidateProjectLogTenantScopes(spec, p); err != nil {
+	if err := obelisk.ValidateProjectLogTenantScopes(spec, p, federated); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -192,15 +205,16 @@ func (s *Server) handlePatchProject(w http.ResponseWriter, r *http.Request) {
 	if req.DiscoveryEnabled != nil {
 		p.DiscoveryEnabled = *req.DiscoveryEnabled
 	}
-	if err := obelisk.ValidateProjectInstanceRefs(spec, *p); err != nil {
+	federated := federatedProjectCatalog(cfg, spec)
+	if err := obelisk.ValidateProjectInstanceRefs(spec, *p, federated); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := obelisk.ValidateProjectDatabaseScopes(spec, *p); err != nil {
+	if err := obelisk.ValidateProjectDatabaseScopes(spec, *p, federated); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := obelisk.ValidateProjectLogTenantScopes(spec, *p); err != nil {
+	if err := obelisk.ValidateProjectLogTenantScopes(spec, *p, federated); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -340,7 +354,19 @@ func (s *Server) handleDiscoverProject(w http.ResponseWriter, r *http.Request) {
 	}
 	extras := projectDiscoveryExtras(cfg)
 	audience := resolveDiscoveryAudience(r)
-	out := obelisk.BuildProjectDiscovery(resolved, *p, states, observedAt, extras, audience)
+	var discOpts obelisk.ProjectDiscoveryOptions
+	if obelisk.IsGateway(spec) {
+		if reg, err := peer.LoadRegistry(cfg); err == nil {
+			federated := peer.FederatedInstances(spec, reg)
+			conns := obelisk.BuildConnections(resolved, states)
+			conns = peer.AppendFederatedConnections(spec, reg, conns)
+			discOpts = obelisk.ProjectDiscoveryOptions{
+				Connections: &conns,
+				Federated:   federated,
+			}
+		}
+	}
+	out := obelisk.BuildProjectDiscovery(resolved, *p, states, observedAt, extras, audience, discOpts)
 	s.recordAudit("Project", "discovery_access", p.Name)
 	writeJSON(w, out)
 }

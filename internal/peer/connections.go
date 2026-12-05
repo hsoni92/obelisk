@@ -4,6 +4,18 @@ import (
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
+// FederatedInstances returns enabled peer-advertised service rows for gateway catalogs.
+func FederatedInstances(spec obelisk.Spec, reg *Registry) []obelisk.ServiceInstance {
+	if !obelisk.IsGateway(spec) || reg == nil {
+		return nil
+	}
+	var out []obelisk.ServiceInstance
+	for _, ft := range reg.FederatedTargets(spec, 0) {
+		out = append(out, ft.Inst)
+	}
+	return out
+}
+
 // AppendFederatedConnections adds gateway-facing URL blocks for advertised peer instances.
 func AppendFederatedConnections(spec obelisk.Spec, reg *Registry, base obelisk.Connections) obelisk.Connections {
 	if !obelisk.IsGateway(spec) || reg == nil {

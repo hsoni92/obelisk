@@ -53,11 +53,11 @@ func TestValidateProjectDatabaseScopes(t *testing.T) {
 			"postgres/a": {"app", "ghost"},
 		},
 	}
-	if err := ValidateProjectDatabaseScopes(spec, p); err == nil {
+	if err := ValidateProjectDatabaseScopes(spec, p, nil); err == nil {
 		t.Fatal("expected unknown database error")
 	}
 	p.InstanceDatabases["postgres/a"] = []string{"app"}
-	if err := ValidateProjectDatabaseScopes(spec, p); err != nil {
+	if err := ValidateProjectDatabaseScopes(spec, p, nil); err != nil {
 		t.Fatal(err)
 	}
 }
