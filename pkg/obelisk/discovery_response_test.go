@@ -44,19 +44,57 @@ func TestBuildProjectDiscovery_ExposureMember(t *testing.T) {
 	}
 }
 
+func TestBuildProjectDiscovery_FederatedMembership(t *testing.T) {
+	t.Setenv("OBELISK_PUBLIC_HOST", "178.105.35.230")
+	spec := DefaultSpec("vps")
+	spec.Deployment.Role = DeploymentRoleGateway
+	fedID := FederatedInstanceID("obelisk-b6cb3a0ebb4e", "plump-ant")
+	fed := []ServiceInstance{{
+		Type: "qdrant", ID: fedID, Enabled: true,
+		Credentials: InstanceCredentials{AccessKey: "secret-key"},
+	}}
+	mini := Spec{Deployment: spec.Deployment, Instances: fed}
+	conns := BuildConnections(mini, nil)
+	spec.Projects = []Project{{
+		ID:          "prj1",
+		Name:        "app",
+		InstanceIDs: []string{"qdrant/" + fedID},
+	}}
+	out := BuildProjectDiscovery(spec, spec.Projects[0], nil, time.Now(), ProjectDiscoveryExtras{}, "", ProjectDiscoveryOptions{
+		Connections: &conns,
+		Federated:   fed,
+	})
+	if len(out.Instances) != 1 || out.Instances[0].Type != "qdrant" {
+		t.Fatalf("got %+v", out.Instances)
+	}
+	if out.Instances[0].QdrantHTTP == "" {
+		t.Fatalf("missing qdrant url %+v", out.Instances[0])
+	}
+}
+
 func TestValidateProjectInstanceRefs(t *testing.T) {
 	spec := DefaultSpec("vps")
 	spec.Instances = []ServiceInstance{{ID: "x", Type: "redis", Enabled: true}}
 	p := Project{Name: "p", ID: "1", InstanceIDs: []string{"redis/x"}}
-	if err := ValidateProjectInstanceRefs(spec, p); err != nil {
+	if err := ValidateProjectInstanceRefs(spec, p, nil); err != nil {
 		t.Fatal(err)
 	}
 	p.InstanceIDs = []string{"postgres/missing"}
-	if err := ValidateProjectInstanceRefs(spec, p); err == nil {
+	if err := ValidateProjectInstanceRefs(spec, p, nil); err == nil {
 		t.Fatal("expected error")
 	}
 	p.InstanceIDs = []string{ExposureOpenRouterMember}
-	if err := ValidateProjectInstanceRefs(spec, p); err != nil {
+	if err := ValidateProjectInstanceRefs(spec, p, nil); err != nil {
 		t.Fatal(err)
+	}
+	fed := []ServiceInstance{{
+		Type: "qdrant", ID: "peer-home-plump-ant", Enabled: true,
+	}}
+	p.InstanceIDs = []string{"qdrant/peer-home-plump-ant"}
+	if err := ValidateProjectInstanceRefs(spec, p, fed); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateProjectInstanceRefs(spec, p, nil); err == nil {
+		t.Fatal("expected error without federated catalog")
 	}
 }

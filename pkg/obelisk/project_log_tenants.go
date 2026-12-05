@@ -42,8 +42,9 @@ func NormalizeProjectInstanceLogTenants(p *Project) {
 	p.InstanceLogTenants = clean
 }
 
-// ValidateProjectLogTenantScopes checks instance_log_tenants keys and names against spec.
-func ValidateProjectLogTenantScopes(spec Spec, p Project) error {
+// ValidateProjectLogTenantScopes checks instance_log_tenants keys and names against spec
+// and optional federated catalog rows on gateways.
+func ValidateProjectLogTenantScopes(spec Spec, p Project, federated []ServiceInstance) error {
 	if len(p.InstanceLogTenants) == 0 {
 		return nil
 	}
@@ -63,7 +64,7 @@ func ValidateProjectLogTenantScopes(spec Spec, p Project) error {
 		if !ok {
 			return fmt.Errorf("invalid instance ref %q", ref)
 		}
-		inst, _, found := FindInstanceByTypeAndID(&spec, typ, id)
+		inst, found := LookupProjectInstance(spec, typ, id, federated)
 		if !found {
 			return fmt.Errorf("unknown instance %q", ref)
 		}

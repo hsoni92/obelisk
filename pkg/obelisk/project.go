@@ -103,13 +103,10 @@ func FindProject(spec Spec, id string) *Project {
 	return nil
 }
 
-// ValidateProjectInstanceRefs ensures every ref exists on spec.instances (enabled or not).
-func ValidateProjectInstanceRefs(spec Spec, p Project) error {
-	known := map[string]bool{}
-	for _, inst := range spec.Instances {
-		known[inst.StateKey()] = true
-		known[inst.Type+"/"+inst.ID] = true
-	}
+// ValidateProjectInstanceRefs ensures every ref exists on spec.instances (enabled or not)
+// or on the gateway federated catalog when federated is non-nil.
+func ValidateProjectInstanceRefs(spec Spec, p Project, federated []ServiceInstance) error {
+	known := KnownProjectInstanceRefs(spec, federated)
 	for _, ref := range p.InstanceIDs {
 		if IsExposureMemberRef(ref) {
 			continue

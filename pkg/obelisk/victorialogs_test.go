@@ -31,11 +31,11 @@ func TestValidateProjectLogTenantScopes(t *testing.T) {
 			"victorialogs/main": {"app"},
 		},
 	}
-	if err := ValidateProjectLogTenantScopes(spec, p); err != nil {
+	if err := ValidateProjectLogTenantScopes(spec, p, nil); err != nil {
 		t.Fatal(err)
 	}
 	p.InstanceLogTenants["victorialogs/main"] = []string{"missing"}
-	if err := ValidateProjectLogTenantScopes(spec, p); err == nil {
+	if err := ValidateProjectLogTenantScopes(spec, p, nil); err == nil {
 		t.Fatal("expected unknown tenant error")
 	}
 }

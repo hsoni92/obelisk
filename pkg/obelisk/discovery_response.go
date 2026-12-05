@@ -18,7 +18,15 @@ type ProjectDiscovery struct {
 	Instances  []InstanceConnection `json:"instances"`
 }
 
-// BuildProjectDiscovery filters BuildConnections output to project membership.
+// ProjectDiscoveryOptions supplies optional gateway federation inputs for discovery.
+type ProjectDiscoveryOptions struct {
+	// Connections, when set, is used instead of BuildConnections(spec, states) alone.
+	Connections *Connections
+	// Federated holds peer-advertised instances for database/tenant scoping lookups.
+	Federated []ServiceInstance
+}
+
+// BuildProjectDiscovery filters connection output to project membership.
 // audience may be ConnectionAudienceInCluster to promote in-cluster URLs to the top level.
 func BuildProjectDiscovery(
 	spec Spec,
@@ -27,8 +35,18 @@ func BuildProjectDiscovery(
 	observedAt time.Time,
 	extras ProjectDiscoveryExtras,
 	audience string,
+	opts ...ProjectDiscoveryOptions,
 ) ProjectDiscovery {
-	full := BuildConnections(spec, states)
+	var o ProjectDiscoveryOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	var full Connections
+	if o.Connections != nil {
+		full = *o.Connections
+	} else {
+		full = BuildConnections(spec, states)
+	}
 	want := ProjectInstanceSet(p)
 	var inst []InstanceConnection
 	for _, ic := range full.Instances {
@@ -42,12 +60,12 @@ func BuildProjectDiscovery(
 			}
 		}
 		if allowed, scoped := ProjectDatabaseAllowlist(p, key); scoped {
-			if dbInst, _, ok := FindInstanceByTypeAndID(&spec, ic.Type, ic.ID); ok {
+			if dbInst, ok := LookupProjectInstance(spec, ic.Type, ic.ID, o.Federated); ok {
 				ic = ScopeInstanceConnection(spec, dbInst, ic, allowed)
 			}
 		}
 		if allowed, scoped := ProjectLogTenantAllowlist(p, key); scoped {
-			if vlInst, _, ok := FindInstanceByTypeAndID(&spec, ic.Type, ic.ID); ok {
+			if vlInst, ok := LookupProjectInstance(spec, ic.Type, ic.ID, o.Federated); ok {
 				ic = ScopeInstanceLogTenants(spec, vlInst, ic, allowed)
 			}
 		}
