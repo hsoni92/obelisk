@@ -32,6 +32,9 @@ func writeInstanceValues(vpsEdge, edgeTLSReady bool, inst obelisk.ServiceInstanc
 		creds["password"] = inst.Credentials.Password
 		creds["secretKey"] = inst.Credentials.SecretKey
 		creds["internalToken"] = inst.Credentials.AccessKey
+	case "silverbullet":
+		creds["username"] = inst.Credentials.Username
+		creds["password"] = inst.Credentials.Password
 	case "redpanda":
 		creds["username"] = inst.Credentials.Username
 		creds["password"] = inst.Credentials.Password

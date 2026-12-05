@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-bootstrap
+data:
+  bootstrap.sh: |
+    #!/bin/sh
+    set -eu
+    DATA=/data
+    MARKER="${DATA}/.obelisk-silverbullet-bootstrapped"
+    if [ -f "${DATA}/users.json" ]; then
+      chown -R 1000:1000 "${DATA}" 2>/dev/null || true
+      exit 0
+    fi
+    if [ -f "$MARKER" ]; then
+      exit 0
+    fi
+    mkdir -p "${DATA}"
+    # Admin password must not contain ':' (silverbullet setup --admin user:pass).
+    if [ -z "${SB_ADMIN_PASSWORD:-}" ]; then
+      echo "silverbullet bootstrap: missing admin password" >&2
+      exit 1
+    fi
+    /silverbullet setup "${DATA}" \
+      --admin "${SB_ADMIN_USER:-obelisk}:${SB_ADMIN_PASSWORD}" \
+      --space "${SB_SPACE_NAME:-main}" \
+      --at /
+    chown -R 1000:1000 "${DATA}"
+    touch "$MARKER"
+    chown 1000:1000 "$MARKER"

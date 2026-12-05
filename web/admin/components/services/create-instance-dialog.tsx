@@ -94,7 +94,7 @@ const TYPES: {
   { id: "browserless", label: "Browserless", desc: "Headless Chromium over HTTP/WebSocket · 1 vCPU / 1 GiB cap.", category: "Vector & search", icon: Globe },
   { id: "unimeter", label: "Unimeter", desc: "Usage metering and billing events.", category: "Metering", icon: Activity },
   { id: "forgejo", label: "Forgejo", desc: "Self-hosted Git forge with a ready obelisk admin login. Web UI is on the HTTP edge by default.", category: "Dev tools", icon: GitBranch },
-  { id: "silverbullet", label: "SilverBullet", desc: "Personal knowledge workspace (markdown notes). Data on /data; complete setup in the web UI.", category: "Dev tools", icon: BookOpen },
+  { id: "silverbullet", label: "SilverBullet", desc: "Personal knowledge workspace with a ready obelisk admin login and default space at /.", category: "Dev tools", icon: BookOpen },
   { id: "victorialogs", label: "VictoriaLogs", desc: "Centralized logs with per-app org/project tenants. Default 7d and 2GiB retention.", category: "Vector & search", icon: ScrollText },
 ];
 
