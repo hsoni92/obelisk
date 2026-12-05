@@ -20,8 +20,8 @@ spec:
           args:
             - -storageDataPath=/data
             - -httpListenAddr=:9428
-            - -retentionPeriod={{ .Values.retentionPeriod | default "7d" | quote }}
-            - -retention.maxDiskSpaceUsageBytes={{ .Values.maxDiskSpaceUsageBytes | default "2GiB" | quote }}
+            - -retentionPeriod={{ .Values.retentionPeriod | default "7d" }}
+            - -retention.maxDiskSpaceUsageBytes={{ .Values.maxDiskSpaceUsageBytes | default "2GiB" }}
           ports:
             - name: http
               containerPort: 9428
