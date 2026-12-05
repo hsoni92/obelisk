@@ -274,6 +274,18 @@ func RemoveForest(configPath, serviceType, instanceID string) error {
 	return Save(configPath, idx)
 }
 
+// NodeByIDAnyForest finds a backup node by id across all instance forests.
+func NodeByIDAnyForest(idx Index, backupID string) (Node, string, bool) {
+	backupID = strings.TrimSpace(backupID)
+	for forestKey, f := range idx.Forests {
+		n, ok := f.Nodes[backupID]
+		if ok && !n.Tombstone {
+			return n, forestKey, true
+		}
+	}
+	return Node{}, "", false
+}
+
 // NodeByID looks up a node within an instance forest.
 func NodeByID(idx Index, serviceType, instanceID, backupID string) (Node, Forest, bool) {
 	key := InstanceKey(serviceType, instanceID)
