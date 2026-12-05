@@ -368,7 +368,19 @@ func instanceUse(spec Spec, inst ServiceInstance, ic InstanceConnection) string 
 		if ic.SilverbulletHTTP == "" {
 			return ""
 		}
-		return fmt.Sprintf("SILVERBULLET_URL=%s", strings.TrimRight(ic.SilverbulletHTTP, "/"))
+		user := strings.TrimSpace(inst.Credentials.Username)
+		if user == "" {
+			user = "obelisk"
+		}
+		pass := strings.TrimSpace(inst.Credentials.Password)
+		lines := []string{
+			fmt.Sprintf("SILVERBULLET_URL=%s", strings.TrimRight(ic.SilverbulletHTTP, "/")),
+			fmt.Sprintf("SILVERBULLET_USER=%s", user),
+		}
+		if pass != "" {
+			lines = append(lines, fmt.Sprintf("SILVERBULLET_PASSWORD=%s", pass))
+		}
+		return strings.Join(lines, "\n")
 	case "bunqueue":
 		if ic.BunqueueTCP == "" {
 			return ""

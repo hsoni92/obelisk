@@ -203,7 +203,7 @@ func (r *Reconciler) helmUpgradeInstance(ctx context.Context, vpsEdge bool, inst
 	if ns == "" {
 		ns = "obelisk"
 	}
-	if inst.Type == "forgejo" {
+	if inst.Type == "forgejo" || inst.Type == "silverbullet" {
 		inst.Credentials = credentials.MergeInstanceCredentials(ctx, ns, inst)
 	}
 	valuesPath, cleanup, err := writeInstanceValues(vpsEdge, r.edgeTLSSecretReady(ctx), inst)

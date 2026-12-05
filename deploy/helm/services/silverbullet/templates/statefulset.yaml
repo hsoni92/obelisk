@@ -15,6 +15,32 @@ spec:
     spec:
       securityContext:
         fsGroup: 1000
+      initContainers:
+        - name: silverbullet-bootstrap
+          image: {{ .Values.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          command: ["/bin/sh", "/scripts/bootstrap.sh"]
+          securityContext:
+            runAsUser: 0
+          env:
+            - name: SB_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}
+                  key: username
+            - name: SB_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}
+                  key: password
+            - name: SB_SPACE_NAME
+              value: {{ .Values.spaceName | quote }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: bootstrap-script
+              mountPath: /scripts
+              readOnly: true
       containers:
         - name: silverbullet
           image: {{ .Values.image }}
@@ -24,18 +50,20 @@ spec:
               value: "1000"
             - name: PGID
               value: "1000"
+            - name: SB_FOLDER
+              value: /data
           ports:
             - name: http
               containerPort: 3000
           readinessProbe:
             httpGet:
-              path: /
+              path: /.instance
               port: http
             initialDelaySeconds: 10
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /
+              path: /.instance
               port: http
             initialDelaySeconds: 30
             periodSeconds: 15
@@ -48,6 +76,11 @@ spec:
               memory: 256Mi
             limits:
               memory: 1Gi
+      volumes:
+        - name: bootstrap-script
+          configMap:
+            name: {{ .Release.Name }}-bootstrap
+            defaultMode: 0555
   volumeClaimTemplates:
     - metadata:
         name: data

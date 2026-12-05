@@ -257,6 +257,11 @@ export function ConfigureInstanceDialog({
       if (username) body.username = username;
       if (password) body.password = password;
       if (secret_key) body.secret_key = secret_key;
+    } else if (instance.type === "silverbullet") {
+      const username = String(data.get("username") || "").trim();
+      const password = String(data.get("password") || "");
+      if (username) body.username = username;
+      if (password) body.password = password;
     }
     if (Object.keys(body).length > 0) {
       patch.credentials = body;
@@ -466,6 +471,26 @@ export function ConfigureInstanceDialog({
                     type="password"
                     placeholder="Leave blank to keep current (instance crypto)"
                   />
+                </>
+              )}
+              {instance.type === "silverbullet" && (
+                <>
+                  <Field
+                    label="Admin username"
+                    name="username"
+                    defaultValue={instance.credentials.username || "obelisk"}
+                  />
+                  <Field
+                    label="Admin password"
+                    name="password"
+                    type="password"
+                    placeholder="Leave blank to keep current"
+                  />
+                  <p className="text-metadata text-muted-foreground">
+                    Bootstrap credentials are applied on first start. After that,
+                    change the login in the SilverBullet Dashboard or recreate
+                    the data volume.
+                  </p>
                 </>
               )}
             </div>

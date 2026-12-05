@@ -3,3 +3,8 @@ image: ghcr.io/silverbulletmd/silverbullet:latest
 imagePullPolicy: IfNotPresent
 storage:
   size: 5Gi
+credentials:
+  username: obelisk
+  password: ""
+# First space name (personal starter kit at /).
+spaceName: main
