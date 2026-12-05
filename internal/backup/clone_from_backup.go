@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/backup/lineage"
+	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/controller"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
@@ -52,6 +53,41 @@ func WaitInstanceRunning(
 	}
 }
 
+// WaitInstanceProvisioned waits until the instance StatefulSet and data PVC exist.
+func WaitInstanceProvisioned(
+	ctx context.Context,
+	serviceType, instanceID string,
+	timeout time.Duration,
+) error {
+	if timeout <= 0 {
+		timeout = 3 * time.Minute
+	}
+	inst := obelisk.ServiceInstance{Type: serviceType, ID: instanceID}
+	release := inst.ReleaseName()
+	pvc := "data-" + release + "-0"
+	ns := obeliskNamespace()
+	deadline := time.Now().Add(timeout)
+	key := inst.StateKey()
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("timeout waiting for %s storage to be provisioned", key)
+		}
+		if _, err := kubectlOutput(ctx, "get", "statefulset", release, "-n", ns); err == nil {
+			if _, err := kubectlOutput(ctx, "get", "pvc", pvc, "-n", ns); err == nil {
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
 // PrepareCloneInstance validates the backup and appends a new instance to spec (caller must Save).
 func PrepareCloneInstance(
 	configPath string,
@@ -85,6 +121,9 @@ func PrepareCloneInstance(
 	if err != nil {
 		return obelisk.ServiceInstance{}, lineage.Node{}, err
 	}
+	if creds, ok := lineage.CredentialsForClone(idx, *spec, sourceType, sourceInstanceID); ok {
+		inst.Credentials = creds
+	}
 	if _, _, taken := obelisk.FindInstanceByTypeAndID(spec, inst.Type, inst.ID); taken {
 		return obelisk.ServiceInstance{}, lineage.Node{}, fmt.Errorf("instance id %q already exists", inst.ID)
 	}
@@ -98,11 +137,10 @@ func PrepareCloneInstance(
 	return inst, node, nil
 }
 
-// CompleteCloneRestore downloads the backup, waits for the new instance, and restores postgres data.
+// CompleteCloneRestore downloads the backup, waits for the new instance, and applies data.
 func CompleteCloneRestore(
 	ctx context.Context,
 	configPath, helmRoot string,
-	spec obelisk.Spec,
 	inst obelisk.ServiceInstance,
 	node lineage.Node,
 	sourceBackupID string,
@@ -114,23 +152,73 @@ func CompleteCloneRestore(
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Minute)
 	defer cancel()
 
-	dump, err := FetchObjectFromDestinations(ctx, configPath, spec, node.ObjectKey)
+	cfg := config.EnsureReadablePath(configPath)
+	spec, err := config.Load(cfg)
 	if err != nil {
 		return out, err
 	}
-	if err := WaitInstanceRunning(ctx, rec, spec, inst.Type, inst.ID, 3*time.Minute); err != nil {
-		out.RestoreError = err.Error()
-		_ = lineage.SetForestProvenance(configPath, inst.Type, inst.ID, sourceBackupID)
-		return out, fmt.Errorf("instance created; restore pending: %w", err)
+
+	dump, err := FetchObjectFromDestinations(ctx, cfg, spec, node.ObjectKey)
+	if err != nil {
+		return out, err
 	}
-	if err := RestoreInstanceData(ctx, inst, dump); err != nil {
+
+	offline := obelisk.ServiceTypeUsesOfflineVolumeRestore(inst.Type)
+	var restoreOpts RestoreOpts
+	if offline {
+		restoreOpts.KeepWorkloadScaledDown = true
+		if err := WaitInstanceProvisioned(ctx, inst.Type, inst.ID, 3*time.Minute); err != nil {
+			out.RestoreError = err.Error()
+			_ = lineage.SetForestProvenance(configPath, inst.Type, inst.ID, sourceBackupID)
+			return out, fmt.Errorf("instance created; restore pending: %w", err)
+		}
+	} else {
+		if err := WaitInstanceRunning(ctx, rec, spec, inst.Type, inst.ID, 3*time.Minute); err != nil {
+			out.RestoreError = err.Error()
+			_ = lineage.SetForestProvenance(configPath, inst.Type, inst.ID, sourceBackupID)
+			return out, fmt.Errorf("instance created; restore pending: %w", err)
+		}
+	}
+
+	if err := RestoreInstanceData(ctx, inst, dump, restoreOpts); err != nil {
 		out.RestoreError = err.Error()
 		_ = lineage.SetForestProvenance(configPath, inst.Type, inst.ID, sourceBackupID)
 		return out, fmt.Errorf("instance created; restore failed: %w", err)
 	}
+
+	if offline {
+		enabled, enableErr := enableCloneInstance(cfg, inst)
+		if enableErr != nil {
+			out.RestoreError = enableErr.Error()
+			_ = lineage.SetForestProvenance(configPath, inst.Type, inst.ID, sourceBackupID)
+			return out, fmt.Errorf("restore ok; enable instance: %w", enableErr)
+		}
+		out.Instance = enabled
+		controller.ReconcileAsync(rec)
+	}
+
 	out.RestoreOK = true
 	if err := lineage.SetForestProvenance(configPath, inst.Type, inst.ID, sourceBackupID); err != nil {
 		return out, err
 	}
 	return out, nil
+}
+
+func enableCloneInstance(configPath string, inst obelisk.ServiceInstance) (obelisk.ServiceInstance, error) {
+	spec, err := config.Load(configPath)
+	if err != nil {
+		return inst, err
+	}
+	found, idx, ok := obelisk.FindInstanceByTypeAndID(&spec, inst.Type, inst.ID)
+	if !ok {
+		return inst, fmt.Errorf("instance %s not in config", inst.StateKey())
+	}
+	if !found.Enabled {
+		found.Enabled = true
+		spec.Instances[idx] = found
+		if err := config.Save(configPath, spec); err != nil {
+			return inst, err
+		}
+	}
+	return found, nil
 }

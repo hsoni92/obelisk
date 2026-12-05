@@ -133,6 +133,23 @@ func NewServiceInstance(typ, id, displayName string) (ServiceInstance, error) {
 	return inst, nil
 }
 
+// InstanceCredentialsStashable reports whether credentials should be preserved on orphan forests.
+func InstanceCredentialsStashable(typ string, c InstanceCredentials) bool {
+	typ = strings.ToLower(strings.TrimSpace(typ))
+	switch typ {
+	case "postgres", "mysql", "mongodb", "redis", "silverbullet", "forgejo", "redpanda":
+		return strings.TrimSpace(c.Password) != ""
+	case "rustfs":
+		return strings.TrimSpace(c.AccessKey) != "" && strings.TrimSpace(c.SecretKey) != ""
+	case "qdrant", "browserless":
+		return strings.TrimSpace(c.AccessKey) != ""
+	default:
+		return strings.TrimSpace(c.Password) != "" ||
+			strings.TrimSpace(c.SecretKey) != "" ||
+			strings.TrimSpace(c.AccessKey) != ""
+	}
+}
+
 func displayNameOr(id, name string) string {
 	if strings.TrimSpace(name) != "" {
 		return strings.TrimSpace(name)

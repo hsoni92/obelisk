@@ -207,7 +207,7 @@ func WitnessFromSpec(spec obelisk.Spec, inst obelisk.ServiceInstance) Witness {
 }
 
 // MarkOrphan marks a forest as orphan when its instance row is removed.
-func MarkOrphan(configPath, serviceType, instanceID string) error {
+func MarkOrphan(configPath, serviceType, instanceID string, creds *obelisk.InstanceCredentials) error {
 	idx, err := Load(configPath)
 	if err != nil {
 		return err
@@ -219,8 +219,26 @@ func MarkOrphan(configPath, serviceType, instanceID string) error {
 	}
 	f.Orphan = true
 	f.OrphanedAt = time.Now().UTC().Format(time.RFC3339)
+	if creds != nil && obelisk.InstanceCredentialsStashable(serviceType, *creds) {
+		c := *creds
+		f.OrphanCredentials = &c
+	}
 	idx.Forests[key] = f
 	return Save(configPath, idx)
+}
+
+// CredentialsForClone returns credentials to use when deploying a new instance from this forest.
+func CredentialsForClone(idx Index, spec obelisk.Spec, serviceType, instanceID string) (obelisk.InstanceCredentials, bool) {
+	serviceType = strings.ToLower(strings.TrimSpace(serviceType))
+	instanceID = strings.TrimSpace(instanceID)
+	if inst, _, ok := obelisk.FindInstanceByTypeAndID(&spec, serviceType, instanceID); ok {
+		return inst.Credentials, true
+	}
+	f, ok := idx.Forests[InstanceKey(serviceType, instanceID)]
+	if !ok || f.OrphanCredentials == nil {
+		return obelisk.InstanceCredentials{}, false
+	}
+	return *f.OrphanCredentials, true
 }
 
 // MarkOrphanByKeys marks multiple instance forests orphan.

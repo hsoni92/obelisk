@@ -270,7 +270,7 @@ function CreateInstanceBody({
                 {result.instance.display_name || result.instance.id}
               </span>{" "}
               {result.from_backup?.restore_ok
-                ? "was provisioned and seeded from the selected backup."
+                ? "was provisioned and seeded from the selected backup. Connection credentials match the source service (including orphaned backups)."
                 : result.from_backup
                   ? "was provisioned; data restore did not finish. You can retry from Backups once the pod is running."
                   : "is ready to start. You can copy the unified connection block here or anytime from the service row or details view."}

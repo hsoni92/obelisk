@@ -208,6 +208,10 @@ func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sourceBkp = sourceNode.ID
+		if obelisk.ServiceTypeUsesOfflineVolumeRestore(inst.Type) {
+			inst.Enabled = false
+			spec.Instances[len(spec.Instances)-1] = inst
+		}
 	} else {
 		id := obelisk.AllocateInstanceID(&spec)
 		inst, err = obelisk.NewServiceInstance(req.Type, id, req.DisplayName)
@@ -242,15 +246,27 @@ func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
 		if ctx == nil {
 			ctx = context.Background()
 		}
-		out, _ := backup.CompleteCloneRestore(ctx, cfg, s.HelmRoot, spec, inst, sourceNode, sourceBkp)
+		out, cloneErr := backup.CompleteCloneRestore(ctx, cfg, s.HelmRoot, inst, sourceNode, sourceBkp)
 		restoreOK = out.RestoreOK
 		restoreErr = out.RestoreError
+		if cloneErr != nil && restoreErr == "" {
+			restoreErr = cloneErr.Error()
+		}
+		if restoreOK {
+			inst = out.Instance
+		}
 	}
 
 	ns := instanceNamespace()
 	resolved := obelisk.SpecWithResolvedCredentials(spec, func(in obelisk.ServiceInstance) obelisk.InstanceCredentials {
 		return credentials.MergeInstanceCredentials(r.Context(), ns, in)
 	})
+	if req.FromBackup != nil && restoreOK {
+		cfg2 := config.EnsureReadablePath(s.ConfigPath)
+		if reloaded, loadErr := config.Load(cfg2); loadErr == nil {
+			spec = reloaded
+		}
+	}
 	for i := range spec.Instances {
 		if spec.Instances[i].Type == inst.Type && spec.Instances[i].ID == inst.ID {
 			inst = spec.Instances[i]
@@ -545,7 +561,8 @@ func (s *Server) handleDeleteInstance(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = lineage.RemoveForest(cfg, inst.Type, inst.ID)
 	} else {
-		_ = lineage.MarkOrphan(cfg, inst.Type, inst.ID)
+		creds := inst.Credentials
+		_ = lineage.MarkOrphan(cfg, inst.Type, inst.ID, &creds)
 	}
 	s.recordAudit("Instance", "terminated", instKey)
 	controller.MarkReleaseDeleteIntent(inst.ReleaseName())

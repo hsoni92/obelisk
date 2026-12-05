@@ -10,7 +10,7 @@ import (
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
-func restoreInstanceK8s(ctx context.Context, spec obelisk.Spec, inst obelisk.ServiceInstance, dump []byte) error {
+func restoreInstanceK8s(ctx context.Context, spec obelisk.Spec, inst obelisk.ServiceInstance, dump []byte, opts RestoreOpts) error {
 	release := inst.ReleaseName()
 	pod := release + "-0"
 	ns := obeliskNamespace()
@@ -47,10 +47,10 @@ func restoreInstanceK8s(ctx context.Context, spec obelisk.Spec, inst obelisk.Ser
 		return qdrantRestoreFullSnapshotK8s(ctx, ns, pod, key, dump)
 	case "forgejo":
 		_ = pod
-		return restoreForgejoK8s(ctx, inst, dump)
+		return restoreForgejoK8s(ctx, inst, dump, opts.KeepWorkloadScaledDown)
 	case "silverbullet":
 		_ = pod
-		return restoreSilverbulletK8s(ctx, inst, dump)
+		return restoreSilverbulletK8s(ctx, inst, dump, opts.KeepWorkloadScaledDown)
 	default:
 		return fmt.Errorf("unsupported type %q", inst.Type)
 	}
