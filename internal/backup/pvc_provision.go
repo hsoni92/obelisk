@@ -26,7 +26,7 @@ type stsVolumeClaims struct {
 	} `json:"spec"`
 }
 
-// ensureInstanceDataPVC waits for the StatefulSet and ensures its data PVC exists.
+// ensureInstanceDataPVC waits for the StatefulSet and ensures its data PVC exists and is bound.
 // With replicas=0, Kubernetes does not create claim templates until a pod schedules — we pre-create
 // the PVC so offline volume restore can use a helper pod before the workload starts.
 // WaitForFirstConsumer storage (k3s local-path) is bound via a short-lived consumer pod when needed.
