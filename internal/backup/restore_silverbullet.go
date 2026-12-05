@@ -58,10 +58,10 @@ func restoreSilverbulletK8s(ctx context.Context, inst obelisk.ServiceInstance, d
 		_, _ = kubectlOutput(ctx, "delete", "pod", "-n", ns, helper, "--ignore-not-found", "--wait=true")
 	}()
 
-	readyCtx, readyCancel := context.WithTimeout(ctx, 2*time.Minute)
+	readyCtx, readyCancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer readyCancel()
 	if _, err := kubectlOutput(readyCtx, "wait", "--for=condition=Ready", "pod/"+helper,
-		"-n", ns, "--timeout=120s"); err != nil {
+		"-n", ns, "--timeout=300s"); err != nil {
 		return fmt.Errorf("silverbullet restore helper not ready: %w", err)
 	}
 

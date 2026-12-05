@@ -108,6 +108,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/instances/{id}/backups", s.handleGetInstanceBackups)
 	mux.HandleFunc("POST /api/v1/instances/{id}/backup/run", s.handlePostInstanceBackupRun)
 	mux.HandleFunc("POST /api/v1/instances/{id}/backup/restore-active", s.handlePostInstanceRestoreActive)
+	mux.HandleFunc("POST /api/v1/instances/{id}/bootstrap-restore/retry", s.handlePostInstanceRetryBootstrapRestore)
 	mux.HandleFunc("DELETE /api/v1/instances/{id}/backups/{backupId}", s.handleDeleteInstanceBackup)
 	mux.HandleFunc("DELETE /api/v1/instances/{id}/backups", s.handleDeleteInstanceBackupForest)
 	mux.HandleFunc("GET /discover/v1/projects/{id}", s.handleDiscoverProject)

@@ -3,6 +3,7 @@ package adminapi
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -249,32 +250,7 @@ func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
 	restorePending := false
 	if req.FromBackup != nil {
 		restorePending = true
-		stateKey := inst.StateKey()
-		controller.BeginBackupRestore(stateKey)
-		cloneInst := inst
-		cloneNode := sourceNode
-		cloneBkp := sourceBkp
-		helmRoot := s.HelmRoot
-		configPath := cfg
-		go func() {
-			restoreCtx, restoreCancel := context.WithTimeout(context.Background(), 12*time.Minute)
-			defer restoreCancel()
-			out, cloneErr := backup.CompleteCloneRestore(restoreCtx, configPath, helmRoot, cloneInst, cloneNode, cloneBkp)
-			ok := out.RestoreOK
-			errMsg := out.RestoreError
-			if cloneErr != nil {
-				if errMsg == "" {
-					errMsg = cloneErr.Error()
-				}
-				ok = false
-			}
-			controller.FinishBackupRestore(stateKey, ok, errMsg)
-			if eng := controller.GlobalEngine(); eng != nil {
-				eng.TriggerInstance(stateKey)
-			} else {
-				controller.ReconcileAsync(s.reconciler(configPath))
-			}
-		}()
+		s.startBootstrapRestore(cfg, inst, sourceNode, sourceBkp)
 	}
 
 	ns := instanceNamespace()
@@ -594,5 +570,107 @@ func (s *Server) handleDeleteInstance(w http.ResponseWriter, r *http.Request) {
 		"accepted":         true,
 		"backups_deleted":  deleteBackups,
 		"backups_orphaned": !deleteBackups,
+	})
+}
+
+func (s *Server) startBootstrapRestore(configPath string, inst obelisk.ServiceInstance, node lineage.Node, sourceBkp string) {
+	stateKey := inst.StateKey()
+	cloneInst := inst
+	cloneNode := node
+	cloneBkp := sourceBkp
+	helmRoot := s.HelmRoot
+	controller.BeginBackupRestore(stateKey)
+	go func() {
+		restoreCtx, restoreCancel := context.WithTimeout(context.Background(), 12*time.Minute)
+		defer restoreCancel()
+		out, cloneErr := backup.CompleteCloneRestore(restoreCtx, configPath, helmRoot, cloneInst, cloneNode, cloneBkp)
+		ok := out.RestoreOK
+		errMsg := out.RestoreError
+		if cloneErr != nil {
+			if errMsg == "" {
+				errMsg = cloneErr.Error()
+			}
+			if !out.RestoreOK {
+				ok = false
+			}
+		}
+		if ok {
+			errMsg = ""
+		}
+		controller.FinishBackupRestore(stateKey, ok, errMsg)
+		if !ok {
+			slog.Warn("deploy-from-backup restore failed",
+				"instance", stateKey, "error", errMsg)
+		}
+		if eng := controller.GlobalEngine(); eng != nil {
+			eng.TriggerInstance(stateKey)
+		} else {
+			controller.ReconcileAsync(s.reconciler(configPath))
+		}
+	}()
+}
+
+func (s *Server) handlePostInstanceRetryBootstrapRestore(w http.ResponseWriter, r *http.Request) {
+	typ, id, err := parseInstanceQuery(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if !obelisk.ServiceTypeSupportsBackup(typ) {
+		http.Error(w, "service type does not support data backup", http.StatusBadRequest)
+		return
+	}
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	spec, err := config.Load(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	inst, _, ok := obelisk.FindInstanceByTypeAndID(&spec, typ, id)
+	if !ok {
+		http.Error(w, "instance not found", http.StatusNotFound)
+		return
+	}
+	stateKey := inst.StateKey()
+	if st, _, _, inRestore := controller.BackupRestorePresentation(stateKey); inRestore && st == "restoring" {
+		writeJSONStatus(w, http.StatusConflict, map[string]string{"error": "restore_already_in_progress"})
+		return
+	}
+	idx, err := lineage.Load(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	forestKey := lineage.InstanceKey(typ, id)
+	forest, hasForest := idx.Forests[forestKey]
+	sourceBkp := strings.TrimSpace(forest.SourceBackupID)
+	if !hasForest || sourceBkp == "" {
+		http.Error(w, "no bootstrap backup provenance on this instance", http.StatusBadRequest)
+		return
+	}
+	node, _, ok := lineage.NodeByIDAnyForest(idx, sourceBkp)
+	if !ok {
+		http.Error(w, "source backup snapshot no longer in catalog", http.StatusBadRequest)
+		return
+	}
+	if obelisk.ServiceTypeUsesOfflineVolumeRestore(inst.Type) && inst.Enabled {
+		_, idxInst, ok := obelisk.FindInstanceByTypeAndID(&spec, typ, id)
+		if ok {
+			inst.Enabled = false
+			spec.Instances[idxInst] = inst
+			if err := config.Save(cfg, spec); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			controller.ReconcileAsync(s.reconciler(cfg))
+		}
+	}
+	s.recordAudit("Instance", "bootstrap_restore_retry", stateKey)
+	s.startBootstrapRestore(cfg, inst, node, sourceBkp)
+	writeJSON(w, map[string]any{
+		"status":         "accepted",
+		"restore_pending": true,
+		"backup_id":      sourceBkp,
+		"state_key":      stateKey,
 	})
 }
