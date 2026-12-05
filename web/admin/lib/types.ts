@@ -118,7 +118,8 @@ export type ServiceInstance = {
     | "unimeter"
     | "bunqueue"
     | "browserless"
-    | "forgejo";
+    | "forgejo"
+    | "victorialogs";
   display_name?: string;
   enabled: boolean;
   /** Operator lock — blocks termination until unlocked. */
@@ -148,6 +149,15 @@ export type ServiceInstance = {
   };
   /** Extra logical DBs (postgres/mysql/mongodb). Bootstrap DB is always `default`. */
   databases?: string[];
+  victorialogs?: {
+    retention_period?: string;
+    max_disk_space_usage_bytes?: string;
+  };
+  log_tenants?: {
+    name: string;
+    account_id: number;
+    project_id: number;
+  }[];
 };
 
 export type InstanceDatabasesResponse = {
@@ -156,12 +166,29 @@ export type InstanceDatabasesResponse = {
   connections: { name: string; url: string }[];
 };
 
+export type InstanceLogTenantsResponse = {
+  bootstrap_tenant: string;
+  additional_tenants: {
+    name: string;
+    account_id: number;
+    project_id: number;
+  }[];
+  tenants: {
+    name: string;
+    account_id: number;
+    project_id: number;
+    insert_url?: string;
+    select_url?: string;
+  }[];
+};
+
 export type ProjectView = {
   id: string;
   name: string;
   instance_ids?: string[];
   /** Logical databases to expose per instance ref (type/id); omitted means all DBs. */
   instance_databases?: Record<string, string[]>;
+  instance_log_tenants?: Record<string, string[]>;
   discovery_enabled: boolean;
   discovery_configured: boolean;
   /** Path on the admin/Kong HTTP edge (remote clients). */
@@ -368,6 +395,14 @@ export type ConnectionBlock = {
   forgejo_http?: string;
   admin_ui_http?: string;
   databases?: { name: string; url: string }[];
+  victorialogs_http?: string;
+  log_tenants?: {
+    name: string;
+    account_id: number;
+    project_id: number;
+    insert_url?: string;
+    select_url?: string;
+  }[];
 };
 
 export type ConnectionAudience = "edge" | "in_cluster";
@@ -398,6 +433,8 @@ export type ConnectionsResponse = {
     browserless_http?: string;
     browserless_ws?: string;
     forgejo_http?: string;
+    victorialogs_http?: string;
+    log_tenants?: ConnectionBlock["log_tenants"];
     admin_ui_http?: string;
     in_cluster?: ConnectionBlock;
   }[];

@@ -18,6 +18,7 @@ import { formatDuration, relativeTime } from "@/lib/overview-series";
 import { ConnectionCredentialsPanel } from "@/components/services/connection-credentials";
 import { BackupLineagePanel } from "@/components/services/backup-lineage-panel";
 import { InstanceDatabasesPanel } from "@/components/services/instance-databases-panel";
+import { InstanceLogTenantsPanel } from "@/components/services/instance-log-tenants-panel";
 import { inUseProjects, isManuallyLocked, isProjectLocked } from "@/lib/instance-lock";
 import { type ServiceRow } from "@/lib/service-rows";
 import { ExternalLink } from "lucide-react";
@@ -351,6 +352,16 @@ export function ServiceDetailsDialog({
                   />
                 </Section>
               )}
+
+              {inst.type === "victorialogs" ? (
+                <Section title="Log tenants">
+                  <InstanceLogTenantsPanel
+                    inst={inst}
+                    enabled={inst.enabled}
+                    running={row.state === "running"}
+                  />
+                </Section>
+              ) : null}
 
               <Section title="Connection URLs" plain>
                 <p className="mb-3 text-metadata text-muted-foreground">

@@ -37,6 +37,10 @@ import {
   isRelationalInstanceType,
   relationalDatabaseNamesFromStatus,
 } from "@/lib/relational-databases";
+import {
+  isVictoriaLogsInstanceType,
+  victoriaLogsTenantNamesFromStatus,
+} from "@/lib/victoria-logs-tenants";
 import type { ProjectView, ServiceInstance } from "@/lib/types";
 import { toast } from "@/lib/toast";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -104,6 +108,9 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
   const [instanceDatabases, setInstanceDatabases] = useState<
     Record<string, Set<string>>
   >({});
+  const [instanceLogTenants, setInstanceLogTenants] = useState<
+    Record<string, Set<string>>
+  >({});
   const [discovery, setDiscovery] = useState(false);
   const [tokenReveal, setTokenReveal] = useState<{
     projectId: string;
@@ -168,11 +175,31 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
     return dbMap;
   }
 
+  function logTenantSelectionForProject(
+    p: ProjectView,
+    instList: ServiceInstance[] | undefined,
+  ): Record<string, Set<string>> {
+    const tenantMap: Record<string, Set<string>> = {};
+    for (const ref of p.instance_ids ?? []) {
+      const names = victoriaLogsTenantNamesFromStatus(instList, ref);
+      if (names.length === 0) continue;
+      const scoped = p.instance_log_tenants?.[ref];
+      tenantMap[ref] =
+        scoped?.length && scoped.length > 0
+          ? new Set(scoped.map((n) => n.toLowerCase()))
+          : new Set(names);
+    }
+    return tenantMap;
+  }
+
   function resetForm(p?: ProjectView) {
     setEdit(p ?? null);
     setName(p?.name ?? "");
     setMembers(new Set(p?.instance_ids ?? []));
     setInstanceDatabases(p ? databaseSelectionForProject(p, statusInstances) : {});
+    setInstanceLogTenants(
+      p ? logTenantSelectionForProject(p, statusInstances) : {},
+    );
     setDiscovery(p?.discovery_enabled ?? false);
     if (!p) setTokenReveal(null);
   }
@@ -180,18 +207,25 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
   function toggleMember(ref: string, type: string, on: boolean) {
     const next = new Set(members);
     const nextDb = { ...instanceDatabases };
+    const nextTenants = { ...instanceLogTenants };
     if (on) {
       next.add(ref);
       if (isRelationalInstanceType(type)) {
         const names = relationalDatabaseNamesFromStatus(statusInstances, ref);
         nextDb[ref] = new Set(names.length > 0 ? [names[0]!] : ["default"]);
       }
+      if (isVictoriaLogsInstanceType(type)) {
+        const names = victoriaLogsTenantNamesFromStatus(statusInstances, ref);
+        nextTenants[ref] = new Set(names.length > 0 ? [names[0]!] : ["default"]);
+      }
     } else {
       next.delete(ref);
       delete nextDb[ref];
+      delete nextTenants[ref];
     }
     setMembers(next);
     setInstanceDatabases(nextDb);
+    setInstanceLogTenants(nextTenants);
   }
 
   function toggleInstanceDatabase(ref: string, db: string, on: boolean) {
@@ -218,6 +252,30 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
     return out;
   }
 
+  function buildInstanceLogTenantsPayload(): Record<string, string[]> | null {
+    const out: Record<string, string[]> = {};
+    for (const ref of members) {
+      if (isExposureMemberRef(ref)) continue;
+      const slash = ref.indexOf("/");
+      if (slash < 0) continue;
+      const type = ref.slice(0, slash);
+      if (!isVictoriaLogsInstanceType(type)) continue;
+      const selected = [...(instanceLogTenants[ref] ?? [])].sort();
+      if (selected.length === 0) {
+        return null;
+      }
+      out[ref] = selected;
+    }
+    return out;
+  }
+
+  function toggleInstanceLogTenant(ref: string, tenant: string, on: boolean) {
+    const cur = new Set(instanceLogTenants[ref] ?? []);
+    if (on) cur.add(tenant.toLowerCase());
+    else cur.delete(tenant.toLowerCase());
+    setInstanceLogTenants({ ...instanceLogTenants, [ref]: cur });
+  }
+
   async function save() {
     const n = name.trim();
     if (!n) {
@@ -227,6 +285,11 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
     const instance_databases = buildInstanceDatabasesPayload();
     if (instance_databases === null) {
       toast.error("Select at least one database for each relational instance");
+      return;
+    }
+    const instance_log_tenants = buildInstanceLogTenantsPayload();
+    if (instance_log_tenants === null) {
+      toast.error("Select at least one log tenant for each VictoriaLogs instance");
       return;
     }
     setBusy(true);
@@ -239,6 +302,7 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
             name: n,
             instance_ids,
             instance_databases,
+            instance_log_tenants,
             discovery_enabled: discovery,
           },
         }).unwrap();
@@ -248,6 +312,7 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
           name: n,
           instance_ids,
           instance_databases,
+          instance_log_tenants,
           discovery_enabled: discovery,
         }).unwrap();
         toast.success("Project created");
@@ -490,6 +555,7 @@ curl -sS \\
               <p className="text-xs text-muted-foreground">
                 For PostgreSQL, MySQL, and MongoDB, choose which logical
                 databases discovery may expose (defaults to bootstrap only).
+                For VictoriaLogs, choose which org/project tenants to expose.
               </p>
               <div className="max-h-52 space-y-3 overflow-y-auto rounded-md border border-border p-3">
                 {instances.length === 0 ? (
@@ -507,7 +573,16 @@ curl -sS \\
                       member &&
                       isRelationalInstanceType(inst.type) &&
                       dbNames.length > 0;
+                    const tenantNames = victoriaLogsTenantNamesFromStatus(
+                      statusInstances,
+                      inst.ref,
+                    );
+                    const showTenantPicker =
+                      member &&
+                      isVictoriaLogsInstanceType(inst.type) &&
+                      tenantNames.length > 0;
                     const selected = instanceDatabases[inst.ref];
+                    const selectedTenants = instanceLogTenants[inst.ref];
                     return (
                       <div key={inst.ref} className="space-y-1.5">
                         <label className="flex cursor-pointer items-center gap-2 text-sm">
@@ -543,6 +618,27 @@ curl -sS \\
                                   }
                                 />
                                 <code className="text-[11px]">{db}</code>
+                              </label>
+                            ))}
+                          </div>
+                        ) : null}
+                        {showTenantPicker ? (
+                          <div className="ml-6 space-y-1 border-l border-border/70 pl-3">
+                            <p className="text-[11px] text-muted-foreground">
+                              Log tenants
+                            </p>
+                            {tenantNames.map((tenant) => (
+                              <label
+                                key={tenant}
+                                className="flex cursor-pointer items-center gap-2 text-xs"
+                              >
+                                <Checkbox
+                                  checked={selectedTenants?.has(tenant) ?? false}
+                                  onCheckedChange={(on) =>
+                                    toggleInstanceLogTenant(inst.ref, tenant, !!on)
+                                  }
+                                />
+                                <code className="text-[11px]">{tenant}</code>
                               </label>
                             ))}
                           </div>

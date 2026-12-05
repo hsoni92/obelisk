@@ -43,6 +43,8 @@ type InstanceConnection struct {
 	KafkaBootstrap     string               `json:"kafka_bootstrap,omitempty"`
 	SchemaRegistryHTTP string               `json:"schema_registry_http,omitempty"`
 	Databases          []DatabaseConnection `json:"databases,omitempty"`
+	VictoriaLogsHTTP   string               `json:"victorialogs_http,omitempty"`
+	LogTenants         []LogTenantConnection `json:"log_tenants,omitempty"`
 	Origin             string               `json:"origin,omitempty"` // local | federated
 	PeerID             string               `json:"peer_id,omitempty"`
 	Reachable          *bool                `json:"reachable,omitempty"`
@@ -223,6 +225,10 @@ func BuildConnections(spec Spec, states map[string]string) Connections {
 			} else {
 				ic.ForgejoHTTP = fmt.Sprintf("http://%s:3000", inst.ReleaseName())
 			}
+		case "victorialogs":
+			base := victoriaLogsHTTPBase(spec, inst)
+			ic.VictoriaLogsHTTP = base
+			ic.LogTenants = BuildLogTenantConnections(spec, inst, DesiredLogTenants(inst))
 		}
 		if ui := BuildInstanceAdminUIView(spec, inst); ui.Available {
 			if ui.EdgeEnabled && ui.PublicURL != "" {
@@ -360,6 +366,8 @@ func instanceUse(spec Spec, inst ServiceInstance, ic InstanceConnection) string 
 			lines = append(lines, fmt.Sprintf("BUNQUEUE_HEALTH_URL=%s", ic.BunqueueHealthHTTP))
 		}
 		return strings.Join(lines, "\n")
+	case "victorialogs":
+		return logTenantUseBlock(ic.VictoriaLogsHTTP, DesiredLogTenants(inst))
 	default:
 		return ""
 	}

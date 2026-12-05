@@ -57,6 +57,11 @@ type patchInstanceAdminUIRequest struct {
 	EdgeEnabled *bool `json:"edge_enabled,omitempty"`
 }
 
+type patchInstanceVictoriaLogsRequest struct {
+	RetentionPeriod        *string `json:"retention_period,omitempty"`
+	MaxDiskSpaceUsageBytes *string `json:"max_disk_space_usage_bytes,omitempty"`
+}
+
 type patchInstanceRequest struct {
 	Type          *string                      `json:"type,omitempty"`
 	DisplayName   *string                      `json:"display_name,omitempty"`
@@ -66,6 +71,7 @@ type patchInstanceRequest struct {
 	AdminUI       *patchInstanceAdminUIRequest `json:"admin_ui,omitempty"`
 	Backup        *patchInstanceBackupRequest  `json:"backup,omitempty"`
 	Credentials   *obelisk.InstanceCredentials `json:"credentials,omitempty"`
+	VictoriaLogs  *patchInstanceVictoriaLogsRequest `json:"victorialogs,omitempty"`
 }
 
 func instanceNamespace() string {
@@ -375,6 +381,25 @@ func (s *Server) handlePatchInstance(w http.ResponseWriter, r *http.Request) {
 		if c.SecretKey != "" {
 			inst.Credentials.SecretKey = c.SecretKey
 		}
+	}
+	if req.VictoriaLogs != nil && obelisk.IsVictoriaLogsEngine(inst.Type) {
+		if inst.VictoriaLogs == nil {
+			v := obelisk.DefaultVictoriaLogsSettings()
+			inst.VictoriaLogs = &v
+		}
+		if req.VictoriaLogs.RetentionPeriod != nil {
+			s := strings.TrimSpace(*req.VictoriaLogs.RetentionPeriod)
+			if s != "" {
+				inst.VictoriaLogs.RetentionPeriod = s
+			}
+		}
+		if req.VictoriaLogs.MaxDiskSpaceUsageBytes != nil {
+			s := strings.TrimSpace(*req.VictoriaLogs.MaxDiskSpaceUsageBytes)
+			if s != "" {
+				inst.VictoriaLogs.MaxDiskSpaceUsageBytes = s
+			}
+		}
+		obelisk.NormalizeVictoriaLogsInstance(&inst)
 	}
 	spec.Instances[idx] = inst
 	if err := obelisk.ValidateInstanceBackupPolicyOverride(spec, inst); err != nil {

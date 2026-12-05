@@ -77,6 +77,11 @@ func writeInstanceValues(vpsEdge, edgeTLSReady bool, inst obelisk.ServiceInstanc
 			vals["rootURL"] = fmt.Sprintf("http://%s:3000/", inst.ReleaseName())
 		}
 	}
+	if inst.Type == "victorialogs" {
+		s := obelisk.ResolvedVictoriaLogsSettings(inst)
+		vals["retentionPeriod"] = s.RetentionPeriod
+		vals["maxDiskSpaceUsageBytes"] = s.MaxDiskSpaceUsageBytes
+	}
 	if inst.Type == "unimeter" && inst.Enabled && strings.TrimSpace(os.Getenv("OBELISK_DEV")) != "" {
 		// Partition map must include host:port; long *.localhost MY_ADDR values are truncated by v0.1 server builds.
 		vals["myAddr"] = "127.0.0.1:7001"

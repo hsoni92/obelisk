@@ -42,6 +42,10 @@ export type ConfigureInstanceSave = {
   unlock_confirm?: string;
   admin_ui?: { edge_enabled?: boolean };
   credentials?: ServiceInstance["credentials"];
+  victorialogs?: {
+    retention_period?: string;
+    max_disk_space_usage_bytes?: string;
+  };
   backup?: {
     enabled?: boolean;
     policy_override?: {
@@ -103,6 +107,12 @@ export function ConfigureInstanceDialog({
   const [displayName, setDisplayName] = useState(
     instance.display_name?.trim() || "",
   );
+  const [vlRetention, setVlRetention] = useState(
+    instance.victorialogs?.retention_period ?? "7d",
+  );
+  const [vlDiskCap, setVlDiskCap] = useState(
+    instance.victorialogs?.max_disk_space_usage_bytes ?? "2GiB",
+  );
   const [lockOn, setLockOn] = useState(Boolean(instance.locked));
   const [unlockDialog, setUnlockDialog] = useState(false);
   const [unlockPhrase, setUnlockPhrase] = useState("");
@@ -117,6 +127,8 @@ export function ConfigureInstanceDialog({
   useEffect(() => {
     if (!open) return;
     setDisplayName(instance.display_name?.trim() || "");
+    setVlRetention(instance.victorialogs?.retention_period ?? "7d");
+    setVlDiskCap(instance.victorialogs?.max_disk_space_usage_bytes ?? "2GiB");
     setLockOn(Boolean(instance.locked));
     setUnlockPhrase("");
     setUnlockDialog(false);
@@ -148,6 +160,8 @@ export function ConfigureInstanceDialog({
     backupMeta,
     instance.backup?.enabled,
     instance.display_name,
+    instance.victorialogs?.retention_period,
+    instance.victorialogs?.max_disk_space_usage_bytes,
     adminMeta?.edge_enabled,
     globalBackup?.policy,
   ]);
@@ -246,6 +260,13 @@ export function ConfigureInstanceDialog({
     }
     if (Object.keys(body).length > 0) {
       patch.credentials = body;
+    }
+
+    if (instance.type === "victorialogs") {
+      patch.victorialogs = {
+        retention_period: vlRetention.trim() || "7d",
+        max_disk_space_usage_bytes: vlDiskCap.trim() || "2GiB",
+      };
     }
 
     const wasLocked = Boolean(instance.locked);
@@ -448,6 +469,34 @@ export function ConfigureInstanceDialog({
                 </>
               )}
             </div>
+
+            {instance.type === "victorialogs" ? (
+              <div className="space-y-3 border-t border-border pt-3">
+                <Label className="text-eyebrow">Log retention</Label>
+                <p className="text-metadata text-muted-foreground">
+                  Maps to VictoriaLogs <code className="text-xs">-retentionPeriod</code> and{" "}
+                  <code className="text-xs">-retention.maxDiskSpaceUsageBytes</code>.
+                  Applied on next reconcile.
+                </p>
+                <Field
+                  label="Time retention"
+                  name="vl_retention"
+                  value={vlRetention}
+                  onChange={(e) => setVlRetention(e.currentTarget.value)}
+                  placeholder="7d"
+                />
+                <Field
+                  label="Max disk usage"
+                  name="vl_disk"
+                  value={vlDiskCap}
+                  onChange={(e) => setVlDiskCap(e.currentTarget.value)}
+                  placeholder="2GiB"
+                />
+                <p className="text-metadata text-muted-foreground">
+                  Org/project tenants are managed in the service details view.
+                </p>
+              </div>
+            ) : null}
 
             {adminCapable ? (
               <div className="space-y-3 border-t border-border pt-3">

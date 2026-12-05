@@ -34,6 +34,7 @@ helm-lint:
 	helm lint deploy/helm/services/unimeter
 	helm lint deploy/helm/services/bunqueue
 	helm lint deploy/helm/services/browserless
+	helm lint deploy/helm/services/victorialogs
 
 ci: check-go test-go build-cli build-controller helm-lint
 	cd web/admin && npm ci && npm run build

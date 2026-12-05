@@ -273,6 +273,8 @@ func dataMounts(typ string) []diskMount {
 		return []diskMount{{Container: "bunqueue", Path: "/app/data", Label: "data"}}
 	case "forgejo":
 		return []diskMount{{Container: "forgejo", Path: "/data", Label: "data"}}
+	case "victorialogs":
+		return []diskMount{{Container: "victorialogs", Path: "/data", Label: "data"}}
 	default:
 		return nil
 	}

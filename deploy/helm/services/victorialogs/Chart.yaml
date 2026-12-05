@@ -1,0 +1,5 @@
+apiVersion: v2
+name: obelisk-victorialogs
+version: 0.1.0
+appVersion: "1"
+description: VictoriaLogs log storage (https://docs.victoriametrics.com/victorialogs/)

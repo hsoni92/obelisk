@@ -80,6 +80,7 @@ const TYPES = [
   "bunqueue",
   "browserless",
   "forgejo",
+  "victorialogs",
 ] as const;
 
 function ServicesPageContent() {
