@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/hsoni92/obelisk/internal/backup"
 	"github.com/hsoni92/obelisk/internal/backup/lineage"
@@ -93,7 +94,11 @@ func enrichInstanceView(inst obelisk.ServiceInstance, state string, spec obelisk
 			Backup:    obelisk.BuildInstanceBackupView(inst, global),
 		},
 	}
-	if e := controller.GlobalEngine(); e != nil && e.Scheduler != nil {
+	if st, reason, code, override := controller.BackupRestorePresentation(inst.StateKey()); override {
+		view.State = st
+		view.Reason = reason
+		view.ReasonCode = code
+	} else if e := controller.GlobalEngine(); e != nil && e.Scheduler != nil {
 		if st := e.Scheduler.InstanceStatus(inst.StateKey()); st != nil {
 			if st.State != "" {
 				view.State = st.State
@@ -241,27 +246,42 @@ func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
 		controller.ReconcileAsync(s.reconciler(cfg))
 	}
 
+	restorePending := false
 	if req.FromBackup != nil {
-		ctx := r.Context()
-		if ctx == nil {
-			ctx = context.Background()
-		}
-		out, cloneErr := backup.CompleteCloneRestore(ctx, cfg, s.HelmRoot, inst, sourceNode, sourceBkp)
-		restoreOK = out.RestoreOK
-		restoreErr = out.RestoreError
-		if cloneErr != nil && restoreErr == "" {
-			restoreErr = cloneErr.Error()
-		}
-		if restoreOK {
-			inst = out.Instance
-		}
+		restorePending = true
+		stateKey := inst.StateKey()
+		controller.BeginBackupRestore(stateKey)
+		cloneInst := inst
+		cloneNode := sourceNode
+		cloneBkp := sourceBkp
+		helmRoot := s.HelmRoot
+		configPath := cfg
+		go func() {
+			restoreCtx, restoreCancel := context.WithTimeout(context.Background(), 12*time.Minute)
+			defer restoreCancel()
+			out, cloneErr := backup.CompleteCloneRestore(restoreCtx, configPath, helmRoot, cloneInst, cloneNode, cloneBkp)
+			ok := out.RestoreOK
+			errMsg := out.RestoreError
+			if cloneErr != nil {
+				if errMsg == "" {
+					errMsg = cloneErr.Error()
+				}
+				ok = false
+			}
+			controller.FinishBackupRestore(stateKey, ok, errMsg)
+			if eng := controller.GlobalEngine(); eng != nil {
+				eng.TriggerInstance(stateKey)
+			} else {
+				controller.ReconcileAsync(s.reconciler(configPath))
+			}
+		}()
 	}
 
 	ns := instanceNamespace()
 	resolved := obelisk.SpecWithResolvedCredentials(spec, func(in obelisk.ServiceInstance) obelisk.InstanceCredentials {
 		return credentials.MergeInstanceCredentials(r.Context(), ns, in)
 	})
-	if req.FromBackup != nil && restoreOK {
+	if req.FromBackup != nil && restoreOK && !restorePending {
 		cfg2 := config.EnsureReadablePath(s.ConfigPath)
 		if reloaded, loadErr := config.Load(cfg2); loadErr == nil {
 			spec = reloaded
@@ -291,6 +311,7 @@ func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
 			"source_type":        strings.ToLower(strings.TrimSpace(req.FromBackup.SourceType)),
 			"source_instance_id": strings.TrimSpace(req.FromBackup.SourceInstanceID),
 			"backup_id":          sourceBkp,
+			"restore_pending":    restorePending,
 			"restore_ok":         restoreOK,
 			"restore_error":      restoreErr,
 		}

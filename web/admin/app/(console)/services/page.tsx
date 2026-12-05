@@ -205,7 +205,7 @@ function ServicesPageContent() {
   const tableRows = useMemo(() => {
     const withHints = allTableRows.map((row) => ({
       ...row,
-      statusHint: statusHints[row.rowKey],
+      statusHint: row.statusHint ?? statusHints[row.rowKey],
     }));
     return applyFilters(withHints, serviceFilters, servicesFilterConfig);
   }, [allTableRows, serviceFilters, statusHints]);
@@ -282,6 +282,7 @@ function ServicesPageContent() {
       setTerminateBlocked(blocked);
       return;
     }
+    setDeleteBackupsOnTerminate(false);
     setTerminateConfirm(true);
   }
 
@@ -568,7 +569,11 @@ function ServicesPageContent() {
 
       <AlertDialog
         open={terminateConfirm}
-        onOpenChange={(o) => !terminateBusy && setTerminateConfirm(o)}
+        onOpenChange={(o) => {
+          if (terminateBusy) return;
+          setTerminateConfirm(o);
+          if (!o) setDeleteBackupsOnTerminate(false);
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -590,10 +595,17 @@ function ServicesPageContent() {
                 onChange={(e) => setDeleteBackupsOnTerminate(e.target.checked)}
               />
               <span>
-                Also delete remote backups for these instances (default keeps
-                orphan lineage in DR storage).
+                Also delete remote backups for these instances (unchecked by
+                default — lineage stays in DR storage as orphans).
               </span>
             </label>
+            {deleteBackupsOnTerminate ? (
+              <p className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                Remote backup blobs and lineage metadata for these instances
+                will be permanently deleted from all enabled destinations. This
+                cannot be undone.
+              </p>
+            ) : null}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={terminateBusy}>Cancel</AlertDialogCancel>

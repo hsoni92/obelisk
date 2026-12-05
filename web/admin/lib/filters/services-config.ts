@@ -29,6 +29,7 @@ export const SERVICE_STATES = [
   "stopped",
   "starting",
   "stopping",
+  "restoring",
   "pending",
   "loading",
   "degraded",

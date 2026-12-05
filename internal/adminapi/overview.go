@@ -124,6 +124,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 		comp = s.observeRelease(r, rec, comp, reconcileOff)
 		comp = overlaySchedulerStatus(comp)
+		comp = overlayBackupRestore(comp)
 		components = append(components, comp)
 		bumpSummary(&sum, comp.State)
 	}
@@ -359,6 +360,17 @@ func (s *Server) observeRelease(r *http.Request, rec controller.Reconciler, comp
 	return comp
 }
 
+func overlayBackupRestore(comp OverviewComponent) OverviewComponent {
+	st, reason, code, ok := controller.BackupRestorePresentation(comp.Key)
+	if !ok {
+		return comp
+	}
+	comp.State = st
+	comp.Reason = reason
+	comp.ReasonCode = code
+	return comp
+}
+
 func overlaySchedulerStatus(comp OverviewComponent) OverviewComponent {
 	e := controller.GlobalEngine()
 	if e == nil || e.Scheduler == nil || comp.Key == "" {
@@ -386,7 +398,7 @@ func bumpSummary(s *overviewSummary, state string) {
 		s.Running++
 	case "stopped":
 		s.Stopped++
-	case "pending", "starting", "stopping":
+	case "pending", "starting", "stopping", "restoring":
 		s.Pending++
 	case "degraded":
 		s.Degraded++

@@ -70,7 +70,9 @@ func restoreSilverbulletK8s(ctx context.Context, inst obelisk.ServiceInstance, d
 		"--", "sh", "-ec", tarScript); err != nil {
 		return fmt.Errorf("extract silverbullet backup: %w", err)
 	}
-	fixPerms := "chown -R 1000:1000 /data"
+	fixPerms := `chown -R 1000:1000 /data
+touch /data/.obelisk-silverbullet-bootstrapped 2>/dev/null || true
+chown 1000:1000 /data/.obelisk-silverbullet-bootstrapped 2>/dev/null || true`
 	if _, err := kubectlOutput(ctx, "exec", "-n", ns, helper, "-c", "restore", "--",
 		"sh", "-ec", fixPerms); err != nil {
 		return fmt.Errorf("silverbullet data permissions: %w", err)

@@ -194,7 +194,11 @@ func CompleteCloneRestore(
 			return out, fmt.Errorf("restore ok; enable instance: %w", enableErr)
 		}
 		out.Instance = enabled
-		controller.ReconcileAsync(rec)
+		if _, reconcileErr := rec.Reconcile(ctx); reconcileErr != nil {
+			out.RestoreError = reconcileErr.Error()
+			_ = lineage.SetForestProvenance(configPath, inst.Type, inst.ID, sourceBackupID)
+			return out, fmt.Errorf("restore ok; start workload: %w", reconcileErr)
+		}
 	}
 
 	out.RestoreOK = true

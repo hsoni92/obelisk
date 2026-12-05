@@ -221,20 +221,28 @@ function CreateInstanceBody({
     setSubmitting(true);
     try {
       const displayName = name.trim() || type;
-      setResult(
-        await onCreate({
-          type,
-          name: displayName,
-          fromBackup:
-            bootstrap && selectedSource
-              ? {
-                  source_type: selectedSource.service_type,
-                  source_instance_id: selectedSource.instance_id,
-                  backup_id: selectedSource.active_backup_id,
-                }
-              : undefined,
-        }),
-      );
+      const created = await onCreate({
+        type,
+        name: displayName,
+        fromBackup:
+          bootstrap && selectedSource
+            ? {
+                source_type: selectedSource.service_type,
+                source_instance_id: selectedSource.instance_id,
+                backup_id: selectedSource.active_backup_id,
+              }
+            : undefined,
+      });
+      if (created.from_backup) {
+        const label = created.instance.display_name || created.instance.id;
+        toast.success(
+          "Restore started",
+          `${label} was created. Its row will show “Restoring from backup” until data seeding finishes, then start normally.`,
+        );
+        onClose();
+        return;
+      }
+      setResult(created);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not create instance",
@@ -470,7 +478,7 @@ function CreateInstanceBody({
               >
                 {submitting
                   ? bootstrap
-                    ? "Creating & restoring…"
+                    ? "Starting restore…"
                     : "Creating…"
                   : bootstrap
                     ? "Create & restore"

@@ -12,11 +12,12 @@ import (
 )
 
 // Instance states (UI + API):
-//   - stopped:  desired off and no workload pods (quiescent)
-//   - stopping: desired off but pods still terminating or helm still scaling down
-//   - starting: desired on but not yet ready (helm pending or pods coming up)
-//   - running:  desired on, helm deployed, pods ready
-//   - degraded: helm failed or observation error with likely misalignment
+//   - stopped:    desired off and no workload pods (quiescent)
+//   - stopping:   desired off but pods still terminating or helm still scaling down
+//   - starting:   desired on but not yet ready (helm pending or pods coming up)
+//   - restoring:  deploy-from-backup seed in progress (transient overlay)
+//   - running:    desired on, helm deployed, pods ready
+//   - degraded:   helm failed or observation error with likely misalignment
 
 // ObserveServiceStates reports cluster state without running helm upgrade.
 func (r *Reconciler) ObserveServiceStates(ctx context.Context, spec obelisk.Spec) map[string]string {
@@ -25,7 +26,12 @@ func (r *Reconciler) ObserveServiceStates(ctx context.Context, spec obelisk.Spec
 	}
 	out := map[string]string{}
 	for _, inst := range spec.Instances {
-		out[inst.StateKey()] = r.classifyInstance(ctx, inst).State
+		key := inst.StateKey()
+		if st, _, _, override := BackupRestorePresentation(key); override {
+			out[key] = st
+			continue
+		}
+		out[key] = r.classifyInstance(ctx, inst).State
 	}
 	return out
 }
