@@ -645,7 +645,7 @@ function Verdict({
         <div className="min-w-0 flex-1 self-stretch sm:self-center">
           <p className="text-eyebrow text-muted-foreground">System health</p>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className={cn("text-5xl font-light leading-none tabular-nums", TONE_TEXT[tone])}>
+            <span className={cn("text-5xl font-normal leading-none tabular-nums", TONE_TEXT[tone])}>
               {scoreText}
             </span>
             <span className="text-lg text-muted-foreground">/ 10</span>

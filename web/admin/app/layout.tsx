@@ -4,20 +4,23 @@ import { ThemeSync } from "@/components/theme/theme-sync";
 import { themeInitScript } from "@/lib/theme";
 import { PwaRegister } from "@/components/pwa/pwa-register";
 import type { Metadata, Viewport } from "next";
-import { Outfit, Roboto_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 
-const outfit = Outfit({
-  variable: "--font-outfit",
+// Inter: designed for screen UI; sharp at small sizes (hinted, large x-height).
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600"],
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
 });
 
-const robotoMono = Roboto_Mono({
-  variable: "--font-roboto-mono",
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-jetbrains-mono",
   subsets: ["latin"],
-  weight: ["400"],
+  weight: ["400", "500"],
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -59,7 +62,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${outfit.variable} ${robotoMono.variable} font-sans antialiased`}
+        className={`${inter.variable} ${jetbrainsMono.variable} font-sans`}
       >
         <Script
           id="obelisk-theme-init"

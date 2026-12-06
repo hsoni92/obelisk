@@ -1,8 +1,10 @@
 "use client";
 
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { MultiSelect } from "@/components/ui/multi-select";
 import {
   Sheet,
@@ -135,29 +137,29 @@ export function AddSecretSheet({
                   Generate
                 </button>
               </div>
-              <textarea
+              <Textarea
                 id="add-value"
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 rows={3}
                 spellCheck={false}
                 placeholder="Enter secret value…"
-                className="w-full resize-y rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="font-mono !text-xs"
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="add-comment">Comment</Label>
-              <textarea
+              <Textarea
                 id="add-comment"
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 rows={3}
                 placeholder="Add a comment for this secret…"
-                className="w-full resize-y rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                
               />
             </div>
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <input type="checkbox" checked={addMore} onChange={(e) => setAddMore(e.target.checked)} className="size-4 accent-primary" />
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+              <Checkbox checked={addMore} onCheckedChange={(v) => setAddMore(v === true)} />
               <Plus className="size-3.5 text-muted-foreground" aria-hidden />
               Add more after creating
             </label>
@@ -328,13 +330,13 @@ export function ImportSecretsSheet({ open, onOpenChange, envs, defaultEnvs, save
             </div>
           ) : (
             <div className="space-y-1.5">
-              <textarea
+              <Textarea
                 value={text}
                 onChange={(e) => ingest(e.target.value, filename)}
                 rows={8}
                 spellCheck={false}
                 placeholder={"API_KEY=abc123\nDATABASE_URL=postgres://…\n# comments are ignored"}
-                className="w-full resize-y rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="font-mono !text-xs"
                 aria-label="Paste secrets"
               />
               <p className="text-xs text-muted-foreground">

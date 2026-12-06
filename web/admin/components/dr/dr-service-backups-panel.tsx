@@ -388,7 +388,7 @@ function Stat({
       <dt className="text-metadata text-muted-foreground">{label}</dt>
       <dd
         className={cn(
-          "text-xl font-light tabular-nums",
+          "text-xl font-normal tabular-nums",
           tone === "warning" && "text-warning",
           tone === "live" && "text-broadcast",
         )}

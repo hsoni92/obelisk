@@ -1,5 +1,6 @@
 "use client";
 
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -53,7 +54,9 @@ export function CloneBackupDialog({ target, onOpenChange }: Props) {
         source_instance_id: target.sourceInstanceId,
         scope,
         backup_id:
-          scope === "snapshot" ? target.backupId?.trim() || undefined : undefined,
+          scope === "snapshot"
+            ? target.backupId?.trim() || undefined
+            : undefined,
         label: label.trim() || undefined,
       }).unwrap();
       toast.success(
@@ -84,47 +87,39 @@ export function CloneBackupDialog({ target, onOpenChange }: Props) {
                 <span className="font-mono">
                   {target.sourceType}/{target.sourceInstanceId}
                 </span>
-                {target.backupAt
-                  ? ` · ${relativeTime(target.backupAt)}`
-                  : null}
+                {target.backupAt ? ` · ${relativeTime(target.backupAt)}` : null}
               </p>
               <div className="space-y-2">
                 <Label>What to copy</Label>
-                <div className="flex flex-col gap-2">
-                  <label className="flex cursor-pointer items-start gap-2 text-sm">
-                    <input
-                      type="radio"
-                      name="clone-scope"
-                      className="mt-1"
-                      checked={scope === "snapshot"}
-                      onChange={() => setScope("snapshot")}
-                    />
-                    <span>
-                      <span className="font-medium">Single snapshot</span>
-                      <span className="mt-0.5 block text-metadata text-muted-foreground">
-                        {target.backupId
-                          ? "Copies the snapshot you selected; it becomes active on the new entry."
-                          : "Copies the current active snapshot on the source entry."}
+                <RadioGroup
+                  asChild
+                  value={scope}
+                  onValueChange={(v) => setScope(v as typeof scope)}
+                >
+                  <div className="flex flex-col gap-2">
+                    <label className="flex cursor-pointer items-start gap-2 text-sm">
+                      <RadioGroupItem value="snapshot" className="mt-0.5" />
+                      <span>
+                        <span className="font-medium">Single snapshot</span>
+                        <span className="mt-0.5 block text-metadata text-muted-foreground">
+                          {target.backupId
+                            ? "Copies the snapshot you selected; it becomes active on the new entry."
+                            : "Copies the current active snapshot on the source entry."}
+                        </span>
                       </span>
-                    </span>
-                  </label>
-                  <label className="flex cursor-pointer items-start gap-2 text-sm">
-                    <input
-                      type="radio"
-                      name="clone-scope"
-                      className="mt-1"
-                      checked={scope === "lineage"}
-                      onChange={() => setScope("lineage")}
-                    />
-                    <span>
-                      <span className="font-medium">Entire lineage</span>
-                      <span className="mt-0.5 block text-metadata text-muted-foreground">
-                        Duplicates the full backup tree and structure into the
-                        new entry.
+                    </label>
+                    <label className="flex cursor-pointer items-start gap-2 text-sm">
+                      <RadioGroupItem value="lineage" className="mt-0.5" />
+                      <span>
+                        <span className="font-medium">Entire lineage</span>
+                        <span className="mt-0.5 block text-metadata text-muted-foreground">
+                          Duplicates the full backup tree and structure into the
+                          new entry.
+                        </span>
                       </span>
-                    </span>
-                  </label>
-                </div>
+                    </label>
+                  </div>
+                </RadioGroup>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="clone-entry-label">Entry label</Label>

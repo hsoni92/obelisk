@@ -1,6 +1,7 @@
 "use client";
 
-import { CopyButton } from "@/components/services/copy-button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CodeBlock } from "@/components/ui/code-block";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -136,12 +137,7 @@ export function GatewayAccessKeys({
               </button>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            <code className="min-w-0 flex-1 break-all font-mono text-[11px]">
-              {tokenReveal}
-            </code>
-            <CopyButton value={tokenReveal} label="Access key" />
-          </div>
+          <CodeBlock inline language="text" code={tokenReveal} copyLabel="Copy access key" />
         </div>
       )}
 
@@ -210,22 +206,21 @@ function AddKeyDialog({
             <label className="mt-3 block text-[13px] font-medium" htmlFor="key-expiry">
               Expiration
             </label>
-            <select
-              id="key-expiry"
-              className="mt-1 w-full rounded-md border border-border bg-background px-2.5 py-2 text-[13px]"
+            <Select
               value={expiresIn}
-              onChange={(e) =>
-                setExpiresIn(
-                  e.target.value as (typeof EXPIRY_OPTIONS)[number]["value"],
-                )
-              }
+              onValueChange={(v) => setExpiresIn(v as (typeof EXPIRY_OPTIONS)[number]["value"])}
             >
-              {EXPIRY_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="key-expiry" className="mt-1" aria-label="Expiration">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {EXPIRY_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </DialogBody>
           <DialogFooter>
             <Button

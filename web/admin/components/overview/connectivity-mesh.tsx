@@ -60,7 +60,7 @@ export function ConnectivityMesh() {
 
         <div className="space-y-3">
           <div className="flex items-baseline gap-2">
-            <p className="text-3xl font-light leading-none tabular-nums text-foreground">
+            <p className="text-3xl font-normal leading-none tabular-nums text-foreground">
               {avail === null ? "—" : `${avail >= 99.95 ? 100 : avail.toFixed(1)}%`}
             </p>
             <p className="text-metadata text-muted-foreground">available, {data.window_hours} h</p>

@@ -30,8 +30,8 @@
   --color-success-tint: var(--success-tint);
   --color-warning: var(--warning);
   --color-warning-tint: var(--warning-tint);
-  --font-sans: var(--font-outfit);
-  --font-mono: var(--font-roboto-mono);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
@@ -90,7 +90,7 @@
   --sidebar: transparent;
   --surface: #e4e4e8;
   --foreground: #0e0f0c;
-  --muted-foreground: #8b8b93;
+  --muted-foreground: #62626b;
   --border: #e9e9ed;
   --card: #ffffff;
   --card-foreground: #0e0f0c;
@@ -118,7 +118,7 @@
   --sidebar: transparent;
   --surface: #232a26;
   --foreground: #f1f3ee;
-  --muted-foreground: #8f9a93;
+  --muted-foreground: #aab4ae;
   --border: rgb(255 255 255 / 0.07);
   --card: #1a201d;
   --card-foreground: #f1f3ee;
@@ -162,7 +162,9 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground font-sans antialiased;
+    @apply bg-background text-foreground font-sans;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "cv11", "ss01";
   }
   /* Gradient lives on a fixed pseudo-layer (composited) instead of
      background-attachment: fixed, which repaints the viewport on every scroll. */
@@ -256,8 +258,8 @@
   .text-display {
     font-size: 40px;
     line-height: 44px;
-    font-weight: 300;
-    letter-spacing: -0.03em;
+    font-weight: 400;
+    letter-spacing: -0.02em;
   }
   .text-page-title {
     font-size: 22px;
@@ -273,8 +275,8 @@
   .text-stat {
     font-size: 40px;
     line-height: 44px;
-    font-weight: 300;
-    letter-spacing: -0.03em;
+    font-weight: 400;
+    letter-spacing: -0.02em;
   }
   .text-eyebrow {
     font-size: 11px;

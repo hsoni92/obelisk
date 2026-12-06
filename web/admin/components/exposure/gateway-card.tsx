@@ -1,6 +1,6 @@
 "use client";
 
-import { CopyButton } from "@/components/services/copy-button";
+import { CodeBlock } from "@/components/ui/code-block";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -165,12 +165,7 @@ export function GatewayCard(p: GatewayCardProps) {
 
       <div className="mb-4 mt-4 space-y-4">
         <Block icon={Link2} title="Endpoint">
-          <div className="flex items-center gap-1.5">
-            <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2.5 py-1.5 font-mono text-[11px]">
-              {p.baseURL}
-            </code>
-            <CopyButton value={p.baseURL} label="Base URL" />
-          </div>
+          <CodeBlock inline language="url" code={p.baseURL} copyLabel="Copy base URL" />
         </Block>
 
         <GatewayAccessKeys

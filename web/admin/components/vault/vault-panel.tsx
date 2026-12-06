@@ -1,8 +1,9 @@
 "use client";
 
+import { CodeBlock } from "@/components/ui/code-block";
+import { CopyButton } from "@/components/services/copy-button";
 import { AddSecretSheet, ImportSecretsSheet } from "@/components/vault/vault-secret-sheets";
 import { SyncBadge } from "@/components/blueprint/sync-badge";
-import { CopyButton } from "@/components/services/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +19,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -328,6 +334,27 @@ export function VaultPanel() {
     }
   }
 
+  /** Fetch and save as .env.<project>.<environment> (e.g. .env.artemis.staging). */
+  async function downloadEnv(env: string) {
+    try {
+      const res = await fetch(envDownloadUrl(env), { credentials: "same-origin" });
+      if (!res.ok) {
+        throw new Error(res.status === 503 ? "Vault is locked — unlock it on Platform first" : `Download failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const safe = (v: string) => v.replace(/[^\w.-]+/g, "-");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `.env.${safe(projectId)}.${safe(env)}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(a.href);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Download failed");
+    }
+  }
+
   async function confirmDeleteEnvs() {
     const names = [...envsToDelete];
     if (names.length === 0) return;
@@ -493,22 +520,122 @@ export function VaultPanel() {
       ) : (
         /* ───────── Level 2: project → secrets matrix ───────── */
         <section className="flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <div className="flex items-center justify-between gap-3">
+            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
               <button type="button" onClick={() => setProjectId("")} className="rounded-sm hover:text-foreground hover:underline">
                 Projects
               </button>
-              <ChevronRight className="size-3.5" aria-hidden />
-              <span className="font-medium text-foreground">{project.name}</span>
+              <ChevronRight className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate font-medium text-foreground">{project.name}</span>
             </nav>
+            <p className="shrink-0 text-xs text-muted-foreground max-sm:hidden">
+              {matrix ? `${totalKeys} key${totalKeys === 1 ? "" : "s"} · ` : ""}
+              {envNames.length} environment{envNames.length === 1 ? "" : "s"}
+            </p>
+          </div>
+
+          {/* toolbar: filter on the left, actions on the right, one control height (36px) */}
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={selectedEnv || ALL}
+              onValueChange={(v) => {
+                setEnvChoice(v);
+                setEditing(null);
+                setExpanded(null);
+              }}
+            >
+              <SelectTrigger className="!h-9 w-48 !text-[13px]" aria-label="Environment">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All environments</SelectItem>
+                {sortedEnvs.map((e) => (
+                  <SelectItem key={e.id} value={e.name}>
+                    <span className="inline-flex items-center gap-2">
+                      <span className={cn("size-2 rounded-full", envTone(e.name))} aria-hidden />
+                      {e.name}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <div className="relative min-w-44 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search secrets…"
+                className="!h-9 !pl-9 !text-[13px]"
+                aria-label="Search secrets"
+              />
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className={cn("!size-9", revealAll && "bg-muted")}
+              disabled={locked}
+              aria-pressed={revealAll}
+              aria-label={revealAll ? "Hide all values" : "Reveal all values"}
+              title={revealAll ? "Hide all values" : "Reveal all values"}
+              onClick={() => {
+                setWantValues(true);
+                setRevealAll((v) => !v);
+              }}
+            >
+              {revealAll ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+            </Button>
+
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button type="button" variant="outline" size="sm" aria-label="Project settings">
+                <Button type="button" variant="outline" size="icon" className="!size-9" aria-label="More actions" title="More actions">
                   <EllipsisVertical className="size-4" aria-hidden />
-                  Manage
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuLabel>Secrets</DropdownMenuLabel>
+                <DropdownMenuItem disabled={locked || envNames.length === 0} onSelect={() => setImportOpen(true)}>
+                  <Upload className="size-4" aria-hidden />
+                  Import secrets
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={envNames.length === 0}
+                  onSelect={() => {
+                    setRevealedToken(null);
+                    setApiEnv(selectedEnv || envNames[0] || "");
+                    setTokenDialog(true);
+                  }}
+                >
+                  <KeyRound className="size-4" aria-hidden />
+                  API access
+                </DropdownMenuItem>
+                {selectedEnv ? (
+                  <DropdownMenuItem onSelect={() => void downloadEnv(selectedEnv)}>
+                    <Download className="size-4" aria-hidden />
+                    Download .env
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger disabled={sortedEnvs.length === 0}>
+                      <Download className="size-4" aria-hidden />
+                      Download .env
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuPortal>
+                      <DropdownMenuSubContent className="w-44">
+                        {sortedEnvs.map((e) => (
+                          <DropdownMenuItem key={e.id} onSelect={() => void downloadEnv(e.name)}>
+                            <span className={cn("size-2 rounded-full", envTone(e.name))} aria-hidden />
+                            {e.name}
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuPortal>
+                  </DropdownMenuSub>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Project</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => setEnvDialog(true)}>
                   <Plus className="size-4" aria-hidden />
                   Add environment
@@ -525,7 +652,6 @@ export function VaultPanel() {
                   <Trash2 className="size-4" aria-hidden />
                   Delete environments
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className="text-destructive focus:text-destructive"
                   onSelect={() => {
@@ -538,99 +664,15 @@ export function VaultPanel() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-          </div>
 
-          {/* toolbar */}
-          <div className="flex flex-wrap items-center gap-2">
-            <Select
-              value={selectedEnv || ALL}
-              onValueChange={(v) => {
-                setEnvChoice(v);
-                setEditing(null);
-                setExpanded(null);
-              }}
+            <Button
+              type="button"
+              className="!h-9 !px-4 !text-[13px]"
+              disabled={locked || envNames.length === 0}
+              onClick={() => setAddOpen(true)}
             >
-              <SelectTrigger className="w-52" aria-label="Environment">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>All environments</SelectItem>
-                {sortedEnvs.map((e) => (
-                  <SelectItem key={e.id} value={e.name}>
-                    <span className="inline-flex items-center gap-2">
-                      <span className={cn("size-2 rounded-full", envTone(e.name))} aria-hidden />
-                      {e.name}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <div className="relative min-w-56 flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search secrets by name or description…"
-                className="!pl-10"
-                aria-label="Search secrets"
-              />
-            </div>
-            <Button type="button" disabled={locked || envNames.length === 0} onClick={() => setAddOpen(true)}>
               <Plus className="size-4" aria-hidden />
               Add secret
-            </Button>
-            <Button type="button" variant="outline" disabled={locked || envNames.length === 0} onClick={() => setImportOpen(true)}>
-              <Upload className="size-4" aria-hidden />
-              Import
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={locked}
-              onClick={() => {
-                setWantValues(true);
-                setRevealAll((v) => !v);
-              }}
-            >
-              {revealAll ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-              {revealAll ? "Hide all" : "Reveal all"}
-            </Button>
-            {selectedEnv ? (
-              <Button type="button" variant="outline" size="icon" aria-label="Download .env" title="Download .env" asChild>
-                <a href={envDownloadUrl(selectedEnv)} download=".env" target="_blank" rel="noreferrer">
-                  <Download className="size-4" aria-hidden />
-                </a>
-              </Button>
-            ) : (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" size="icon" aria-label="Download .env" title="Download .env">
-                    <Download className="size-4" aria-hidden />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {sortedEnvs.map((e) => (
-                    <DropdownMenuItem key={e.id} asChild>
-                      <a href={envDownloadUrl(e.name)} download=".env" target="_blank" rel="noreferrer">
-                        .env — {e.name}
-                      </a>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={envNames.length === 0}
-              onClick={() => {
-                setRevealedToken(null);
-                setApiEnv(selectedEnv || envNames[0] || "");
-                setTokenDialog(true);
-              }}
-            >
-              <KeyRound className="size-4" aria-hidden />
-              API access
             </Button>
           </div>
 
@@ -743,7 +785,7 @@ export function VaultPanel() {
                                       "min-w-0 flex-1 truncate rounded-md px-2 py-1 text-left font-mono text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                                       sec
                                         ? "text-foreground/85 hover:bg-muted"
-                                        : "border border-dashed border-border/70 text-muted-foreground/60 hover:border-primary/50 hover:text-primary",
+                                        : "border border-dashed border-border/70 text-muted-foreground/80 hover:border-primary/50 hover:text-primary",
                                     )}
                                   >
                                     {sec
@@ -964,10 +1006,7 @@ export function VaultPanel() {
             <section className="space-y-2">
               <h3 className="text-sm font-semibold">1. Project token</h3>
               {revealedToken ? (
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 truncate rounded-lg bg-muted px-3 py-2 font-mono text-xs">{revealedToken}</code>
-                  <CopyButton value={revealedToken} label="Copy token" />
-                </div>
+                <CodeBlock inline language="text" code={revealedToken} copyLabel="Copy token" />
               ) : (
                 <p className="text-xs text-muted-foreground">
                   Regenerate to get a new token. Any existing token for this project stops working immediately.
@@ -1037,13 +1076,14 @@ export function VaultPanel() {
                 ["List as JSON", `curl -fsS -H "Authorization: Bearer ${tokenForSnippet}" \\\n  "${envEndpoint}/secrets?values=true"`],
                 ["Single secret", `curl -fsS -H "Authorization: Bearer ${tokenForSnippet}" \\\n  "${envEndpoint}/secrets/API_KEY"`],
               ].map(([title, cmd]) => (
-                <div key={title} className="rounded-lg border border-border/70">
-                  <div className="flex items-center justify-between border-b border-border/60 px-3 py-1 text-xs font-medium">
-                    {title}
-                    <CopyButton value={cmd.replace(/\\\n\s*/g, " ")} label={`Copy ${title}`} />
-                  </div>
-                  <pre className="overflow-x-auto px-3 py-2 font-mono text-[11px] leading-relaxed">{cmd}</pre>
-                </div>
+                <CodeBlock
+                  key={title}
+                  language="bash"
+                  title={title}
+                  code={cmd}
+                  copyValue={cmd.replace(/\\\n\s*/g, " ")}
+                  copyLabel={`Copy ${title}`}
+                />
               ))}
             </section>
           </DialogBody>

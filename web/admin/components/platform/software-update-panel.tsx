@@ -1,5 +1,6 @@
 "use client";
 
+import { CodeBlock } from "@/components/ui/code-block";
 import { Button } from "@/components/ui/button";
 import { rtkErrorMessage, useApplyUpdateMutation, useGetUpdateStatusQuery, useRecheckUpdateMutation } from "@/lib/api";
 import { toast } from "@/lib/toast";
@@ -123,9 +124,7 @@ export function SoftwareUpdatePanel() {
         ) : null}
 
         {failed && update?.apply?.log_tail ? (
-          <pre className="mt-4 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
-            {update.apply.log_tail}
-          </pre>
+          <CodeBlock className="mt-4" language="text" title="Update log" maxLines={10} code={update.apply.log_tail} />
         ) : null}
 
         <div className="mt-4 flex flex-wrap items-center gap-2">

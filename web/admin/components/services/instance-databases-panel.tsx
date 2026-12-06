@@ -1,6 +1,6 @@
 "use client";
 
-import { CopyButton } from "@/components/services/copy-button";
+import { CodeBlock } from "@/components/ui/code-block";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ServiceInstance } from "@/lib/api";
@@ -91,12 +91,9 @@ export function InstanceDatabasesPanel({
                       ? " (bootstrap)"
                       : ""}
                   </div>
-                  <code className="block break-all font-mono text-[11px]">
-                    {c.url}
-                  </code>
+                  <CodeBlock inline className="mt-1" language="url" code={c.url} copyLabel={`Copy ${c.name} URL`} />
                 </div>
                 <div className="flex shrink-0 gap-1">
-                  <CopyButton value={c.url} label={`Copy ${c.name}`} />
                   {c.name !== (data?.bootstrap_database ?? "default") ? (
                     <Button
                       type="button"

@@ -211,7 +211,7 @@ export default function LoginPage() {
 
         <motion.h1
           {...item(0.28)}
-          className="mt-4 text-[30px] font-light leading-9 tracking-[-0.03em]"
+          className="mt-4 text-[30px] font-normal leading-9 tracking-[-0.03em]"
         >
           {device ? "Approve on GitHub" : "Welcome back"}
         </motion.h1>

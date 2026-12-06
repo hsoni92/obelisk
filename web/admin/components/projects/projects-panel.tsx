@@ -1,6 +1,6 @@
 "use client";
 
-import { CopyButton } from "@/components/services/copy-button";
+import { CodeBlock } from "@/components/ui/code-block";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -466,15 +466,7 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
                           <p className="text-xs font-medium">
                             Copy now — this token is not stored in the UI
                           </p>
-                          <div className="flex items-center gap-2">
-                            <code className="min-w-0 flex-1 break-all text-xs">
-                              {tokenReveal.token}
-                            </code>
-                            <CopyButton
-                              label="Bearer token"
-                              value={tokenReveal.token}
-                            />
-                          </div>
+                          <CodeBlock inline language="text" code={tokenReveal.token} copyLabel="Copy bearer token" />
                         </div>
                       ) : (
                         <p className="text-xs text-muted-foreground">
@@ -499,9 +491,13 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
                     <Disclosure
                       title="Example curl"
                       icon={<Terminal className="size-3.5" aria-hidden />}
+                      contentClassName="p-0"
                     >
-                      <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[11px] text-muted-foreground">
-                        {`# Remote / edge (default)
+                      <CodeBlock
+                        flush
+                        language="bash"
+                        maxLines={12}
+                        code={`# Remote / edge (default)
 curl -sS \\
   -H "Authorization: Bearer YOUR_TOKEN" \\
   "${discoveryAbsolute(accessProject.discovery_url)}"
@@ -510,7 +506,7 @@ curl -sS \\
 curl -sS \\
   -H "Authorization: Bearer YOUR_TOKEN" \\
   "${discoveryAbsolute(accessProject.discovery_url)}?audience=in_cluster"`}
-                      </pre>
+                      />
                     </Disclosure>
                   </>
                 ) : (
@@ -697,10 +693,7 @@ curl -sS \\
                 <p className="text-xs font-medium">
                   Copy token now — it will not be shown again
                 </p>
-                <code className="block break-all text-xs">
-                  {tokenReveal.token}
-                </code>
-                <CopyButton label="Bearer token" value={tokenReveal.token} />
+                <CodeBlock inline language="text" code={tokenReveal.token} copyLabel="Copy bearer token" />
               </div>
             )}
           </DialogBody>
@@ -987,17 +980,12 @@ function AccessUrlRow({
 }) {
   return (
     <div>
-      <div className="flex items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-          <Icon className="size-3.5 text-muted-foreground" aria-hidden />
-          {title}
-        </p>
-        <CopyButton label={label} value={value} />
-      </div>
+      <p className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+        <Icon className="size-3.5 text-muted-foreground" aria-hidden />
+        {title}
+      </p>
       <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p>
-      <code className="mt-1.5 block break-all rounded-xl bg-muted px-3 py-2 font-mono text-[11px] leading-relaxed text-foreground">
-        {value}
-      </code>
+      <CodeBlock inline className="mt-1.5" language="url" code={value} copyLabel={`Copy ${label}`} />
     </div>
   );
 }

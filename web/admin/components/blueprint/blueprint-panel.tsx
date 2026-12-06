@@ -1,5 +1,6 @@
 "use client";
 
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { BlueprintSkeleton } from "@/components/skeletons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -86,14 +87,18 @@ export function BlueprintPanel() {
 
     const mismatch = Boolean(data.machine_id_mismatch);
     if (mismatch && choice !== "adopt" && choice !== "keep") {
-      setDialogError("Choose whether to adopt the GitHub machine id or keep this host's id.");
+      setDialogError(
+        "Choose whether to adopt the GitHub machine id or keep this host's id.",
+      );
       return;
     }
 
     const effectivePassphrase = passphrase.trim();
     if (!data.crypto_unlocked && !effectivePassphrase) {
       setNeedsPassphrase(true);
-      setDialogError("Enter your blueprint passphrase to decrypt the GitHub bundle.");
+      setDialogError(
+        "Enter your blueprint passphrase to decrypt the GitHub bundle.",
+      );
       return;
     }
 
@@ -139,7 +144,9 @@ export function BlueprintPanel() {
 
   async function forget() {
     forgetPassphrase();
-    await lock().unwrap().catch(() => undefined);
+    await lock()
+      .unwrap()
+      .catch(() => undefined);
     toast.info(
       "Passphrase forgotten",
       "Push stays paused until you unlock on this browser.",
@@ -148,7 +155,9 @@ export function BlueprintPanel() {
 
   async function signOut() {
     forgetPassphrase();
-    await logout().unwrap().catch(() => undefined);
+    await logout()
+      .unwrap()
+      .catch(() => undefined);
     router.replace("/login");
   }
 
@@ -193,7 +202,9 @@ export function BlueprintPanel() {
             <dd>
               {conflict ? (
                 <Badge variant="warning">
-                  {data.crypto_unlocked ? "conflict — choose copy" : "push paused (conflict)"}
+                  {data.crypto_unlocked
+                    ? "conflict — choose copy"
+                    : "push paused (conflict)"}
                 </Badge>
               ) : data.crypto_unlocked ? (
                 data.sync_status
@@ -224,7 +235,8 @@ export function BlueprintPanel() {
                   {remoteGen
                     ? `This appliance is on generation ${data.generation}, while ${data.repository} on GitHub is on generation ${remoteGen}. `
                     : `GitHub (${data.repository}) has a newer generation than this appliance (generation ${data.generation}). `}
-                  Obelisk cannot merge snapshots automatically. Choose which copy to keep:
+                  Obelisk cannot merge snapshots automatically. Choose which
+                  copy to keep:
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button
@@ -234,7 +246,9 @@ export function BlueprintPanel() {
                     disabled={importing || pushing}
                   >
                     <Download className="size-3.5" />
-                    {remoteGen ? `Use GitHub (g${remoteGen})` : "Use GitHub (import)"}
+                    {remoteGen
+                      ? `Use GitHub (g${remoteGen})`
+                      : "Use GitHub (import)"}
                   </Button>
                   <Button
                     type="button"
@@ -249,7 +263,8 @@ export function BlueprintPanel() {
                 </div>
                 {!data.crypto_unlocked && (
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Unlock with your passphrase above to overwrite GitHub with this appliance&apos;s settings.
+                    Unlock with your passphrase above to overwrite GitHub with
+                    this appliance&apos;s settings.
                   </p>
                 )}
               </div>
@@ -258,7 +273,9 @@ export function BlueprintPanel() {
         )}
 
         {showRawError && (
-          <p className="mt-3 text-xs text-destructive">{data.last_push_error}</p>
+          <p className="mt-3 text-xs text-destructive">
+            {data.last_push_error}
+          </p>
         )}
 
         <div className="mt-4 flex flex-wrap gap-2">
@@ -274,7 +291,11 @@ export function BlueprintPanel() {
           <Button type="button" variant="outline" onClick={() => void forget()}>
             Forget passphrase on this device
           </Button>
-          <Button type="button" variant="outline" onClick={() => void signOut()}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void signOut()}
+          >
             Sign out
           </Button>
         </div>
@@ -284,11 +305,13 @@ export function BlueprintPanel() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {remoteGen ? `Use GitHub blueprint (g${remoteGen})?` : "Import from GitHub?"}
+              {remoteGen
+                ? `Use GitHub blueprint (g${remoteGen})?`
+                : "Import from GitHub?"}
             </DialogTitle>
             <DialogDescription>
-              Replaces this appliance&apos;s local settings with the snapshot from{" "}
-              <span className="font-mono">{data.repository}</span>.
+              Replaces this appliance&apos;s local settings with the snapshot
+              from <span className="font-mono">{data.repository}</span>.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={(e) => void confirmImport(e)}>
@@ -296,42 +319,48 @@ export function BlueprintPanel() {
               <div className="rounded-lg border border-border bg-muted/50 p-3 text-xs space-y-1">
                 <p>
                   <span className="font-medium text-foreground">Keep:</span>{" "}
-                  GitHub snapshot ({remoteGen ? `generation ${remoteGen}` : "latest"})
+                  GitHub snapshot (
+                  {remoteGen ? `generation ${remoteGen}` : "latest"})
                 </p>
                 <p>
                   <span className="font-medium text-foreground">Discard:</span>{" "}
-                  Unpushed local changes on this appliance since generation {data.generation}
+                  Unpushed local changes on this appliance since generation{" "}
+                  {data.generation}
                 </p>
                 <p className="text-muted-foreground pt-1">
-                  Services will reconcile to the imported configuration automatically.
+                  Services will reconcile to the imported configuration
+                  automatically.
                 </p>
               </div>
 
               {data.machine_id_mismatch && (
-                <fieldset className="space-y-2 text-sm">
-                  <legend className="text-metadata text-muted-foreground">
-                    This host is <span className="font-mono">{data.machine_id}</span>. The GitHub
-                    blueprint is <span className="font-mono">{data.remote_machine_id}</span>.
-                  </legend>
-                  <label className="flex items-start gap-2">
-                    <input
-                      type="radio"
-                      name="panel-machine-choice"
-                      checked={choice === "adopt"}
-                      onChange={() => setChoice("adopt")}
-                    />
-                    <span>Adopt blueprint id and use that backup bucket.</span>
-                  </label>
-                  <label className="flex items-start gap-2">
-                    <input
-                      type="radio"
-                      name="panel-machine-choice"
-                      checked={choice === "keep"}
-                      onChange={() => setChoice("keep")}
-                    />
-                    <span>Keep this host&apos;s id (settings only).</span>
-                  </label>
-                </fieldset>
+                <RadioGroup
+                  asChild
+                  value={choice}
+                  onValueChange={(v) => setChoice(v as typeof choice)}
+                >
+                  <fieldset className="space-y-2 text-sm">
+                    <legend className="text-metadata text-muted-foreground">
+                      This host is{" "}
+                      <span className="font-mono">{data.machine_id}</span>. The
+                      GitHub blueprint is{" "}
+                      <span className="font-mono">
+                        {data.remote_machine_id}
+                      </span>
+                      .
+                    </legend>
+                    <label className="flex items-start gap-2">
+                      <RadioGroupItem value="adopt" className="mt-0.5" />
+                      <span>
+                        Adopt blueprint id and use that backup bucket.
+                      </span>
+                    </label>
+                    <label className="flex items-start gap-2">
+                      <RadioGroupItem value="keep" className="mt-0.5" />
+                      <span>Keep this host&apos;s id (settings only).</span>
+                    </label>
+                  </fieldset>
+                </RadioGroup>
               )}
 
               {needsPassphrase && (
@@ -375,19 +404,21 @@ export function BlueprintPanel() {
             <DialogTitle>Overwrite GitHub with this appliance?</DialogTitle>
             <DialogDescription>
               Replaces the newer snapshot in{" "}
-              <span className="font-mono">{data.repository}</span> with this appliance&apos;s
-              current settings.
+              <span className="font-mono">{data.repository}</span> with this
+              appliance&apos;s current settings.
             </DialogDescription>
           </DialogHeader>
           <DialogBody>
             <div className="rounded-lg border border-border bg-muted/50 p-3 text-xs space-y-1">
               <p>
-                <span className="font-medium text-foreground">Keep:</span>{" "}
-                This appliance&apos;s current settings (pushed as generation {nextOverwriteGen})
+                <span className="font-medium text-foreground">Keep:</span> This
+                appliance&apos;s current settings (pushed as generation{" "}
+                {nextOverwriteGen})
               </p>
               <p>
                 <span className="font-medium text-foreground">Overwrite:</span>{" "}
-                Newer GitHub snapshot ({remoteGen ? `generation ${remoteGen}` : "remote"})
+                Newer GitHub snapshot (
+                {remoteGen ? `generation ${remoteGen}` : "remote"})
               </p>
             </div>
             {dialogError && (
@@ -408,12 +439,13 @@ export function BlueprintPanel() {
               disabled={pushing}
               onClick={() => void confirmOverwrite()}
             >
-              {pushing ? "Pushing…" : `Overwrite GitHub (push g${nextOverwriteGen})`}
+              {pushing
+                ? "Pushing…"
+                : `Overwrite GitHub (push g${nextOverwriteGen})`}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
     </section>
   );
 }
