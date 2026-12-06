@@ -856,14 +856,11 @@ export const obeliskApi = createApi({
       }),
       invalidatesTags: ["Vault", "Blueprint"],
     }),
-    createVaultToken: builder.mutation<
-      { token: string },
-      { project_id: string; environment?: string; label?: string }
-    >({
-      query: (body) => ({
-        url: "/vault/tokens",
+    regenerateVaultToken: builder.mutation<{ token: string }, { project: string }>({
+      query: ({ project }) => ({
+        url: `/vault/projects/${encodeURIComponent(project)}/token/regenerate`,
         method: "POST",
-        body,
+        body: {},
       }),
       invalidatesTags: ["Vault", "Blueprint"],
     }),
@@ -1205,7 +1202,7 @@ export const {
   useGetVaultSecretsQuery,
   usePutVaultSecretMutation,
   useDeleteVaultSecretMutation,
-  useCreateVaultTokenMutation,
+  useRegenerateVaultTokenMutation,
   useGetTailscaleStatusQuery,
   useConnectTailscaleMutation,
   usePatchDeploymentMutation,

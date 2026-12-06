@@ -164,22 +164,18 @@ func (s *Server) handleVaultExportEnv(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(body))
 }
 
-func (s *Server) handleVaultCreateToken(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleVaultRegenerateToken(w http.ResponseWriter, r *http.Request) {
 	store, err := s.vaultStore()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	var body struct {
-		ProjectID string `json:"project_id"`
-		Env       string `json:"environment"`
-		Label     string `json:"label"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, "invalid json", http.StatusBadRequest)
+	projectID := strings.TrimSpace(r.PathValue("project"))
+	if projectID == "" {
+		http.Error(w, "project required", http.StatusBadRequest)
 		return
 	}
-	plain, err := store.CreateReadToken(r.Context(), body.ProjectID, body.Env, body.Label)
+	plain, err := store.RegenerateProjectToken(r.Context(), projectID)
 	if err != nil {
 		vaultHTTPError(w, err)
 		return
