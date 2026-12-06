@@ -1,17 +1,8 @@
 "use client";
 
+import { GatewayAccessKeys } from "@/components/exposure/gateway-access-keys";
 import { GatewayCardSkeleton } from "@/components/skeletons";
 import { CopyButton } from "@/components/services/copy-button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CardHeading } from "@/components/ui/card";
@@ -19,20 +10,20 @@ import { Switch } from "@/components/ui/switch";
 import {
   rtkErrorMessage,
   useGetMCPConfigQuery,
+  usePatchMCPAccessKeyMutation,
   usePatchMCPConfigMutation,
+  usePostMCPAccessKeyMutation,
   useTestMCPMutation,
 } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import {
   FlaskConical,
-  KeyRound,
   Link2,
   Mail,
   Plug,
   Search,
   Wrench,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
@@ -75,9 +66,11 @@ export function MCPPanel({ onBusy }: { onBusy: (key: string | null) => void }) {
     pollingInterval: 15000,
   });
   const [patchConfig] = usePatchMCPConfigMutation();
+  const [postAccessKey] = usePostMCPAccessKeyMutation();
+  const [patchAccessKey] = usePatchMCPAccessKeyMutation();
   const [testMCP, { isLoading: testing }] = useTestMCPMutation();
   const [tokenReveal, setTokenReveal] = useState<string | null>(null);
-  const [confirmRotate, setConfirmRotate] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
 
   const endpoint = useMemo(() => {
     const path = config?.public_path ?? "/mcp";
@@ -112,16 +105,6 @@ export function MCPPanel({ onBusy }: { onBusy: (key: string | null) => void }) {
     } finally {
       onBusy(null);
     }
-  }
-
-  async function rotate() {
-    await act("mcp-token", async () => {
-      const res = await patchConfig({ regenerate_token: true }).unwrap();
-      if ("token" in res) {
-        setTokenReveal(res.token);
-        toast.info("New MCP token generated");
-      }
-    });
   }
 
   if (isLoading) return <GatewayCardSkeleton />;
@@ -174,69 +157,50 @@ export function MCPPanel({ onBusy }: { onBusy: (key: string | null) => void }) {
             </div>
           </Block>
 
-          <Block
-            icon={KeyRound}
-            title="Access token"
-            action={
-              <Button
-                size="sm"
-                className="h-6 px-2 text-[11px]"
-                variant={tokenConfigured ? "outline" : "default"}
-                onClick={() =>
-                  tokenConfigured ? setConfirmRotate(true) : void rotate()
-                }
-              >
-                {tokenConfigured ? "Rotate" : "Generate"}
-              </Button>
-            }
-          >
-            <span
-              className={cn(
-                "flex items-center gap-1.5 text-[13px]",
-                tokenConfigured ? "text-foreground" : "text-muted-foreground",
-              )}
-            >
-              <span
-                className={cn(
-                  "size-1.5 rounded-full",
-                  tokenConfigured ? "bg-success" : "bg-border",
-                )}
-              />
-              {tokenConfigured ? "Configured" : "Not generated yet"}
-            </span>
-            {tokenReveal && (
-              <div
-                role="status"
-                className="mt-3 space-y-3 rounded-lg bg-broadcast-tint p-3 ring-1 ring-broadcast/40"
-              >
-                <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-semibold text-foreground">
-                    Copy it now — it won’t be shown again
-                  </p>
-                  <button
-                    type="button"
-                    aria-label="Dismiss"
-                    onClick={() => setTokenReveal(null)}
-                    className="rounded-full p-0.5 text-foreground hover:bg-broadcast/30"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                </div>
-                <div className="flex items-center gap-2">
-                  <code className="min-w-0 flex-1 break-all font-mono text-[11px]">
-                    {tokenReveal}
-                  </code>
-                  <CopyButton value={tokenReveal} label="Token" />
-                </div>
-                <div className="flex items-start gap-2">
-                  <pre className="min-w-0 flex-1 overflow-x-auto rounded-md bg-background/60 p-2 font-mono text-[10px] leading-4">
-                    {snippet}
-                  </pre>
-                  <CopyButton value={snippet} label="Cursor config" />
-                </div>
-              </div>
-            )}
-          </Block>
+          <GatewayAccessKeys
+            keys={config?.access_keys ?? []}
+            configured={tokenConfigured}
+            highlight={!tokenConfigured}
+            pending={pending}
+            tokenReveal={tokenReveal}
+            onDismissToken={() => setTokenReveal(null)}
+            onCreate={async (name, expiresIn) => {
+              setPending("access-key");
+              try {
+                const res = await postAccessKey({
+                  name,
+                  expires_in: expiresIn,
+                }).unwrap();
+                setTokenReveal(res.token);
+                toast.info(`Access key “${name}” created`);
+              } catch (e) {
+                toast.error(rtkErrorMessage(e));
+                throw e;
+              } finally {
+                setPending(null);
+              }
+            }}
+            onToggle={async (id, enabled) => {
+              setPending(`key-${id}`);
+              try {
+                await patchAccessKey({ id, body: { enabled } }).unwrap();
+                toast.success(`Key ${enabled ? "enabled" : "disabled"}`);
+              } catch (e) {
+                toast.error(rtkErrorMessage(e));
+                throw e;
+              } finally {
+                setPending(null);
+              }
+            }}
+          />
+          {tokenReveal && (
+            <div className="flex items-start gap-2 rounded-lg bg-muted/40 p-2.5 ring-1 ring-border/60">
+              <pre className="min-w-0 flex-1 overflow-x-auto font-mono text-[10px] leading-4">
+                {snippet}
+              </pre>
+              <CopyButton value={snippet} label="Cursor config" />
+            </div>
+          )}
 
           <Block
             icon={Wrench}
@@ -345,7 +309,7 @@ export function MCPPanel({ onBusy }: { onBusy: (key: string | null) => void }) {
           <p className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">
             {ready
               ? "Ready for clients."
-              : "Turn the gateway on and generate a token."}
+              : "Turn the gateway on and add an access key."}
           </p>
           <Button
             size="sm"
@@ -369,28 +333,6 @@ export function MCPPanel({ onBusy }: { onBusy: (key: string | null) => void }) {
         </footer>
       </div>
 
-      <AlertDialog open={confirmRotate} onOpenChange={setConfirmRotate}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Rotate the MCP token?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The old token stops working immediately, on every machine. Update
-              each editor’s MCP config with the new token.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                setConfirmRotate(false);
-                void rotate();
-              }}
-            >
-              Rotate
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </section>
   );
 }

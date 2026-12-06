@@ -1,15 +1,15 @@
 package mcpgateway
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 )
 
 const (
@@ -19,8 +19,7 @@ const (
 	TokenPrefix = "obk_mcp_"
 )
 
-// Token is one bearer token. v1 uses one token; the file stores a list so
-// per-client tokens can be added later without a format change.
+// Token is a legacy single-token record (migrated into access_keys).
 type Token struct {
 	ID        string `json:"id"`
 	Value     string `json:"value"`
@@ -29,14 +28,47 @@ type Token struct {
 
 // CredentialsFile is mcp.credentials.json.
 type CredentialsFile struct {
-	Tokens []Token `json:"tokens,omitempty"`
+	Tokens     []Token                 `json:"tokens,omitempty"`
+	AccessKeys []gatewaykeys.AccessKey `json:"access_keys,omitempty"`
 }
 
 func credentialsPath(configPath string) string {
 	return filepath.Join(config.CredentialsDir(configPath), credentialsFile)
 }
 
-// LoadCredentials reads the sidecar; ok is true when at least one token exists.
+func migrateTokens(c *CredentialsFile) {
+	if len(c.AccessKeys) > 0 {
+		return
+	}
+	for _, t := range c.Tokens {
+		val := t.Value
+		if val == "" {
+			continue
+		}
+		name := t.ID
+		if name == "" || name == "default" {
+			name = "Default"
+		}
+		created := t.CreatedAt
+		if created == "" {
+			created = time.Now().UTC().Format(time.RFC3339)
+		}
+		id := t.ID
+		if strings.TrimSpace(id) == "" {
+			id = gatewaykeys.NewID("mcp-key")
+		}
+		c.AccessKeys = append(c.AccessKeys, gatewaykeys.AccessKey{
+			ID:        id,
+			Name:      name,
+			Value:     val,
+			Enabled:   true,
+			CreatedAt: created,
+		})
+	}
+	gatewaykeys.Normalize(&c.AccessKeys, "")
+}
+
+// LoadCredentials reads the sidecar; ok is true when at least one key exists.
 func LoadCredentials(configPath string) (CredentialsFile, bool, error) {
 	data, err := os.ReadFile(credentialsPath(configPath))
 	if err != nil {
@@ -49,7 +81,8 @@ func LoadCredentials(configPath string) (CredentialsFile, bool, error) {
 	if err := json.Unmarshal(data, &c); err != nil {
 		return CredentialsFile{}, false, fmt.Errorf("parse mcp credentials: %w", err)
 	}
-	return c, len(c.Tokens) > 0, nil
+	migrateTokens(&c)
+	return c, gatewaykeys.AnyConfigured(c.AccessKeys), nil
 }
 
 // SaveCredentials writes the sidecar atomically with mode 0600.
@@ -58,6 +91,7 @@ func SaveCredentials(configPath string, c CredentialsFile) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	c.Tokens = nil
 	data, err := json.Marshal(c)
 	if err != nil {
 		return err
@@ -70,7 +104,7 @@ func SaveCredentials(configPath string, c CredentialsFile) error {
 	return os.Rename(tmp, p)
 }
 
-// TokenConfigured reports whether a token exists on disk.
+// TokenConfigured reports whether an active access key exists on disk.
 func TokenConfigured(configPath string) bool {
 	_, ok, err := LoadCredentials(configPath)
 	return err == nil && ok
@@ -78,27 +112,34 @@ func TokenConfigured(configPath string) bool {
 
 // NewToken returns a fresh random token string.
 func NewToken() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return TokenPrefix + base64.RawURLEncoding.EncodeToString(b), nil
+	return gatewaykeys.NewToken(TokenPrefix)
 }
 
-// RotateToken replaces all tokens with one new token and returns its value.
-// Old clients stop working on the next request; there is no grace period.
+// RotateToken creates a new named key without disabling existing keys (legacy API name).
 func RotateToken(configPath string) (string, error) {
-	tok, err := NewToken()
+	c, _, err := LoadCredentials(configPath)
 	if err != nil {
 		return "", err
 	}
-	c := CredentialsFile{Tokens: []Token{{
-		ID:        "default",
-		Value:     tok,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	}}}
+	tok, _, err := gatewaykeys.CreateKey(&c.AccessKeys, "mcp-key", TokenPrefix, "Rotated", "never")
+	if err != nil {
+		return "", err
+	}
 	if err := SaveCredentials(configPath, c); err != nil {
 		return "", err
 	}
 	return tok, nil
+}
+
+// RecordAccessKeyUsage persists request stats for key ids.
+func RecordAccessKeyUsage(configPath string, counts map[string]int64) error {
+	if len(counts) == 0 {
+		return nil
+	}
+	c, _, err := LoadCredentials(configPath)
+	if err != nil {
+		return err
+	}
+	gatewaykeys.TouchCounts(&c.AccessKeys, counts)
+	return SaveCredentials(configPath, c)
 }

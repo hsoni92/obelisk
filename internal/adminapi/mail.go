@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 	"github.com/hsoni92/obelisk/internal/mail"
 	"github.com/hsoni92/obelisk/internal/mailgateway"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
@@ -24,13 +25,14 @@ type mailAccountView struct {
 }
 
 type mailConfigResponse struct {
-	Enabled             bool               `json:"enabled"`
-	GatewayConfigured   bool               `json:"gateway_token_configured"`
-	GatewayPublicPath   string             `json:"gateway_public_path"`
-	GatewayListenHint   string             `json:"gateway_direct_path"`
-	GatewayLocalBaseURL string             `json:"gateway_local_base_url"`
-	Accounts            []mailAccountView  `json:"accounts"`
-	Runtime             mailgateway.Status `json:"runtime"`
+	Enabled             bool                 `json:"enabled"`
+	GatewayConfigured   bool                 `json:"gateway_token_configured"`
+	GatewayPublicPath   string               `json:"gateway_public_path"`
+	GatewayListenHint   string               `json:"gateway_direct_path"`
+	GatewayLocalBaseURL string               `json:"gateway_local_base_url"`
+	AccessKeys          []gatewaykeys.View   `json:"access_keys"`
+	Accounts            []mailAccountView    `json:"accounts"`
+	Runtime             mailgateway.Status   `json:"runtime"`
 }
 
 type patchMailConfigRequest struct {
@@ -85,6 +87,7 @@ func (s *Server) buildMailConfig(cfg string, spec obelisk.Spec) mailConfigRespon
 		GatewayPublicPath:   "/mail/api/v1",
 		GatewayListenHint:   "http://<host>" + localListenSuffix(s.MailGatewayListenAddr) + "/api/v1",
 		GatewayLocalBaseURL: localBase,
+		AccessKeys:          gatewaykeys.Views(creds.AccessKeys),
 		Accounts:            views,
 		Runtime:             rt,
 	}
@@ -124,17 +127,17 @@ func (s *Server) handlePatchMailConfig(w http.ResponseWriter, r *http.Request) {
 		spec.MailGateway.Enabled = *req.Enabled
 	}
 	if req.RegenerateGatewayToken != nil && *req.RegenerateGatewayToken {
-		tok, err := newGatewayToken()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
 		creds, _, err := mail.LoadCredentials(cfg)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		creds.GatewayToken = tok
+		tok, _, err := gatewaykeys.CreateKey(&creds.AccessKeys, "mail-key", "obk_", "Rotated", "never")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		creds.GatewayToken = ""
 		if err := mail.SaveCredentials(cfg, creds); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -378,7 +381,7 @@ func (s *Server) handleMailTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	creds, _, err := mail.LoadCredentials(cfg)
-	if err != nil || creds.GatewayToken == "" {
+	if err != nil || !gatewaykeys.AnyConfigured(creds.AccessKeys) {
 		http.Error(w, "gateway token not configured", http.StatusBadRequest)
 		return
 	}
@@ -410,4 +413,66 @@ func (s *Server) handleMailTest(w http.ResponseWriter, r *http.Request) {
 		"account_id": fromAcc.ID,
 		"to":         to,
 	})
+}
+
+func (s *Server) handlePostMailAccessKey(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodePostAccessKey(w, r)
+	if !ok {
+		return
+	}
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	creds, _, err := mail.LoadCredentials(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	tok, k, err := gatewaykeys.CreateKey(&creds.AccessKeys, "mail-key", "obk_", req.Name, req.ExpiresIn)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	creds.GatewayToken = ""
+	if err := mail.SaveCredentials(cfg, creds); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.reloadMailGateway()
+	views := gatewaykeys.Views(creds.AccessKeys)
+	var view gatewaykeys.View
+	for _, v := range views {
+		if v.ID == k.ID {
+			view = v
+			break
+		}
+	}
+	writeJSON(w, createAccessKeyResponse{AccessKey: view, Token: tok})
+}
+
+func (s *Server) handlePatchMailAccessKey(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodePatchAccessKey(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	creds, _, err := mail.LoadCredentials(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !patchAccessKeysFromBody(w, &creds.AccessKeys, id, req) {
+		return
+	}
+	creds.GatewayToken = ""
+	if err := mail.SaveCredentials(cfg, creds); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.reloadMailGateway()
+	spec, _ := config.Load(cfg)
+	writeJSON(w, s.buildMailConfig(cfg, spec))
 }

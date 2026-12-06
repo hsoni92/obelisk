@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 	"github.com/hsoni92/obelisk/internal/mailgateway"
 )
 
@@ -38,7 +39,9 @@ func newTestServer(t *testing.T, m *fakeMailer) *Server {
 	t.Setenv("OBELISK_CREDENTIALS_DIR", t.TempDir())
 	s := NewServer(filepath.Join(t.TempDir(), "obelisk.yaml"), m)
 	s.enabled = true
-	s.tokens = []string{"obk_mcp_test"}
+	s.accessKeys = []gatewaykeys.AccessKey{{
+		ID: "test", Name: "test", Value: "obk_mcp_test", Enabled: true,
+	}}
 	return s
 }
 
@@ -225,7 +228,7 @@ func TestRotateToken(t *testing.T) {
 		t.Fatal(tok, err)
 	}
 	c, ok, _ := LoadCredentials(cfg)
-	if !ok || c.Tokens[0].Value != tok {
+	if !ok || len(c.AccessKeys) != 1 || c.AccessKeys[0].Value != tok {
 		t.Fatal("not stored")
 	}
 }

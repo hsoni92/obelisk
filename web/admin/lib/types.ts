@@ -475,6 +475,18 @@ export type OpenRouterAccountView = {
   key_fingerprint?: string;
 };
 
+export type GatewayAccessKeyView = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  created_at?: string;
+  expires_at?: string;
+  last_used_at?: string;
+  request_count: number;
+  expired: boolean;
+  key_tail?: string;
+};
+
 export type MailAccountView = {
   id: string;
   label: string;
@@ -491,6 +503,7 @@ export type MailConfigResponse = {
   gateway_public_path: string;
   gateway_direct_path: string;
   gateway_local_base_url?: string;
+  access_keys: GatewayAccessKeyView[];
   accounts: MailAccountView[];
   runtime: {
     enabled: boolean;
@@ -525,6 +538,7 @@ export type MCPConfigResponse = {
   token_configured: boolean;
   public_path: string;
   local_base_url?: string;
+  access_keys: GatewayAccessKeyView[];
   runtime: {
     enabled: boolean;
     configured: boolean;
@@ -546,6 +560,7 @@ export type OpenRouterConfigResponse = {
   gateway_public_path: string;
   gateway_direct_path: string;
   gateway_local_base_url?: string;
+  access_keys: GatewayAccessKeyView[];
   accounts: OpenRouterAccountView[];
   runtime: {
     enabled: boolean;

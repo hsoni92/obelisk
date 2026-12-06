@@ -6,7 +6,6 @@ package mcpgateway
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"io"
 	"log"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
@@ -41,8 +41,9 @@ type Server struct {
 
 	mu         sync.RWMutex
 	enabled    bool
-	tokens     []string
+	accessKeys []gatewaykeys.AccessKey
 	toggles    map[string]bool
+	usage      *gatewaykeys.UsageTracker
 	searxURL   string
 	calls      int
 	lastCall   time.Time
@@ -62,6 +63,10 @@ func NewServer(configPath string, mailer Mailer) *Server {
 		sendlog:    newSendLog(configPath),
 	}
 	s.tools = s.buildTools()
+	path := configPath
+	s.usage = gatewaykeys.NewUsageTracker(func(counts map[string]int64) error {
+		return RecordAccessKeyUsage(path, counts)
+	}, 5*time.Second)
 	return s
 }
 
@@ -76,12 +81,7 @@ func (s *Server) Reload() error {
 	if err != nil {
 		return err
 	}
-	var toks []string
-	for _, t := range creds.Tokens {
-		if strings.TrimSpace(t.Value) != "" {
-			toks = append(toks, t.Value)
-		}
-	}
+	keys := creds.AccessKeys
 	searx := strings.TrimSpace(os.Getenv(searxURLEnv))
 	if searx == "" {
 		for _, inst := range spec.Instances {
@@ -97,8 +97,8 @@ func (s *Server) Reload() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.enabled = spec.MCPGateway.Enabled && len(toks) > 0
-	s.tokens = toks
+	s.enabled = spec.MCPGateway.Enabled && gatewaykeys.AnyConfigured(keys)
+	s.accessKeys = keys
 	s.toggles = toggles
 	s.searxURL = searx
 	s.loadedAt = time.Now()
@@ -159,7 +159,7 @@ func (s *Server) Status() Status {
 	st := Status{MailPerHour: maxMailPerHour, MailPerDay: maxMailPerDay}
 	s.mu.RLock()
 	st.Enabled = s.enabled
-	st.Configured = len(s.tokens) > 0
+	st.Configured = gatewaykeys.AnyConfigured(s.accessKeys)
 	st.Calls = s.calls
 	st.LastError = s.lastError
 	st.AuthFailures = s.authFails
@@ -225,21 +225,16 @@ func bearerToken(r *http.Request) string {
 	return strings.TrimSpace(h[7:])
 }
 
-func (s *Server) authorized(r *http.Request) bool {
+func (s *Server) authorized(r *http.Request) (bool, string) {
 	s.mu.RLock()
-	enabled, tokens := s.enabled, s.tokens
+	enabled, keys := s.enabled, s.accessKeys
 	s.mu.RUnlock()
 	got := bearerToken(r)
 	if !enabled || got == "" {
-		return false
+		return false, ""
 	}
-	ok := false
-	for _, t := range tokens {
-		if len(got) == len(t) && subtle.ConstantTimeCompare([]byte(got), []byte(t)) == 1 {
-			ok = true
-		}
-	}
-	return ok
+	id, ok := gatewaykeys.MatchBearer(got, keys)
+	return ok, id
 }
 
 func (s *Server) noteAuthFailure() {
@@ -264,11 +259,15 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	s.maybeReload()
 	// 401 for every failure, including "disabled", so the endpoint state is not revealed.
-	if !s.authorized(r) {
+	ok, keyID := s.authorized(r)
+	if !ok {
 		s.noteAuthFailure()
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
+	}
+	if s.usage != nil {
+		s.usage.Record(keyID)
 	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
