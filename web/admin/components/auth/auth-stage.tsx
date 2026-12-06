@@ -132,7 +132,7 @@ export function AuthStage({ children }: { children: ReactNode }) {
               <motion.li
                 key={title}
                 {...rise(1.1 + i * 0.09)}
-                className="rounded-2xl bg-white/[0.06] p-3.5 ring-1 ring-white/10 backdrop-blur-sm"
+                className="rounded-2xl bg-white/[0.09] p-3.5 ring-1 ring-white/10"
               >
                 <span className="flex size-8 items-center justify-center rounded-full bg-[#d7f249]/15 text-[#e6f97a]">
                   <Icon className="size-4" strokeWidth={1.75} />

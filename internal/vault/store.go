@@ -154,6 +154,9 @@ func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 	return out, rows.Err()
 }
 
+// DefaultEnvironments are created with every new project.
+var DefaultEnvironments = []string{"development", "staging", "production"}
+
 func (s *Store) CreateProject(ctx context.Context, name string) (Project, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -173,9 +176,47 @@ func (s *Store) CreateProject(ctx context.Context, name string) (Project, error)
 			}
 			return err
 		}
+		for _, envName := range DefaultEnvironments {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO vault_environments(id, project_id, name, created_at) VALUES(?,?,?,?)`,
+				id+"/"+slug(envName), id, envName, now); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	return p, err
+}
+
+// DeleteProject removes a project with its environments, secrets and API
+// tokens (tokens are not FK-linked, so they are revoked explicitly).
+func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
+	return s.mutate(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM vault_projects WHERE id=?`, projectID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM vault_tokens WHERE project_id=?`, projectID)
+		return err
+	})
+}
+
+// DeleteEnvironment removes an environment with its secrets and any tokens scoped to it.
+func (s *Store) DeleteEnvironment(ctx context.Context, projectID, envName string) error {
+	env, err := s.envBySlug(ctx, projectID, envName)
+	if err != nil {
+		return err
+	}
+	return s.mutate(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM vault_environments WHERE id=?`, env.ID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM vault_tokens WHERE env_id=?`, env.ID)
+		return err
+	})
 }
 
 func (s *Store) envBySlug(ctx context.Context, projectID, envName string) (Environment, error) {

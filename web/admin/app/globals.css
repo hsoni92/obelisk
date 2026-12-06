@@ -163,11 +163,20 @@
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+  }
+  /* Gradient lives on a fixed pseudo-layer (composited) instead of
+     background-attachment: fixed, which repaints the viewport on every scroll. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
     background-image:
       radial-gradient(60% 45% at 92% 0%, var(--canvas-mint) 0%, transparent 70%),
       radial-gradient(45% 40% at 100% 100%, var(--canvas-peach) 0%, transparent 70%),
       radial-gradient(45% 40% at 0% 100%, var(--canvas-lime) 0%, transparent 70%);
-    background-attachment: fixed;
+    transform: translateZ(0);
   }
   /*
    * Scrollbars: slim, rounded, theme-aware. Reserve gutter on the document and

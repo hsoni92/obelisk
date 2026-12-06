@@ -100,7 +100,7 @@ export function AppShell({
         </Sheet>
 
         <div className="scroll-stable flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-contain max-md:pb-[calc(4.25rem+env(safe-area-inset-bottom))]">
-          <header className="sticky top-0 z-30 flex shrink-0 flex-col gap-2 bg-background/80 px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur-sm sm:px-4 md:h-16 md:flex-row md:items-center md:gap-3 md:px-6 md:pb-0 md:pt-0">
+          <header className="sticky top-0 z-30 flex shrink-0 flex-col gap-2 bg-background/95 px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-4 md:h-16 md:flex-row md:items-center md:gap-3 md:px-6 md:pb-0 md:pt-0">
             <div className="flex h-12 items-center gap-2 md:h-auto md:flex-1">
               <Button
                 type="button"

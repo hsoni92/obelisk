@@ -510,7 +510,7 @@ function ServiceTile({ t, selected }: { t: (typeof TYPES)[number]; selected: boo
     <RadioGroupPrimitive.Item
       value={t.id}
       className={cn(
-        "group relative flex items-start gap-3 rounded-2xl p-4 text-left outline-none ring-1 transition-all",
+        "group relative flex items-start gap-3 rounded-2xl p-4 text-left outline-none ring-1 transition-[background-color,box-shadow]",
         "focus-visible:ring-2 focus-visible:ring-ring",
         selected
           ? "bg-muted ring-2 ring-ink"
@@ -542,7 +542,7 @@ function ServiceTile({ t, selected }: { t: (typeof TYPES)[number]; selected: boo
       <span
         aria-hidden
         className={cn(
-          "absolute right-3 top-3 flex size-5 items-center justify-center rounded-full transition-all",
+          "absolute right-3 top-3 flex size-5 items-center justify-center rounded-full transition-[transform,background-color]",
           selected ? "scale-100 bg-ink text-ink-foreground" : "scale-90 bg-transparent ring-1 ring-border",
         )}
       >
