@@ -9,8 +9,10 @@ import {
   rtkErrorMessage,
   useDeleteOpenRouterAccountMutation,
   useGetOpenRouterConfigQuery,
+  usePatchOpenRouterAccessKeyMutation,
   usePatchOpenRouterAccountMutation,
   usePatchOpenRouterConfigMutation,
+  usePostOpenRouterAccessKeyMutation,
   usePostOpenRouterAccountMutation,
   useTestOpenRouterMutation,
 } from "@/lib/api";
@@ -25,6 +27,8 @@ export function OpenRouterPanel({
 }) {
   const { data: config, refetch, isLoading } = useGetOpenRouterConfigQuery();
   const [patchConfig] = usePatchOpenRouterConfigMutation();
+  const [postAccessKey] = usePostOpenRouterAccessKeyMutation();
+  const [patchAccessKey] = usePatchOpenRouterAccessKeyMutation();
   const [postAccount] = usePostOpenRouterAccountMutation();
   const [patchAccount] = usePatchOpenRouterAccountMutation();
   const [deleteAccount] = useDeleteOpenRouterAccountMutation();
@@ -73,6 +77,7 @@ export function OpenRouterPanel({
       noun="account"
       enabled={config?.enabled ?? false}
       tokenConfigured={config?.gateway_token_configured ?? false}
+      accessKeys={config?.access_keys ?? []}
       accounts={accounts}
       addFields={[
         { name: "label", label: "Label", placeholder: "e.g. team-a" },
@@ -90,7 +95,7 @@ export function OpenRouterPanel({
         !config?.enabled
           ? "Turn the gateway on first"
           : !config?.gateway_token_configured
-            ? "Generate a gateway token first"
+            ? "Add an access key first"
             : "Add and enable an account with a key"
       }
       onToggle={(enabled) =>
@@ -101,16 +106,21 @@ export function OpenRouterPanel({
           );
         })
       }
-      onRotateToken={() =>
-        act("or-token", async () => {
-          const res = await patchConfig({
-            regenerate_gateway_token: true,
+      onCreateAccessKey={(name, expiresIn) =>
+        act("or-key", async () => {
+          const res = await postAccessKey({
+            name,
+            expires_in: expiresIn,
           }).unwrap();
-          if ("gateway_token" in res) {
-            setTokenReveal(res.gateway_token);
-            toast.info("New gateway token generated");
-          }
+          setTokenReveal(res.token);
+          toast.info(`Access key “${name}” created`);
           await refetch();
+        })
+      }
+      onToggleAccessKey={(id, enabled) =>
+        act(`or-key-${id}`, async () => {
+          await patchAccessKey({ id, body: { enabled } }).unwrap();
+          toast.success(`Key ${enabled ? "enabled" : "disabled"}`);
         })
       }
       onTest={() =>

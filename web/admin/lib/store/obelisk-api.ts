@@ -583,6 +583,28 @@ export const obeliskApi = createApi({
       }),
       invalidatesTags: ["OpenRouter"],
     }),
+    postOpenRouterAccessKey: builder.mutation<
+      { token: string },
+      { name: string; expires_in: string }
+    >({
+      query: (body) => ({
+        url: "/openrouter/access-keys",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["OpenRouter"],
+    }),
+    patchOpenRouterAccessKey: builder.mutation<
+      import("@/lib/types").OpenRouterConfigResponse,
+      { id: string; body: { enabled?: boolean; name?: string } }
+    >({
+      query: ({ id, body }) => ({
+        url: `/openrouter/access-keys/${id}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["OpenRouter"],
+    }),
     getMailConfig: builder.query<MailConfigResponse, void>({
       query: () => "/mail/config",
       providesTags: ["Mail"],
@@ -636,6 +658,28 @@ export const obeliskApi = createApi({
       }),
       invalidatesTags: ["Mail"],
     }),
+    postMailAccessKey: builder.mutation<
+      { token: string },
+      { name: string; expires_in: string }
+    >({
+      query: (body) => ({
+        url: "/mail/access-keys",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Mail"],
+    }),
+    patchMailAccessKey: builder.mutation<
+      import("@/lib/types").MailConfigResponse,
+      { id: string; body: { enabled?: boolean; name?: string } }
+    >({
+      query: ({ id, body }) => ({
+        url: `/mail/access-keys/${id}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Mail"],
+    }),
     testMail: builder.mutation<
       {
         ok: boolean;
@@ -674,6 +718,28 @@ export const obeliskApi = createApi({
       void
     >({
       query: () => ({ url: "/mcp/test", method: "POST", body: {} }),
+      invalidatesTags: ["MCP"],
+    }),
+    postMCPAccessKey: builder.mutation<
+      { token: string },
+      { name: string; expires_in: string }
+    >({
+      query: (body) => ({
+        url: "/mcp/access-keys",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["MCP"],
+    }),
+    patchMCPAccessKey: builder.mutation<
+      MCPConfigResponse,
+      { id: string; body: { enabled?: boolean; name?: string } }
+    >({
+      query: ({ id, body }) => ({
+        url: `/mcp/access-keys/${id}`,
+        method: "PATCH",
+        body,
+      }),
       invalidatesTags: ["MCP"],
     }),
     getTailscaleStatus: builder.query<TailscaleStatusResponse, void>({
@@ -968,6 +1034,8 @@ export const {
   usePostOpenRouterAccountMutation,
   usePatchOpenRouterAccountMutation,
   useDeleteOpenRouterAccountMutation,
+  usePostOpenRouterAccessKeyMutation,
+  usePatchOpenRouterAccessKeyMutation,
   useTestOpenRouterMutation,
   useGetMailConfigQuery,
   useGetMCPConfigQuery,
@@ -977,7 +1045,11 @@ export const {
   usePostMailAccountMutation,
   usePatchMailAccountMutation,
   useDeleteMailAccountMutation,
+  usePostMailAccessKeyMutation,
+  usePatchMailAccessKeyMutation,
   useTestMailMutation,
+  usePostMCPAccessKeyMutation,
+  usePatchMCPAccessKeyMutation,
   useGetBlueprintStatusQuery,
   useGetSystemHealthQuery,
   useLazyGetSystemHealthQuery,

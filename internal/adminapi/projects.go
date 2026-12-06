@@ -11,6 +11,7 @@ import (
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/credentials"
 	disc "github.com/hsoni92/obelisk/internal/discovery"
+	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 	"github.com/hsoni92/obelisk/internal/mail"
 	"github.com/hsoni92/obelisk/internal/openrouter"
 	"github.com/hsoni92/obelisk/internal/peer"
@@ -301,10 +302,10 @@ func (s *Server) handleRotateDiscoveryToken(w http.ResponseWriter, r *http.Reque
 func projectDiscoveryExtras(cfg string) obelisk.ProjectDiscoveryExtras {
 	var extras obelisk.ProjectDiscoveryExtras
 	if orc, ok, _ := openrouter.LoadCredentials(cfg); ok {
-		extras.OpenRouterGatewayToken = strings.TrimSpace(orc.GatewayToken)
+		extras.OpenRouterGatewayToken = gatewaykeys.PrimaryValue(orc.AccessKeys)
 	}
 	if mc, ok, _ := mail.LoadCredentials(cfg); ok {
-		extras.MailGatewayToken = strings.TrimSpace(mc.GatewayToken)
+		extras.MailGatewayToken = gatewaykeys.PrimaryValue(mc.AccessKeys)
 	}
 	return extras
 }

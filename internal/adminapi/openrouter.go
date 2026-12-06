@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 	"github.com/hsoni92/obelisk/internal/openrouter"
 	"github.com/hsoni92/obelisk/internal/openroutergateway"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
@@ -34,6 +35,7 @@ type openRouterConfigResponse struct {
 	GatewayPublicPath   string                   `json:"gateway_public_path"`
 	GatewayListenHint   string                   `json:"gateway_direct_path"`
 	GatewayLocalBaseURL string                   `json:"gateway_local_base_url"`
+	AccessKeys          []gatewaykeys.View       `json:"access_keys"`
 	Accounts            []openRouterAccountView  `json:"accounts"`
 	Runtime             openroutergateway.Status `json:"runtime"`
 }
@@ -86,6 +88,7 @@ func (s *Server) buildOpenRouterConfig(cfg string, spec obelisk.Spec) openRouter
 		GatewayPublicPath:   "/openrouter/api/v1",
 		GatewayListenHint:   "http://<host>" + localListenSuffix(s.GatewayListenAddr) + "/api/v1",
 		GatewayLocalBaseURL: localBase,
+		AccessKeys:          gatewaykeys.Views(creds.AccessKeys),
 		Accounts:            views,
 		Runtime:             rt,
 	}
@@ -155,17 +158,17 @@ func (s *Server) handlePatchOpenRouterConfig(w http.ResponseWriter, r *http.Requ
 		spec.OpenRouterGateway.Enabled = *req.Enabled
 	}
 	if req.RegenerateGatewayToken != nil && *req.RegenerateGatewayToken {
-		tok, err := newGatewayToken()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
 		creds, _, err := openrouter.LoadCredentials(cfg)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		creds.GatewayToken = tok
+		tok, _, err := gatewaykeys.CreateKey(&creds.AccessKeys, "or-key", "obk_", "Rotated", "never")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		creds.GatewayToken = ""
 		if err := openrouter.SaveCredentials(cfg, creds); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -402,7 +405,8 @@ func (s *Server) handleDeleteOpenRouterAccount(w http.ResponseWriter, r *http.Re
 func (s *Server) handleOpenRouterTest(w http.ResponseWriter, r *http.Request) {
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	creds, _, err := openrouter.LoadCredentials(cfg)
-	if err != nil || creds.GatewayToken == "" {
+	tok := gatewaykeys.PrimaryValue(creds.AccessKeys)
+	if err != nil || tok == "" {
 		http.Error(w, "gateway token not configured", http.StatusBadRequest)
 		return
 	}
@@ -410,7 +414,7 @@ func (s *Server) handleOpenRouterTest(w http.ResponseWriter, r *http.Request) {
 	if gatewayURL == "" {
 		gatewayURL = gatewayLocalBaseURL(s.GatewayListenAddr)
 	}
-	code, body, err := openroutergateway.PingModels(gatewayURL, creds.GatewayToken)
+	code, body, err := openroutergateway.PingModels(gatewayURL, tok)
 	if err != nil {
 		writeJSON(w, map[string]any{"ok": false, "error": err.Error()})
 		return
@@ -439,4 +443,66 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+func (s *Server) handlePostOpenRouterAccessKey(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodePostAccessKey(w, r)
+	if !ok {
+		return
+	}
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	creds, _, err := openrouter.LoadCredentials(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	tok, k, err := gatewaykeys.CreateKey(&creds.AccessKeys, "or-key", "obk_", req.Name, req.ExpiresIn)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	creds.GatewayToken = ""
+	if err := openrouter.SaveCredentials(cfg, creds); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.reloadGateway()
+	views := gatewaykeys.Views(creds.AccessKeys)
+	var view gatewaykeys.View
+	for _, v := range views {
+		if v.ID == k.ID {
+			view = v
+			break
+		}
+	}
+	writeJSON(w, createAccessKeyResponse{AccessKey: view, Token: tok})
+}
+
+func (s *Server) handlePatchOpenRouterAccessKey(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodePatchAccessKey(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	creds, _, err := openrouter.LoadCredentials(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !patchAccessKeysFromBody(w, &creds.AccessKeys, id, req) {
+		return
+	}
+	creds.GatewayToken = ""
+	if err := openrouter.SaveCredentials(cfg, creds); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.reloadGateway()
+	spec, _ := config.Load(cfg)
+	writeJSON(w, s.buildOpenRouterConfig(cfg, spec))
 }

@@ -1,15 +1,16 @@
 package mailgateway
 
 import (
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 	"github.com/hsoni92/obelisk/internal/mail"
 )
 
@@ -21,18 +22,24 @@ type Server struct {
 
 	mu            sync.RWMutex
 	enabled       bool
-	gatewayToken  string
+	accessKeys    []gatewaykeys.AccessKey
 	selector      *Selector
 	idem          *idempotency
 	lastAccountID string
+	usage         *gatewaykeys.UsageTracker
 }
 
 func NewServer(configPath string) *Server {
-	return &Server{
+	s := &Server{
 		ConfigPath: configPath,
 		selector:   NewSelector(nil),
 		idem:       newIdempotency(),
 	}
+	path := configPath
+	s.usage = gatewaykeys.NewUsageTracker(func(counts map[string]int64) error {
+		return mail.RecordAccessKeyUsage(path, counts)
+	}, 5*time.Second)
+	return s
 }
 
 func (s *Server) Reload() error {
@@ -58,8 +65,8 @@ func (s *Server) Reload() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.enabled = spec.MailGateway.Enabled && len(pool) > 0 && creds.GatewayToken != ""
-	s.gatewayToken = creds.GatewayToken
+	s.enabled = spec.MailGateway.Enabled && len(pool) > 0 && gatewaykeys.AnyConfigured(creds.AccessKeys)
+	s.accessKeys = creds.AccessKeys
 	s.selector = NewSelector(pool)
 	return nil
 }
@@ -82,7 +89,7 @@ func (s *Server) Status() Status {
 	defer s.mu.RUnlock()
 	return Status{
 		Enabled:             s.enabled,
-		Configured:          s.gatewayToken != "",
+		Configured:          gatewaykeys.AnyConfigured(s.accessKeys),
 		LastAccountID:       s.lastAccountID,
 		EnabledAccountCount: s.selector.Len(),
 	}
@@ -107,17 +114,20 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.RLock()
 	enabled := s.enabled
-	token := s.gatewayToken
+	keys := s.accessKeys
 	s.mu.RUnlock()
 	if !enabled {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "mail gateway disabled or not configured"})
 		return
 	}
 	clientTok := bearerToken(r)
-	if clientTok == "" || len(clientTok) != len(token) ||
-		subtle.ConstantTimeCompare([]byte(clientTok), []byte(token)) != 1 {
+	keyID, ok := gatewaykeys.MatchBearer(clientTok, keys)
+	if !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid gateway token"})
 		return
+	}
+	if s.usage != nil {
+		s.usage.Record(keyID)
 	}
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/send":

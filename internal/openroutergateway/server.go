@@ -1,7 +1,6 @@
 package openroutergateway
 
 import (
-	"crypto/subtle"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 	"github.com/hsoni92/obelisk/internal/openrouter"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
@@ -22,14 +22,15 @@ type Server struct {
 
 	mu            sync.RWMutex
 	enabled       bool
-	gatewayToken  string
+	accessKeys    []gatewaykeys.AccessKey
 	selector      *Selector
 	client        *http.Client
 	lastAccountID string
+	usage         *gatewaykeys.UsageTracker
 }
 
 func NewServer(configPath string) *Server {
-	return &Server{
+	s := &Server{
 		ConfigPath: configPath,
 		client: &http.Client{
 			Timeout: 0,
@@ -40,6 +41,11 @@ func NewServer(configPath string) *Server {
 		},
 		selector: NewSelector(nil),
 	}
+	path := configPath
+	s.usage = gatewaykeys.NewUsageTracker(func(counts map[string]int64) error {
+		return openrouter.RecordAccessKeyUsage(path, counts)
+	}, 5*time.Second)
+	return s
 }
 
 // Reload reads obelisk.yaml and credentials from disk.
@@ -66,8 +72,8 @@ func (s *Server) Reload() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.enabled = spec.OpenRouterGateway.Enabled && len(upstream) > 0 && creds.GatewayToken != ""
-	s.gatewayToken = creds.GatewayToken
+	s.enabled = spec.OpenRouterGateway.Enabled && len(upstream) > 0 && gatewaykeys.AnyConfigured(creds.AccessKeys)
+	s.accessKeys = creds.AccessKeys
 	s.selector = NewSelector(upstream)
 	return nil
 }
@@ -103,7 +109,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.RLock()
 	enabled := s.enabled
-	token := s.gatewayToken
+	keys := s.accessKeys
 	accounts := s.selector.Snapshot()
 	s.mu.RUnlock()
 
@@ -112,10 +118,13 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clientTok := bearerToken(r)
-	if clientTok == "" || len(clientTok) != len(token) ||
-		subtle.ConstantTimeCompare([]byte(clientTok), []byte(token)) != 1 {
+	keyID, ok := gatewaykeys.MatchBearer(clientTok, keys)
+	if !ok {
 		writeGatewayJSON(w, http.StatusUnauthorized, "invalid gateway token")
 		return
+	}
+	if s.usage != nil {
+		s.usage.Record(keyID)
 	}
 	if len(accounts) == 0 {
 		writeGatewayJSON(w, http.StatusServiceUnavailable, "no enabled openrouter accounts")
@@ -168,7 +177,7 @@ func (s *Server) Status() Status {
 	defer s.mu.RUnlock()
 	return Status{
 		Enabled:       s.enabled,
-		Configured:    s.gatewayToken != "",
+		Configured:    gatewaykeys.AnyConfigured(s.accessKeys),
 		LastAccountID: s.lastAccountID,
 		AccountCount:  s.selector.Len(),
 	}

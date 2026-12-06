@@ -9,8 +9,10 @@ import {
   rtkErrorMessage,
   useDeleteMailAccountMutation,
   useGetMailConfigQuery,
+  usePatchMailAccessKeyMutation,
   usePatchMailAccountMutation,
   usePatchMailConfigMutation,
+  usePostMailAccessKeyMutation,
   usePostMailAccountMutation,
   useTestMailMutation,
 } from "@/lib/api";
@@ -25,6 +27,8 @@ export function MailPanel({
 }) {
   const { data: config, refetch, isLoading } = useGetMailConfigQuery();
   const [patchConfig] = usePatchMailConfigMutation();
+  const [postAccessKey] = usePostMailAccessKeyMutation();
+  const [patchAccessKey] = usePatchMailAccessKeyMutation();
   const [postAccount] = usePostMailAccountMutation();
   const [patchAccount] = usePatchMailAccountMutation();
   const [deleteAccount] = useDeleteMailAccountMutation();
@@ -69,6 +73,7 @@ export function MailPanel({
       noun="mailbox"
       enabled={config?.enabled ?? false}
       tokenConfigured={config?.gateway_token_configured ?? false}
+      accessKeys={config?.access_keys ?? []}
       accounts={accounts}
       addFields={[
         { name: "label", label: "Label", placeholder: "e.g. notifications" },
@@ -87,7 +92,7 @@ export function MailPanel({
         !config?.enabled
           ? "Turn the gateway on first"
           : !config?.gateway_token_configured
-            ? "Generate a gateway token first"
+            ? "Add an access key first"
             : "Add and enable a mailbox with a secret"
       }
       onToggle={(enabled) =>
@@ -98,16 +103,21 @@ export function MailPanel({
           );
         })
       }
-      onRotateToken={() =>
-        act("mail-token", async () => {
-          const res = await patchConfig({
-            regenerate_gateway_token: true,
+      onCreateAccessKey={(name, expiresIn) =>
+        act("mail-key", async () => {
+          const res = await postAccessKey({
+            name,
+            expires_in: expiresIn,
           }).unwrap();
-          if ("gateway_token" in res) {
-            setTokenReveal(res.gateway_token);
-            toast.info("New gateway token generated");
-          }
+          setTokenReveal(res.token);
+          toast.info(`Access key “${name}” created`);
           await refetch();
+        })
+      }
+      onToggleAccessKey={(id, enabled) =>
+        act(`mail-key-${id}`, async () => {
+          await patchAccessKey({ id, body: { enabled } }).unwrap();
+          toast.success(`Key ${enabled ? "enabled" : "disabled"}`);
         })
       }
       onTest={() =>

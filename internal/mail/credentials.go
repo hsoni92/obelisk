@@ -7,14 +7,16 @@ import (
 	"path/filepath"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 )
 
 const credentialsFile = "mail.credentials.json"
 
-// CredentialsFile stores gateway token and mailbox app passwords.
+// CredentialsFile stores gateway access keys and mailbox app passwords.
 type CredentialsFile struct {
-	GatewayToken string            `json:"gateway_token,omitempty"`
-	Accounts     map[string]string `json:"accounts,omitempty"`
+	GatewayToken string                  `json:"gateway_token,omitempty"`
+	AccessKeys   []gatewaykeys.AccessKey `json:"access_keys,omitempty"`
+	Accounts     map[string]string       `json:"accounts,omitempty"`
 }
 
 func credentialsPath(configPath string) string {
@@ -37,7 +39,8 @@ func LoadCredentials(configPath string) (CredentialsFile, bool, error) {
 	if c.Accounts == nil {
 		c.Accounts = map[string]string{}
 	}
-	ok := c.GatewayToken != "" || len(c.Accounts) > 0
+	gatewaykeys.Normalize(&c.AccessKeys, c.GatewayToken)
+	ok := gatewaykeys.AnyConfigured(c.AccessKeys) || c.GatewayToken != "" || len(c.Accounts) > 0
 	return c, ok, nil
 }
 
@@ -66,5 +69,19 @@ func GatewayConfigured(configPath string) bool {
 	if err != nil || !ok {
 		return false
 	}
-	return c.GatewayToken != ""
+	return gatewaykeys.AnyConfigured(c.AccessKeys)
+}
+
+// RecordAccessKeyUsage persists request stats for key ids.
+func RecordAccessKeyUsage(configPath string, counts map[string]int64) error {
+	if len(counts) == 0 {
+		return nil
+	}
+	c, _, err := LoadCredentials(configPath)
+	if err != nil {
+		return err
+	}
+	gatewaykeys.TouchCounts(&c.AccessKeys, counts)
+	c.GatewayToken = ""
+	return SaveCredentials(configPath, c)
 }

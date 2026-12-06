@@ -25,16 +25,16 @@ import {
 import { CardHeading } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
+import { GatewayAccessKeys } from "@/components/exposure/gateway-access-keys";
+import type { GatewayAccessKeyView } from "@/lib/types";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import {
   FlaskConical,
-  KeyRound,
   Link2,
   Plus,
   Trash2,
   Users,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import * as React from "react";
@@ -62,6 +62,7 @@ export type GatewayCardProps = {
   baseURL: string;
   enabled: boolean;
   tokenConfigured: boolean;
+  accessKeys: GatewayAccessKeyView[];
   accounts: GatewayAccount[];
   /** Noun for accounts, e.g. "account" / "mailbox". */
   noun: string;
@@ -71,7 +72,8 @@ export type GatewayCardProps = {
   testLabel: string;
   testDisabledReason?: string;
   onToggle: (enabled: boolean) => Promise<void>;
-  onRotateToken: () => Promise<void>;
+  onCreateAccessKey: (name: string, expiresIn: string) => Promise<void>;
+  onToggleAccessKey: (id: string, enabled: boolean) => Promise<void>;
   onTest: () => Promise<void>;
   onAdd: (values: Record<string, string>) => Promise<void>;
   onToggleAccount: (id: string, enabled: boolean) => Promise<void>;
@@ -81,7 +83,6 @@ export type GatewayCardProps = {
 export function GatewayCard(p: GatewayCardProps) {
   const [pending, setPending] = React.useState<string | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
-  const [confirmRotate, setConfirmRotate] = React.useState(false);
   const [removeTarget, setRemoveTarget] = React.useState<GatewayAccount | null>(
     null,
   );
@@ -89,7 +90,7 @@ export function GatewayCard(p: GatewayCardProps) {
   const usable = p.accounts.filter((a) => a.enabled && !a.warning).length;
   const steps = [
     { id: "enable", label: "Enable", done: p.enabled },
-    { id: "token", label: "Token", done: p.tokenConfigured },
+    { id: "token", label: "Access key", done: p.tokenConfigured },
     { id: "account", label: `Add ${p.noun}`, done: usable > 0 },
   ];
   const doneCount = steps.filter((s) => s.done).length;
@@ -172,66 +173,20 @@ export function GatewayCard(p: GatewayCardProps) {
           </div>
         </Block>
 
-        <Block
-          icon={KeyRound}
-          title="Access token"
-          action={
-            <Button
-              size="sm"
-              className="h-6 px-2 text-[11px]"
-              variant={nextStep === "token" ? "default" : "outline"}
-              disabled={pending === "token"}
-              onClick={() =>
-                p.tokenConfigured
-                  ? setConfirmRotate(true)
-                  : void run("token", p.onRotateToken)
-              }
-            >
-              {p.tokenConfigured ? "Rotate" : "Generate"}
-            </Button>
+        <GatewayAccessKeys
+          keys={p.accessKeys}
+          configured={p.tokenConfigured}
+          highlight={nextStep === "token"}
+          pending={pending}
+          tokenReveal={p.tokenReveal}
+          onDismissToken={p.onDismissToken}
+          onCreate={(name, expiresIn) =>
+            run("access-key", () => p.onCreateAccessKey(name, expiresIn))
           }
-        >
-          <span
-            className={cn(
-              "flex items-center gap-1.5 text-[13px]",
-              p.tokenConfigured ? "text-foreground" : "text-muted-foreground",
-            )}
-          >
-            <span
-              className={cn(
-                "size-1.5 rounded-full",
-                p.tokenConfigured ? "bg-success" : "bg-border",
-              )}
-            />
-            {p.tokenConfigured ? "Configured" : "Not generated yet"}
-          </span>
-          {p.tokenReveal && (
-            <div
-              role="status"
-              className="mt-2 rounded-lg bg-broadcast-tint p-2.5 ring-1 ring-broadcast/40"
-            >
-              <div className="mb-1 flex items-center justify-between">
-                <p className="text-[11px] font-semibold text-foreground">
-                  Copy it now — it won’t be shown again
-                </p>
-                <button
-                  type="button"
-                  aria-label="Dismiss"
-                  onClick={p.onDismissToken}
-                  className="rounded-full p-0.5 text-foreground hover:bg-broadcast/30"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 break-all font-mono text-[11px]">
-                  {p.tokenReveal}
-                </code>
-                <CopyButton value={p.tokenReveal} label="Token" />
-              </div>
-            </div>
-          )}
-        </Block>
+          onToggle={(id, enabled) =>
+            run(`key-${id}`, () => p.onToggleAccessKey(id, enabled))
+          }
+        />
 
         <Block
           icon={Users}
@@ -339,26 +294,6 @@ export function GatewayCard(p: GatewayCardProps) {
         fields={p.addFields}
         onAdd={p.onAdd}
       />
-
-      <AlertDialog open={confirmRotate} onOpenChange={setConfirmRotate}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Rotate gateway token?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The current token stops working immediately. Update every client
-              that uses {p.title} with the new one.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => void run("token", p.onRotateToken)}
-            >
-              Rotate
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       <AlertDialog
         open={!!removeTarget}

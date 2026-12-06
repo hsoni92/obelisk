@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 	"github.com/hsoni92/obelisk/internal/mcpgateway"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
@@ -19,6 +21,7 @@ type mcpConfigResponse struct {
 	TokenConfigured bool                      `json:"token_configured"`
 	PublicPath      string                    `json:"public_path"`
 	LocalBaseURL    string                    `json:"local_base_url"`
+	AccessKeys      []gatewaykeys.View        `json:"access_keys"`
 	Runtime         mcpgateway.Status         `json:"runtime"`
 	SendLog         []mcpgateway.SendLogEntry `json:"send_log"`
 }
@@ -36,11 +39,13 @@ func (s *Server) buildMCPConfig(cfg string, spec obelisk.Spec) mcpConfigResponse
 		rt = s.MCPGateway.Status()
 		logEntries = s.MCPGateway.SendLog(20)
 	}
+	creds, _, _ := mcpgateway.LoadCredentials(cfg)
 	return mcpConfigResponse{
 		Enabled:         spec.MCPGateway.Enabled,
 		TokenConfigured: mcpgateway.TokenConfigured(cfg),
 		PublicPath:      "/mcp",
 		LocalBaseURL:    gatewayLocalBaseURL(s.MCPGatewayListenAddr),
+		AccessKeys:      gatewaykeys.Views(creds.AccessKeys),
 		Runtime:         rt,
 		SendLog:         logEntries,
 	}
@@ -120,7 +125,8 @@ func (s *Server) handlePatchMCPConfig(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMCPTest(w http.ResponseWriter, r *http.Request) {
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	creds, _, err := mcpgateway.LoadCredentials(cfg)
-	if err != nil || len(creds.Tokens) == 0 {
+	tok := gatewaykeys.PrimaryValue(creds.AccessKeys)
+	if err != nil || tok == "" {
 		http.Error(w, "generate an MCP token first", http.StatusBadRequest)
 		return
 	}
@@ -138,7 +144,7 @@ func (s *Server) handleMCPTest(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	call := func(body string) (map[string]any, error) {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/", bytes.NewBufferString(body))
-		req.Header.Set("Authorization", "Bearer "+creds.Tokens[0].Value)
+		req.Header.Set("Authorization", "Bearer "+tok)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -182,4 +188,64 @@ func (s *Server) handleMCPTest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, out)
+}
+
+func (s *Server) handlePostMCPAccessKey(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodePostAccessKey(w, r)
+	if !ok {
+		return
+	}
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	creds, _, err := mcpgateway.LoadCredentials(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	tok, k, err := gatewaykeys.CreateKey(&creds.AccessKeys, "mcp-key", mcpgateway.TokenPrefix, req.Name, req.ExpiresIn)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := mcpgateway.SaveCredentials(cfg, creds); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.reloadMCPGateway()
+	views := gatewaykeys.Views(creds.AccessKeys)
+	var view gatewaykeys.View
+	for _, v := range views {
+		if v.ID == k.ID {
+			view = v
+			break
+		}
+	}
+	writeJSON(w, createAccessKeyResponse{AccessKey: view, Token: tok})
+}
+
+func (s *Server) handlePatchMCPAccessKey(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodePatchAccessKey(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	creds, _, err := mcpgateway.LoadCredentials(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !patchAccessKeysFromBody(w, &creds.AccessKeys, id, req) {
+		return
+	}
+	if err := mcpgateway.SaveCredentials(cfg, creds); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.reloadMCPGateway()
+	spec, _ := config.Load(cfg)
+	writeJSON(w, s.buildMCPConfig(cfg, spec))
 }
