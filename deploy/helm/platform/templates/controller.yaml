@@ -30,6 +30,7 @@ spec:
             - -gateway-listen=:8081
             - -mail-gateway-listen=:8082
             - -mcp-gateway-listen=:8083
+            - -vault-listen=:8084
           env:
             - name: OBELISK_RECONCILE
               value: cluster
@@ -76,6 +77,8 @@ spec:
               name: mail
             - containerPort: 8083
               name: mcp
+            - containerPort: 8084
+              name: vault
           volumeMounts:
             - name: obelisk-config
               mountPath: /etc/obelisk

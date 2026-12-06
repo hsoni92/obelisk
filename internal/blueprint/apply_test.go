@@ -39,7 +39,7 @@ func TestApplyAdoptsBlueprintMachineID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bundle, err := Pack(spec, secrets, key, kdf, 2)
+	bundle, err := Pack(spec, secrets, nil, 0, key, kdf, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

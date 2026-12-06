@@ -16,7 +16,7 @@ func TestUnpackWrongPassphraseVsCorrupt(t *testing.T) {
 	spec := obelisk.DefaultSpec("vps")
 	spec.Machine.ID = "obelisk-test"
 	secrets := Secrets{Version: 1, Instances: map[string]obelisk.InstanceCredentials{}}
-	bundle, err := Pack(spec, secrets, key, kdf, 1)
+	bundle, err := Pack(spec, secrets, nil, 0, key, kdf, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestPackUnpackRoundTrip(t *testing.T) {
 	spec := obelisk.DefaultSpec("vps")
 	spec.Machine.ID = "obelisk-roundtrip"
 	secrets := Secrets{Version: 1, Instances: map[string]obelisk.InstanceCredentials{}}
-	bundle, err := Pack(spec, secrets, key, kdf, 42)
+	bundle, err := Pack(spec, secrets, nil, 0, key, kdf, 42)
 	if err != nil {
 		t.Fatal(err)
 	}

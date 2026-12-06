@@ -17,6 +17,7 @@ import (
 	"github.com/hsoni92/obelisk/internal/openroutergateway"
 	"github.com/hsoni92/obelisk/internal/peer"
 	"github.com/hsoni92/obelisk/internal/restore"
+	"github.com/hsoni92/obelisk/internal/vault"
 	"github.com/hsoni92/obelisk/internal/vitals"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
@@ -31,6 +32,9 @@ type Server struct {
 	MailGatewayListenAddr string
 	MCPGateway            *mcpgateway.Server
 	MCPGatewayListenAddr  string
+	Vault                 *vault.Store
+	VaultHTTP             *vault.Server
+	VaultListenAddr       string
 	Blueprint             *blueprint.Runtime
 	Restore               *restore.Orchestrator
 	mu                    sync.Mutex
@@ -148,6 +152,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/blueprint/lock", s.handleBlueprintLock)
 	mux.HandleFunc("POST /api/v1/blueprint/import", s.handleBlueprintImport)
 	mux.HandleFunc("POST /api/v1/blueprint/push", s.handleBlueprintPush)
+	mux.HandleFunc("GET /api/v1/vault/status", s.handleVaultStatus)
+	mux.HandleFunc("GET /api/v1/vault/projects", s.handleVaultListProjects)
+	mux.HandleFunc("POST /api/v1/vault/projects", s.handleVaultCreateProject)
+	mux.HandleFunc("GET /api/v1/vault/projects/{project}/environments", s.handleVaultListEnvironments)
+	mux.HandleFunc("POST /api/v1/vault/projects/{project}/environments", s.handleVaultCreateEnvironment)
+	mux.HandleFunc("GET /api/v1/vault/projects/{project}/environments/{env}/secrets", s.handleVaultListSecrets)
+	mux.HandleFunc("PUT /api/v1/vault/projects/{project}/environments/{env}/secrets/{name}", s.handleVaultPutSecret)
+	mux.HandleFunc("DELETE /api/v1/vault/projects/{project}/environments/{env}/secrets/{name}", s.handleVaultDeleteSecret)
+	mux.HandleFunc("GET /api/v1/vault/projects/{project}/environments/{env}/env", s.handleVaultExportEnv)
+	mux.HandleFunc("POST /api/v1/vault/tokens", s.handleVaultCreateToken)
 	mux.HandleFunc("POST /api/v1/restore/chain", s.handleRestoreChain)
 	mux.HandleFunc("GET /api/v1/restore/chain", s.handleRestoreChainStatus)
 	return normalizeLegacyAPIPath(s.requireGitHub(mux))

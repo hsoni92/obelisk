@@ -586,6 +586,31 @@ export type OverviewComponent = {
   release: string;
 };
 
+export type VaultStatus = {
+  revision: number;
+  unlocked: boolean;
+};
+
+export type VaultProject = {
+  id: string;
+  name: string;
+  created_at: string;
+};
+
+export type VaultEnvironment = {
+  id: string;
+  project_id: string;
+  name: string;
+  created_at: string;
+};
+
+export type VaultSecret = {
+  name: string;
+  value?: string;
+  description?: string;
+  updated_at?: string;
+};
+
 export type BlueprintStatus = {
   authenticated: boolean;
   login?: string;

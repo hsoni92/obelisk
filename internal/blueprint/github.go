@@ -188,7 +188,7 @@ func (g *GitHub) fetchBundleAtCommit(ctx context.Context, repository, commitSHA 
 		blobs[ent.Path] = ent.SHA
 	}
 	required := []string{FileManifest, FilePublic, FileSecrets}
-	out := make(map[string][]byte, len(required))
+	out := make(map[string][]byte, len(required)+1)
 	for _, path := range required {
 		blobSHA, ok := blobs[path]
 		if !ok || blobSHA == "" {
@@ -202,6 +202,13 @@ func (g *GitHub) fetchBundleAtCommit(ctx context.Context, repository, commitSHA 
 			return nil, err
 		}
 		out[path] = b
+	}
+	if blobSHA, ok := blobs[FileVaultSnap]; ok && blobSHA != "" {
+		b, err := g.getGitBlob(ctx, owner, name, blobSHA)
+		if err != nil {
+			return nil, err
+		}
+		out[FileVaultSnap] = b
 	}
 	return out, nil
 }

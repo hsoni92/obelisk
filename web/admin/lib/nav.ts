@@ -2,6 +2,7 @@ export type NavId =
   | "overview"
   | "services"
   | "projects"
+  | "vault"
   | "dr"
   | "exposure"
   | "connectivity"
@@ -11,6 +12,7 @@ export const NAV_ROUTES: Record<NavId, string> = {
   overview: "/overview",
   services: "/services",
   projects: "/projects",
+  vault: "/vault",
   dr: "/dr",
   exposure: "/exposure",
   connectivity: "/connectivity",
@@ -35,6 +37,11 @@ export const PAGE_TITLES: Record<
     title: "Projects",
     subtitle:
       "Group data services and exposure gateways for connection discovery URLs.",
+  },
+  vault: {
+    title: "Secrets vault",
+    subtitle:
+      "App secrets by project and environment — synced to your encrypted blueprint mirror when unlocked.",
   },
   dr: {
     title: "Disaster Recovery",

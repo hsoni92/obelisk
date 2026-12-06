@@ -29,6 +29,9 @@ type Manifest struct {
 	Nonce                  string `json:"nonce"`
 	ContentSHA256          string `json:"content_sha256"`
 	CommittedAt            string `json:"committed_at"`
+	VaultRevision          int    `json:"vault_revision,omitempty"`
+	VaultSnapSHA256        string `json:"vault_snap_sha256,omitempty"`
+	VaultNonce             string `json:"vault_nonce,omitempty"`
 }
 
 // Secrets is the JSON document sealed inside secrets.enc.
@@ -47,11 +50,12 @@ type Bundle struct {
 	Manifest Manifest
 	Files    map[string][]byte
 	Spec     obelisk.Spec
-	Secrets  Secrets
+	Secrets       Secrets
+	VaultSnapPlain []byte
 }
 
-// Pack encrypts secrets and returns the three repo files.
-func Pack(spec obelisk.Spec, secrets Secrets, key []byte, kdf KDFParams, generation int) (Bundle, error) {
+// Pack encrypts secrets and optional vault snapshot bytes into bundle repo files.
+func Pack(spec obelisk.Spec, secrets Secrets, vaultSnap []byte, vaultRevision int, key []byte, kdf KDFParams, generation int) (Bundle, error) {
 	if generation < 1 {
 		return Bundle{}, fmt.Errorf("generation must be >= 1")
 	}
@@ -94,19 +98,30 @@ func Pack(spec obelisk.Spec, secrets Secrets, key []byte, kdf KDFParams, generat
 		return Bundle{}, err
 	}
 	manifest.Nonce = base64.StdEncoding.EncodeToString(nonce)
+	outFiles := map[string][]byte{
+		FileManifest: nil,
+		FilePublic:   publicYAML,
+		FileSecrets:  ct,
+	}
+	vaultNonce, vaultCT, err := SealVaultSnap(key, &manifest, vaultSnap, vaultRevision)
+	if err != nil {
+		return Bundle{}, err
+	}
+	if len(vaultCT) > 0 {
+		manifest.VaultNonce = base64.StdEncoding.EncodeToString(vaultNonce)
+		outFiles[FileVaultSnap] = vaultCT
+	}
 	manifestJSON, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return Bundle{}, err
 	}
+	outFiles[FileManifest] = manifestJSON
 	return Bundle{
-		Manifest: manifest,
-		Spec:     pub,
-		Secrets:  secrets,
-		Files: map[string][]byte{
-			FileManifest: manifestJSON,
-			FilePublic:   publicYAML,
-			FileSecrets:  ct,
-		},
+		Manifest:       manifest,
+		Spec:           pub,
+		Secrets:        secrets,
+		VaultSnapPlain: vaultSnap,
+		Files:          outFiles,
 	}, nil
 }
 
@@ -151,7 +166,11 @@ func Unpack(files map[string][]byte, key []byte) (Bundle, error) {
 	// AEAD success already bound manifest fields (including content_sha256) to ciphertext.
 	// Re-hash checks are best-effort; yaml/json round-trip can drift across obelisk versions.
 	_ = contentChecksumMatches(manifest.ContentSHA256, publicYAML, plain, spec, secrets)
-	return Bundle{Manifest: manifest, Files: files, Spec: spec, Secrets: secrets}, nil
+	vaultPlain, err := OpenVaultSnap(files, key, manifest)
+	if err != nil {
+		return Bundle{}, err
+	}
+	return Bundle{Manifest: manifest, Files: files, Spec: spec, Secrets: secrets, VaultSnapPlain: vaultPlain}, nil
 }
 
 // contentHashFromFiles fingerprints the cleartext repo artifacts (stable across machines).

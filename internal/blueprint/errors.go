@@ -20,6 +20,7 @@ const (
 	FileManifest = "manifest.json"
 	FilePublic   = "obelisk.public.yaml"
 	FileSecrets  = "secrets.enc"
+	FileVaultSnap = "vault.snap.enc"
 
 	SchemaVersion = 1
 	Algorithm     = "xchacha20poly1305"

@@ -2,6 +2,8 @@ package blueprint
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/vault"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
@@ -22,7 +25,7 @@ var errContentChanged = errors.New("blueprint changed during push")
 type Syncer struct {
 	ConfigPath string
 	Session    *Session
-	Remote     Remote
+	Remote Remote
 	// Debounce coalesces a burst of saves into one automatic push.
 	Debounce time.Duration
 	// MinInterval is the minimum gap between automatic push attempts. It keeps
@@ -57,6 +60,9 @@ func NewSyncer(configPath string, session *Session, remote Remote) *Syncer {
 // autoPushWait returns how long an automatic push must still wait so that
 // attempts are at least MinInterval apart. Zero means it may run now.
 func (s *Syncer) autoPushWait() time.Duration {
+	if vault.PushPending(s.ConfigPath) {
+		return 0
+	}
 	if s.MinInterval <= 0 || s.lastAttempt.IsZero() {
 		return 0
 	}
@@ -304,6 +310,8 @@ func (s *Syncer) push(ctx context.Context, force bool) error {
 	if gen < 1 {
 		gen = 1
 	}
+	vaultRev, _ := vault.Revision(s.ConfigPath)
+	vaultSnap, _ := vault.SnapshotBytes(s.ConfigPath)
 	files, ferr := s.Remote.Fetch(ctx, spec.Blueprint.GitHub.Repository, branch)
 	if ferr != nil && !errors.Is(ferr, ErrEmptyRepo) {
 		_ = s.fail(ferr)
@@ -319,7 +327,8 @@ func (s *Syncer) push(ctx context.Context, force bool) error {
 			_ = s.fail(clobber)
 			return clobber
 		}
-		if remote.ContentSHA256 == hash {
+		vaultUnchanged := remote.VaultRevision == vaultRev && vaultSnapSHA(vaultSnap) == remote.VaultSnapSHA256
+		if remote.ContentSHA256 == hash && vaultUnchanged {
 			if spec.Blueprint.GitHub.Generation != remote.Generation || spec.Blueprint.GitHub.SyncStatus != obelisk.SyncSynced {
 				_ = s.UpdateSpec(func(cur *obelisk.Spec) {
 					cur.Blueprint.GitHub.Generation = remote.Generation
@@ -328,6 +337,7 @@ func (s *Syncer) push(ctx context.Context, force bool) error {
 					storeKDF(cur, kdf, key)
 				})
 			}
+			_ = vault.MarkRevisionPushed(s.ConfigPath, vaultRev)
 			if s.diverged(hash) {
 				return errContentChanged
 			}
@@ -342,7 +352,7 @@ func (s *Syncer) push(ctx context.Context, force bool) error {
 			gen = remote.Generation + 1
 		}
 	}
-	bundle, err := Pack(spec, secrets, key, kdf, gen)
+	bundle, err := Pack(spec, secrets, vaultSnap, vaultRev, key, kdf, gen)
 	if err != nil {
 		_ = s.fail(err)
 		return err
@@ -368,6 +378,8 @@ func (s *Syncer) push(ctx context.Context, force bool) error {
 		_ = s.fail(err)
 		return err
 	}
+	_ = vault.MarkRevisionPushed(s.ConfigPath, bundle.Manifest.VaultRevision)
+	_ = vault.ArchiveLocalSnapshot(s.ConfigPath, vaultSnap, bundle.Manifest.VaultRevision)
 	if err := s.UpdateSpec(func(cur *obelisk.Spec) {
 		cur.Blueprint.GitHub.Generation = gen
 		cur.Blueprint.GitHub.LastCommitSHA = sha
@@ -383,6 +395,14 @@ func (s *Syncer) push(ctx context.Context, force bool) error {
 		return errContentChanged
 	}
 	return nil
+}
+
+func vaultSnapSHA(snap []byte) string {
+	if len(snap) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(snap)
+	return hex.EncodeToString(sum[:])
 }
 
 func (s *Syncer) diverged(pushed string) bool {

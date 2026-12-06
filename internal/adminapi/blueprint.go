@@ -175,6 +175,9 @@ func (s *Server) handleBlueprintImport(w http.ResponseWriter, r *http.Request) {
 		s.writeBlueprintErr(w, err)
 		return
 	}
+	if s.Vault != nil {
+		_ = s.Vault.Reload()
+	}
 	s.Blueprint.InvalidateProbe()
 	controller.ReconcileAsync(s.reconciler(config.EnsureReadablePath(s.ConfigPath)))
 	writeJSON(w, s.Blueprint.Status(r.Context(), loginFrom(r)))
