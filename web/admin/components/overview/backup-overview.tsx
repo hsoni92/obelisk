@@ -104,7 +104,7 @@ export function BackupOverview({
             <div>
               <p className="text-eyebrow text-muted-foreground">Stored off-site</p>
               <p className="mt-1 flex items-baseline gap-2">
-                <span className="text-4xl font-light leading-none tabular-nums">
+                <span className="text-4xl font-normal leading-none tabular-nums">
                   {summary.totalBytes ? formatBytes(summary.totalBytes) : "0 B"}
                 </span>
                 <span className="text-sm text-muted-foreground">
@@ -268,7 +268,7 @@ function DestinationRow({ d }: { d: BackupDestinationView }) {
           </div>
         </div>
         <div className="shrink-0 text-right">
-          <p className="text-lg font-light leading-none tabular-nums">{formatBytes(d.bytes)}</p>
+          <p className="text-lg font-normal leading-none tabular-nums">{formatBytes(d.bytes)}</p>
           <p className="mt-1 text-[11px] text-muted-foreground">
             {(d.objects ?? 0).toLocaleString()} objects
           </p>

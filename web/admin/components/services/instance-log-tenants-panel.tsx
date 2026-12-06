@@ -1,6 +1,6 @@
 "use client";
 
-import { CopyButton } from "@/components/services/copy-button";
+import { CodeBlock } from "@/components/ui/code-block";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -110,18 +110,16 @@ export function InstanceLogTenantsPanel({
                       : ""}{" "}
                     · org {t.account_id} / project {t.project_id}
                   </div>
-                  <code className="block break-all font-mono text-[11px]">
-                    insert {t.insert_url}
-                  </code>
-                  <code className="block break-all font-mono text-[11px]">
-                    select {t.select_url}
-                  </code>
+                  <CodeBlock
+                    className="mt-1"
+                    language="env"
+                    title="endpoints"
+                    code={`AccountID=${t.account_id}\nProjectID=${t.project_id}\ninsert=${t.insert_url}\nselect=${t.select_url}`}
+                    copyValue={`AccountID: ${t.account_id}\nProjectID: ${t.project_id}\n${t.insert_url}`}
+                    copyLabel={`Copy ${t.name}`}
+                  />
                 </div>
                 <div className="flex shrink-0 gap-1">
-                  <CopyButton
-                    value={`AccountID: ${t.account_id}\nProjectID: ${t.project_id}\n${t.insert_url}`}
-                    label={`Copy ${t.name}`}
-                  />
                   {t.name !== (data?.bootstrap_tenant ?? "default") ? (
                     <Button
                       type="button"

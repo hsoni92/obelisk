@@ -1,5 +1,6 @@
 "use client";
 
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Button } from "@/components/ui/button";
 import { FieldPassword } from "@/components/ui/field";
 import {
@@ -76,7 +77,9 @@ export function RestoreWizard() {
         <p className="mt-2 text-xs text-muted-foreground">
           Sync {blueprint.sync_status.replaceAll("_", " ")}
           {blueprint.generation ? ` · generation ${blueprint.generation}` : ""}
-          {blueprint.last_commit_sha ? ` · ${blueprint.last_commit_sha.slice(0, 7)}` : ""}
+          {blueprint.last_commit_sha
+            ? ` · ${blueprint.last_commit_sha.slice(0, 7)}`
+            : ""}
         </p>
       )}
       {chain && chain.phase !== "idle" && (
@@ -92,30 +95,26 @@ export function RestoreWizard() {
         </p>
       )}
       {mismatch && (
-        <fieldset className="mt-3 space-y-2 text-sm">
-          <legend className="text-metadata text-muted-foreground">
-            Local {blueprint?.machine_id} differs from blueprint{" "}
-            {blueprint?.remote_machine_id}.
-          </legend>
-          <label className="flex gap-2">
-            <input
-              type="radio"
-              name="restore-machine"
-              checked={choice === "adopt"}
-              onChange={() => setChoice("adopt")}
-            />
-            Adopt blueprint id and restore that bucket.
-          </label>
-          <label className="flex gap-2">
-            <input
-              type="radio"
-              name="restore-machine"
-              checked={choice === "keep"}
-              onChange={() => setChoice("keep")}
-            />
-            Keep this id. Skip data restore.
-          </label>
-        </fieldset>
+        <RadioGroup
+          asChild
+          value={choice}
+          onValueChange={(v) => setChoice(v as typeof choice)}
+        >
+          <fieldset className="mt-3 space-y-2 text-sm">
+            <legend className="text-metadata text-muted-foreground">
+              Local {blueprint?.machine_id} differs from blueprint{" "}
+              {blueprint?.remote_machine_id}.
+            </legend>
+            <label className="flex gap-2">
+              <RadioGroupItem value="adopt" className="mt-0.5" />
+              Adopt blueprint id and restore that bucket.
+            </label>
+            <label className="flex gap-2">
+              <RadioGroupItem value="keep" className="mt-0.5" />
+              Keep this id. Skip data restore.
+            </label>
+          </fieldset>
+        </RadioGroup>
       )}
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <FieldPassword

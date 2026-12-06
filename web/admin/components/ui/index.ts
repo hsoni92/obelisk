@@ -82,6 +82,7 @@ export {
 } from "./form";
 export { HoverCard, HoverCardContent, HoverCardTrigger } from "./hover-card";
 export { Input } from "./input";
+export { Textarea } from "./textarea";
 export { Label } from "./label";
 export {
   Menubar,

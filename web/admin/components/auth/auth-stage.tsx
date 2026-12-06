@@ -117,7 +117,7 @@ export function AuthStage({ children }: { children: ReactNode }) {
         <div className="relative z-10 px-8 pb-8">
           <motion.h2
             {...rise(0.9)}
-            className="text-[34px] font-light leading-[38px] tracking-[-0.03em]"
+            className="text-[34px] font-normal leading-[38px] tracking-[-0.03em]"
           >
             Your appliance,
             <br />

@@ -1,5 +1,6 @@
 "use client";
 
+import { Checkbox } from "@/components/ui/checkbox";
 import { PageHeader } from "@/components/layout/page-header";
 import {
   NewInstanceButton,
@@ -588,12 +589,7 @@ function ServicesPageContent() {
               down and keep data.
             </AlertDialogDescription>
             <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="mt-1"
-                checked={deleteBackupsOnTerminate}
-                onChange={(e) => setDeleteBackupsOnTerminate(e.target.checked)}
-              />
+              <Checkbox className="mt-0.5" checked={deleteBackupsOnTerminate} onCheckedChange={(v) => setDeleteBackupsOnTerminate(v === true)}  />
               <span>
                 Also delete remote backups for these instances (unchecked by
                 default — lineage stays in DR storage as orphans).

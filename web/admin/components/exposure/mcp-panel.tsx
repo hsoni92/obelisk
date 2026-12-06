@@ -1,8 +1,8 @@
 "use client";
 
+import { CodeBlock } from "@/components/ui/code-block";
 import { GatewayAccessKeys } from "@/components/exposure/gateway-access-keys";
 import { GatewayCardSkeleton } from "@/components/skeletons";
-import { CopyButton } from "@/components/services/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CardHeading } from "@/components/ui/card";
@@ -149,12 +149,7 @@ export function MCPPanel({ onBusy }: { onBusy: (key: string | null) => void }) {
       <div className="flex flex-1 flex-col p-4">
         <div className="flex-1 space-y-5">
           <Block icon={Link2} title="Endpoint">
-            <div className="flex items-center gap-1.5">
-              <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2.5 py-1.5 font-mono text-[11px]">
-                {endpoint}
-              </code>
-              <CopyButton value={endpoint} label="Endpoint" />
-            </div>
+            <CodeBlock inline language="url" code={endpoint} copyLabel="Copy endpoint" />
           </Block>
 
           <GatewayAccessKeys
@@ -194,12 +189,7 @@ export function MCPPanel({ onBusy }: { onBusy: (key: string | null) => void }) {
             }}
           />
           {tokenReveal && (
-            <div className="flex items-start gap-2 rounded-lg bg-muted/40 p-2.5 ring-1 ring-border/60">
-              <pre className="min-w-0 flex-1 overflow-x-auto font-mono text-[10px] leading-4">
-                {snippet}
-              </pre>
-              <CopyButton value={snippet} label="Cursor config" />
-            </div>
+            <CodeBlock language="json" title="Cursor config" code={snippet} maxLines={14} />
           )}
 
           <Block

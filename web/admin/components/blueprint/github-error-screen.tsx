@@ -224,7 +224,7 @@ export function GitHubErrorScreen({
                 <div className="flex items-end justify-between gap-4">
                   <div>
                     <p
-                      className="text-display font-light tabular-nums"
+                      className="text-display font-normal tabular-nums"
                       aria-label={
                         remaining > 0
                           ? `Resets in ${formatCountdown(remaining)}`

@@ -1,5 +1,7 @@
 "use client";
 
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Checkbox } from "@/components/ui/checkbox";
 import { AuthFrame } from "@/components/blueprint/auth-frame";
 import { AuthSkeleton } from "@/components/skeletons";
 import { GitHubErrorScreen } from "@/components/blueprint/github-error-screen";
@@ -61,7 +63,9 @@ export default function OnboardPage() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (passphrase.length < 8) {
-      toast.warning("Use at least 8 characters. This passphrase cannot be recovered.");
+      toast.warning(
+        "Use at least 8 characters. This passphrase cannot be recovered.",
+      );
       return;
     }
     if (!restoring && passphrase !== confirm) {
@@ -81,7 +85,9 @@ export default function OnboardPage() {
         await importBundle({
           passphrase,
           repository: repo,
-          machine_id_choice: mismatch ? (choice as "adopt" | "keep") : undefined,
+          machine_id_choice: mismatch
+            ? (choice as "adopt" | "keep")
+            : undefined,
         }).unwrap();
       } else {
         await onboard({
@@ -103,7 +109,8 @@ export default function OnboardPage() {
 
   // Creating or restoring a blueprint needs GitHub. While it is refusing us,
   // say why instead of showing a form that would only fail again.
-  const blocked = apiError ?? (status?.github_api?.blocking ? status.github_api : null);
+  const blocked =
+    apiError ?? (status?.github_api?.blocking ? status.github_api : null);
   if (blocked) {
     return (
       <GitHubErrorScreen
@@ -119,7 +126,10 @@ export default function OnboardPage() {
   if (!status) {
     return <AuthSkeleton caption="Checking blueprint" />;
   }
-  if (!status.authenticated || (status.repository && !status.needs_onboarding && !status.import_required)) {
+  if (
+    !status.authenticated ||
+    (status.repository && !status.needs_onboarding && !status.import_required)
+  ) {
     return <AuthSkeleton caption="Opening console" />;
   }
 
@@ -144,8 +154,8 @@ export default function OnboardPage() {
         {!restoring && status?.default_upstream_branch && (
           <p className="text-xs text-muted-foreground">
             This machine will push to branch{" "}
-            <span className="font-mono">{status.default_upstream_branch}</span> (not{" "}
-            <span className="font-mono">main</span>).
+            <span className="font-mono">{status.default_upstream_branch}</span>{" "}
+            (not <span className="font-mono">main</span>).
           </p>
         )}
         <FieldPassword
@@ -165,37 +175,35 @@ export default function OnboardPage() {
           />
         )}
         {mismatch && (
-          <fieldset className="space-y-2 text-sm">
-            <legend className="text-metadata text-muted-foreground">
-              This host is {status?.machine_id}. The blueprint is{" "}
-              {status?.remote_machine_id}.
-            </legend>
-            <label className="flex items-start gap-2">
-              <input
-                type="radio"
-                name="machine-choice"
-                checked={choice === "adopt"}
-                onChange={() => setChoice("adopt")}
-              />
-              <span>Adopt blueprint id and restore that bucket’s data.</span>
-            </label>
-            <label className="flex items-start gap-2">
-              <input
-                type="radio"
-                name="machine-choice"
-                checked={choice === "keep"}
-                onChange={() => setChoice("keep")}
-              />
-              <span>Keep this host’s id. Settings only — no automatic data restore.</span>
-            </label>
-          </fieldset>
+          <RadioGroup
+            asChild
+            value={choice}
+            onValueChange={(v) => setChoice(v as typeof choice)}
+          >
+            <fieldset className="space-y-2 text-sm">
+              <legend className="text-metadata text-muted-foreground">
+                This host is {status?.machine_id}. The blueprint is{" "}
+                {status?.remote_machine_id}.
+              </legend>
+              <label className="flex items-start gap-2">
+                <RadioGroupItem value="adopt" className="mt-0.5" />
+                <span>Adopt blueprint id and restore that bucket’s data.</span>
+              </label>
+              <label className="flex items-start gap-2">
+                <RadioGroupItem value="keep" className="mt-0.5" />
+                <span>
+                  Keep this host’s id. Settings only — no automatic data
+                  restore.
+                </span>
+              </label>
+            </fieldset>
+          </RadioGroup>
         )}
         <label className="flex items-start gap-2 text-xs text-muted-foreground">
-          <input
-            type="checkbox"
+          <Checkbox
             className="mt-0.5"
             checked={consent}
-            onChange={(e) => setConsent(e.target.checked)}
+            onCheckedChange={(v) => setConsent(v === true)}
           />
           <span>
             Remember this passphrase in this browser’s local storage so the

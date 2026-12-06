@@ -1,5 +1,6 @@
 "use client";
 
+import { Checkbox } from "@/components/ui/checkbox";
 import { ConnectionCredentialsPanel } from "@/components/services/connection-credentials";
 import { CopyButton } from "@/components/services/copy-button";
 import { Button } from "@/components/ui/button";
@@ -413,13 +414,7 @@ function CreateInstanceBody({
               {bootstrapEligible ? (
                 <div className="mt-5 space-y-3 rounded-2xl border border-border p-4">
                   <label className="flex cursor-pointer items-start gap-3 text-sm">
-                    <input
-                      type="checkbox"
-                      className="mt-1"
-                      checked={bootstrap}
-                      onChange={(e) => setBootstrap(e.target.checked)}
-                      disabled={backupSources.length === 0}
-                    />
+                    <Checkbox className="mt-0.5" checked={bootstrap} onCheckedChange={(v) => setBootstrap(v === true)} disabled={backupSources.length === 0} />
                     <span>
                       <span className="font-medium">Bootstrap from backup</span>
                       <span className="mt-0.5 block text-metadata text-muted-foreground">
