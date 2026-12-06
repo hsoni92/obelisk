@@ -36,7 +36,7 @@ import {
   rtkErrorMessage,
   useCreateVaultEnvironmentMutation,
   useCreateVaultProjectMutation,
-  useCreateVaultTokenMutation,
+  useRegenerateVaultTokenMutation,
   useDeleteVaultEnvironmentMutation,
   useDeleteVaultProjectMutation,
   useDeleteVaultSecretMutation,
@@ -163,7 +163,7 @@ export function VaultPanel() {
   const [createEnvironment] = useCreateVaultEnvironmentMutation();
   const [putSecret] = usePutVaultSecretMutation();
   const [deleteSecret] = useDeleteVaultSecretMutation();
-  const [createToken] = useCreateVaultTokenMutation();
+  const [regenerateToken] = useRegenerateVaultTokenMutation();
   const [deleteProject] = useDeleteVaultProjectMutation();
   const [deleteEnvironment] = useDeleteVaultEnvironmentMutation();
   const [deleteTarget, setDeleteTarget] = useState<
@@ -196,7 +196,6 @@ export function VaultPanel() {
   const [tokenDialog, setTokenDialog] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [newEnvName, setNewEnvName] = useState("");
-  const [tokenLabel, setTokenLabel] = useState("");
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
   const [apiEnv, setApiEnv] = useState("");
   const [busy, setBusy] = useState(false);
@@ -625,7 +624,6 @@ export function VaultPanel() {
               variant="outline"
               disabled={envNames.length === 0}
               onClick={() => {
-                setTokenLabel("");
                 setRevealedToken(null);
                 setApiEnv(selectedEnv || envNames[0] || "");
                 setTokenDialog(true);
@@ -941,9 +939,9 @@ export function VaultPanel() {
       <Dialog open={tokenDialog} onOpenChange={setTokenDialog}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>API access — {project?.name} / {effectiveApiEnv}</DialogTitle>
+            <DialogTitle>API access — {project?.name}</DialogTitle>
             <DialogDescription>
-              Pull these secrets into local dev, CI or an app over HTTP using a read-only token scoped to this project and environment.
+              One read-only token per project (all environments). Regenerating invalidates the previous token.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-5">
@@ -964,47 +962,39 @@ export function VaultPanel() {
             </section>
 
             <section className="space-y-2">
-              <h3 className="text-sm font-semibold">1. Create a token</h3>
+              <h3 className="text-sm font-semibold">1. Project token</h3>
               {revealedToken ? (
                 <div className="flex items-center gap-2">
                   <code className="flex-1 truncate rounded-lg bg-muted px-3 py-2 font-mono text-xs">{revealedToken}</code>
                   <CopyButton value={revealedToken} label="Copy token" />
                 </div>
               ) : (
-                <div className="flex gap-2">
-                  <Input
-                    id="token-label"
-                    value={tokenLabel}
-                    onChange={(e) => setTokenLabel(e.target.value)}
-                    placeholder="Label, e.g. ci-read"
-                    aria-label="Token label"
-                  />
-                  <Button
-                    type="button"
-                    disabled={busy || !projectId || !effectiveApiEnv || locked}
-                    onClick={async () => {
-                      setBusy(true);
-                      try {
-                        const res = await createToken({
-                          project_id: projectId,
-                          environment: effectiveApiEnv,
-                          label: tokenLabel,
-                        }).unwrap();
-                        setRevealedToken(res.token);
-                        toast.success("Token created");
-                      } catch (e) {
-                        toast.error(rtkErrorMessage(e));
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
-                    Generate
-                  </Button>
-                </div>
+                <p className="text-xs text-muted-foreground">
+                  Regenerate to get a new token. Any existing token for this project stops working immediately.
+                </p>
               )}
+              <Button
+                type="button"
+                variant="default"
+                disabled={busy || !projectId || locked}
+                onClick={async () => {
+                  const hadToken = !!revealedToken;
+                  setBusy(true);
+                  try {
+                    const res = await regenerateToken({ project: projectId }).unwrap();
+                    setRevealedToken(res.token);
+                    toast.success(hadToken ? "Token regenerated" : "Token ready");
+                  } catch (e) {
+                    toast.error(rtkErrorMessage(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Regenerate token
+              </Button>
               <p className="text-xs text-muted-foreground">
-                Read-only, valid only for <code>{projectId}</code> / <code>{effectiveApiEnv}</code>. Shown once — store it in your CI secret store.
+                Read-only for project <code>{projectId}</code> (every environment). Shown once after each regenerate — store it in your CI secret store.
               </p>
             </section>
 
@@ -1069,7 +1059,7 @@ export function VaultPanel() {
           <DialogHeader>
             <DialogTitle>Delete environments</DialogTitle>
             <DialogDescription>
-              Select the environments to delete from “{project?.name}”. Their secrets are permanently removed and API tokens scoped to them are revoked.
+              Select the environments to delete from “{project?.name}”. Their secrets are permanently removed.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -1153,7 +1143,7 @@ export function VaultPanel() {
             <DialogDescription>
               {deleteTarget?.kind === "project"
                 ? "This permanently deletes the project, all its environments and secrets, and revokes every API token for it."
-                : "This permanently deletes the environment and all its secrets, and revokes API tokens scoped to it."}{" "}
+                : "This permanently deletes the environment and all its secrets."}{" "}
               This cannot be undone.
             </DialogDescription>
           </DialogHeader>
