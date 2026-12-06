@@ -18,6 +18,7 @@ import (
 
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/credentials"
+	"github.com/hsoni92/obelisk/internal/vault"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
@@ -446,7 +447,11 @@ func (rt *Runtime) Import(ctx context.Context, passphrase, repository, branchOve
 		return err
 	}
 	rt.Session.Set(key, kdf)
+	if err := vault.RestoreSnapshot(rt.ConfigPath, bundle.VaultSnapPlain, bundle.Manifest.VaultRevision); err != nil {
+		return fmt.Errorf("restore vault: %w", err)
+	}
 	rt.InvalidateProbe()
+	rt.Sync.Nudge()
 	return nil
 }
 

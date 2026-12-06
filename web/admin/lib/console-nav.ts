@@ -3,6 +3,7 @@ import {
   Gauge,
   HardDriveDownload,
   FolderKanban,
+  KeyRound,
   LayoutDashboard,
   Network,
   Settings,
@@ -15,6 +16,7 @@ export type ConsoleNavItem = { id: NavId; label: string; icon: LucideIcon };
 export const CONSOLE_NAV: ConsoleNavItem[] = [
   { id: "overview", label: "Overview", icon: Gauge },
   { id: "projects", label: "Projects", icon: FolderKanban },
+  { id: "vault", label: "Secrets vault", icon: KeyRound },
   { id: "services", label: "Services", icon: LayoutDashboard },
   { id: "dr", label: "Disaster Recovery", icon: HardDriveDownload },
   { id: "exposure", label: "Exposure", icon: Share2 },

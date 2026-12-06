@@ -28,3 +28,4 @@ Index of specification documents for obelisk. Add a row when a design is approve
 | [cloudflare_tunnel.md](./cloudflare_tunnel.md) | Proposed | Cloudflare Tunnel local ingress; Connectivity nav page; HTTPEdgeEnabled; cloudflared lifecycle |
 | [../concepts_brief.md](../concepts_brief.md) | Ideation | Peer gateway brainstorm brief (repo root) |
 | [release_pipeline_concepts_brief.md](./release_pipeline_concepts_brief.md) | RFC | PR-only `main`, CI-built multi-arch releases (`build-N`), download-only `obelisk update` |
+| [secrets_vault_concepts_brief.md](./secrets_vault_concepts_brief.md) | Ideation | Standalone vault: encrypted SQLite, `vault.snap.enc` in appliance repo, blueprint passphrase |

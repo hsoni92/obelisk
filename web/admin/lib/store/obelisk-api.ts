@@ -22,6 +22,10 @@ import type {
   BackupCatalogResponse,
   CloneBackupResponse,
   ProjectView,
+  VaultEnvironment,
+  VaultProject,
+  VaultSecret,
+  VaultStatus,
   TailscaleStatusResponse,
   FederationResponse,
   ConnectivityResponse,
@@ -43,7 +47,7 @@ export const obeliskApi = createApi({
       return headers;
     },
   }),
-  tagTypes: ["Status", "Connections", "BackupTarget", "BackupConfig", "BackupLineage", "BackupCatalog", "Overview", "OpenRouter", "Mail", "MCP", "Blueprint", "Restore", "Projects", "Tailscale", "Deployment", "Federation", "Instances"],
+  tagTypes: ["Status", "Connections", "BackupTarget", "BackupConfig", "BackupLineage", "BackupCatalog", "Overview", "OpenRouter", "Mail", "MCP", "Vault", "Blueprint", "Restore", "Projects", "Tailscale", "Deployment", "Federation", "Instances"],
   endpoints: (builder) => ({
     getStatus: builder.query<StatusResponse, void>({
       query: () => "/status",
@@ -742,6 +746,89 @@ export const obeliskApi = createApi({
       }),
       invalidatesTags: ["MCP"],
     }),
+    getVaultStatus: builder.query<VaultStatus, void>({
+      query: () => "/vault/status",
+      providesTags: ["Vault"],
+    }),
+    getVaultProjects: builder.query<VaultProject[], void>({
+      query: () => "/vault/projects",
+      providesTags: ["Vault"],
+    }),
+    createVaultProject: builder.mutation<VaultProject, { name: string }>({
+      query: (body) => ({
+        url: "/vault/projects",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Vault", "Blueprint"],
+    }),
+    getVaultEnvironments: builder.query<
+      VaultEnvironment[],
+      { project: string }
+    >({
+      query: ({ project }) =>
+        `/vault/projects/${encodeURIComponent(project)}/environments`,
+      providesTags: ["Vault"],
+    }),
+    createVaultEnvironment: builder.mutation<
+      VaultEnvironment,
+      { project: string; name: string }
+    >({
+      query: ({ project, name }) => ({
+        url: `/vault/projects/${encodeURIComponent(project)}/environments`,
+        method: "POST",
+        body: { name },
+      }),
+      invalidatesTags: ["Vault", "Blueprint"],
+    }),
+    getVaultSecrets: builder.query<
+      VaultSecret[],
+      { project: string; env: string; values?: boolean }
+    >({
+      query: ({ project, env, values }) => {
+        const q = values ? "?values=true" : "";
+        return `/vault/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/secrets${q}`;
+      },
+      providesTags: ["Vault"],
+    }),
+    putVaultSecret: builder.mutation<
+      void,
+      {
+        project: string;
+        env: string;
+        name: string;
+        value: string;
+        description?: string;
+      }
+    >({
+      query: ({ project, env, name, value, description }) => ({
+        url: `/vault/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/secrets/${encodeURIComponent(name)}`,
+        method: "PUT",
+        body: { value, description: description ?? "" },
+      }),
+      invalidatesTags: ["Vault", "Blueprint"],
+    }),
+    deleteVaultSecret: builder.mutation<
+      void,
+      { project: string; env: string; name: string }
+    >({
+      query: ({ project, env, name }) => ({
+        url: `/vault/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/secrets/${encodeURIComponent(name)}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Vault", "Blueprint"],
+    }),
+    createVaultToken: builder.mutation<
+      { token: string },
+      { project_id: string; environment?: string; label?: string }
+    >({
+      query: (body) => ({
+        url: "/vault/tokens",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Vault", "Blueprint"],
+    }),
     getTailscaleStatus: builder.query<TailscaleStatusResponse, void>({
       query: () => "/tailscale/status",
       providesTags: ["Tailscale", "Deployment"],
@@ -1069,6 +1156,15 @@ export const {
   usePatchProjectMutation,
   useDeleteProjectMutation,
   useRotateProjectDiscoveryTokenMutation,
+  useGetVaultStatusQuery,
+  useGetVaultProjectsQuery,
+  useCreateVaultProjectMutation,
+  useGetVaultEnvironmentsQuery,
+  useCreateVaultEnvironmentMutation,
+  useGetVaultSecretsQuery,
+  usePutVaultSecretMutation,
+  useDeleteVaultSecretMutation,
+  useCreateVaultTokenMutation,
   useGetTailscaleStatusQuery,
   useConnectTailscaleMutation,
   usePatchDeploymentMutation,

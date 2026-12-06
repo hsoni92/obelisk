@@ -372,7 +372,7 @@ func TestImportUsesUnlockedSessionKeyWithoutPassphrase(t *testing.T) {
 	}
 	remoteSpec := local
 	remoteSpec.Exposure.Funnel.RustFSS3.Enabled = true
-	bundle, err := Pack(remoteSpec, Secrets{}, key, kdf, 105)
+	bundle, err := Pack(remoteSpec, Secrets{}, nil, 0, key, kdf, 105)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +426,7 @@ func TestImportRejectsEmptyPassphraseWhenKeyDiffers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bundle, err := Pack(local, Secrets{}, remoteKey, kdf, 105)
+	bundle, err := Pack(local, Secrets{}, nil, 0, remoteKey, kdf, 105)
 	if err != nil {
 		t.Fatal(err)
 	}

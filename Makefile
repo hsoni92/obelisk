@@ -70,7 +70,7 @@ dev-api: build-controller
 	OBELISK_ROOT="$(CURDIR)" \
 	OBELISK_RECONCILE=cluster \
 	OBELISK_CREDENTIALS_DIR="$${OBELISK_CREDENTIALS_DIR:-$(CURDIR)/dev/credentials}" \
-	./bin/obelisk-controller -listen :8080 -gateway-listen $(GATEWAY_LISTEN) -mail-gateway-listen $(MAIL_GATEWAY_LISTEN) -mcp-gateway-listen $(MCP_GATEWAY_LISTEN)
+	./bin/obelisk-controller -listen :8080 -gateway-listen $(GATEWAY_LISTEN) -mail-gateway-listen $(MAIL_GATEWAY_LISTEN) -mcp-gateway-listen $(MCP_GATEWAY_LISTEN) -vault-listen :8084
 
 install-air: check-go
 	$(GO) install github.com/air-verse/air@latest

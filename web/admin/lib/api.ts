@@ -30,6 +30,10 @@ export type {
   StatusResponse,
   DiagnosticsRunResponse,
   DiagnosticInstanceResult,
+  VaultEnvironment,
+  VaultProject,
+  VaultSecret,
+  VaultStatus,
 } from "@/lib/types";
 
 export { copyToClipboard } from "@/lib/copy-to-clipboard";
@@ -115,4 +119,13 @@ export {
   usePatchProjectMutation,
   useDeleteProjectMutation,
   useRotateProjectDiscoveryTokenMutation,
+  useGetVaultStatusQuery,
+  useGetVaultProjectsQuery,
+  useCreateVaultProjectMutation,
+  useGetVaultEnvironmentsQuery,
+  useCreateVaultEnvironmentMutation,
+  useGetVaultSecretsQuery,
+  usePutVaultSecretMutation,
+  useDeleteVaultSecretMutation,
+  useCreateVaultTokenMutation,
 } from "@/lib/store/obelisk-api";

@@ -21,6 +21,7 @@ import (
 	"github.com/hsoni92/obelisk/internal/openroutergateway"
 	"github.com/hsoni92/obelisk/internal/peer"
 	"github.com/hsoni92/obelisk/internal/restore"
+	"github.com/hsoni92/obelisk/internal/vault"
 	"github.com/hsoni92/obelisk/internal/vitals"
 )
 
@@ -31,6 +32,7 @@ func main() {
 	gatewayAddr := flag.String("gateway-listen", ":8081", "OpenRouter gateway listen address")
 	mailGatewayAddr := flag.String("mail-gateway-listen", ":8082", "Mail gateway listen address")
 	mcpGatewayAddr := flag.String("mcp-gateway-listen", ":8083", "MCP gateway listen address")
+	vaultGatewayAddr := flag.String("vault-listen", ":8084", "Secrets vault API listen address")
 	reconcileEvery := flag.Duration("reconcile", 30*time.Second, "background reconcile interval")
 	flag.Parse()
 
@@ -63,6 +65,14 @@ func main() {
 		log.Fatal(err)
 	}
 	bp.Start(ctx)
+	vaultStore, err := vault.Open(cfgFile, func() ([]byte, bool) {
+		key, _, _, ok := bp.Session.Snapshot()
+		return key, ok
+	}, func() { bp.Sync.Enqueue() })
+	if err != nil {
+		log.Printf("vault store: %v", err)
+	}
+	vaultHTTP := &vault.Server{Store: vaultStore}
 	ns := strings.TrimSpace(os.Getenv("OBELISK_NAMESPACE"))
 	backupSched := backup.NewScheduleRunner(cfgFile, *helmRoot, ns)
 	backupSched.Start(ctx)
@@ -82,6 +92,9 @@ func main() {
 		MailGatewayListenAddr: *mailGatewayAddr,
 		MCPGateway:            mcpgw,
 		MCPGatewayListenAddr:  *mcpGatewayAddr,
+		Vault:                 vaultStore,
+		VaultHTTP:             vaultHTTP,
+		VaultListenAddr:       *vaultGatewayAddr,
 		Blueprint:             bp,
 		Restore:               restore.New(),
 		Vitals:                vitalsStore,
@@ -96,6 +109,10 @@ func main() {
 	gwSrv := &http.Server{Addr: *gatewayAddr, Handler: gw.Handler()}
 	mailSrv := &http.Server{Addr: *mailGatewayAddr, Handler: mgw.Handler()}
 	mcpSrv := &http.Server{Addr: *mcpGatewayAddr, Handler: mcpgw.Handler()}
+	var vaultSrv *http.Server
+	if vaultHTTP != nil && vaultHTTP.Store != nil {
+		vaultSrv = &http.Server{Addr: *vaultGatewayAddr, Handler: vaultHTTP.Handler()}
+	}
 
 	rec := controller.Reconciler{
 		ConfigPath: cfgFile,
@@ -135,6 +152,15 @@ func main() {
 		}
 	}()
 
+	if vaultSrv != nil {
+		go func() {
+			log.Printf("secrets vault listening on %s", *vaultGatewayAddr)
+			if err := vaultSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Fatal(err)
+			}
+		}()
+	}
+
 	<-ctx.Done()
 	shutdown, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelShutdown()
@@ -142,4 +168,7 @@ func main() {
 	_ = gwSrv.Shutdown(shutdown)
 	_ = mailSrv.Shutdown(shutdown)
 	_ = mcpSrv.Shutdown(shutdown)
+	if vaultSrv != nil {
+		_ = vaultSrv.Shutdown(shutdown)
+	}
 }
