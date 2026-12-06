@@ -405,19 +405,11 @@ func dotenvEscape(v string) string {
 	return v
 }
 
-// CreateReadToken stores a hashed bearer token scoped to project (+ optional env).
-func (s *Store) CreateReadToken(ctx context.Context, projectID, envName, label string) (plain string, err error) {
+// RegenerateProjectToken replaces the project's single read token; the previous token stops working.
+func (s *Store) RegenerateProjectToken(ctx context.Context, projectID string) (plain string, err error) {
 	projectID = strings.TrimSpace(projectID)
 	if projectID == "" {
 		return "", fmt.Errorf("project_id required")
-	}
-	var envID string
-	if strings.TrimSpace(envName) != "" {
-		env, err := s.envBySlug(ctx, projectID, envName)
-		if err != nil {
-			return "", err
-		}
-		envID = env.ID
 	}
 	secret := make([]byte, 24)
 	if _, err := rand.Read(secret); err != nil {
@@ -428,9 +420,12 @@ func (s *Store) CreateReadToken(ctx context.Context, projectID, envName, label s
 	id := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
 	if err = s.mutate(ctx, func(tx *sql.Tx) error {
+		if _, ierr := tx.ExecContext(ctx, `DELETE FROM vault_tokens WHERE project_id=?`, projectID); ierr != nil {
+			return ierr
+		}
 		_, ierr := tx.ExecContext(ctx,
 			`INSERT INTO vault_tokens(id, project_id, env_id, token_hash, label, read_only, created_at) VALUES(?,?,?,?,?,1,?)`,
-			id, projectID, envID, hash[:], strings.TrimSpace(label), now)
+			id, projectID, "", hash[:], "", now)
 		return ierr
 	}); err != nil {
 		return "", err
@@ -454,6 +449,8 @@ func (s *Store) authorizeToken(ctx context.Context, bearer, projectID, envName s
 	if tokProject != projectID {
 		return ErrAuth
 	}
+	// Project token (empty env_id) is valid for every environment in the project.
+	// Legacy per-environment tokens remain supported until rotated.
 	if tokEnv != "" {
 		env, err := s.envBySlug(ctx, projectID, envName)
 		if err != nil {

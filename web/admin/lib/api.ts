@@ -130,5 +130,5 @@ export {
   useGetVaultSecretsQuery,
   usePutVaultSecretMutation,
   useDeleteVaultSecretMutation,
-  useCreateVaultTokenMutation,
+  useRegenerateVaultTokenMutation,
 } from "@/lib/store/obelisk-api";

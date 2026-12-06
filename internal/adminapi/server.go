@@ -163,7 +163,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/vault/projects/{project}/environments/{env}/secrets/{name}", s.handleVaultPutSecret)
 	mux.HandleFunc("DELETE /api/v1/vault/projects/{project}/environments/{env}/secrets/{name}", s.handleVaultDeleteSecret)
 	mux.HandleFunc("GET /api/v1/vault/projects/{project}/environments/{env}/env", s.handleVaultExportEnv)
-	mux.HandleFunc("POST /api/v1/vault/tokens", s.handleVaultCreateToken)
+	mux.HandleFunc("POST /api/v1/vault/projects/{project}/token/regenerate", s.handleVaultRegenerateToken)
 	mux.HandleFunc("POST /api/v1/restore/chain", s.handleRestoreChain)
 	mux.HandleFunc("GET /api/v1/restore/chain", s.handleRestoreChainStatus)
 	return normalizeLegacyAPIPath(s.requireGitHub(mux))

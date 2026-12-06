@@ -39,6 +39,7 @@ func TestVaultCRUDAndDotenv(t *testing.T) {
 		t.Fatalf("revision = %d, %v", rev, err)
 	}
 }
+
 func TestDeleteProjectAndEnvironment(t *testing.T) {
 	dir := t.TempDir()
 	key := []byte("0123456789abcdef0123456789abcdef")
@@ -54,15 +55,15 @@ func TestDeleteProjectAndEnvironment(t *testing.T) {
 	if err := store.PutSecret(ctx, "demo", "staging", "K", "v", ""); err != nil {
 		t.Fatal(err)
 	}
-	tok, err := store.CreateReadToken(ctx, "demo", "staging", "ci")
+	tok, err := store.RegenerateProjectToken(ctx, "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := store.DeleteEnvironment(ctx, "demo", "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CheckToken(ctx, tok, "demo", "staging", false); err == nil {
-		t.Fatal("token should be revoked with its environment")
+	if err := store.CheckToken(ctx, tok, "demo", "production", false); err != nil {
+		t.Fatalf("project token should work for other envs: %v", err)
 	}
 	if err := store.DeleteProject(ctx, "demo"); err != nil {
 		t.Fatal(err)
@@ -72,5 +73,36 @@ func TestDeleteProjectAndEnvironment(t *testing.T) {
 	}
 	if envs, _ := store.ListEnvironments(ctx, "demo"); len(envs) != 0 {
 		t.Fatalf("environments left: %+v", envs)
+	}
+}
+
+func TestRegenerateProjectTokenInvalidatesPrevious(t *testing.T) {
+	dir := t.TempDir()
+	key := []byte("0123456789abcdef0123456789abcdef")
+	store, err := Open(filepath.Join(dir, "obelisk.yaml"), func() ([]byte, bool) { return key, true }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := context.Background()
+	if _, err := store.CreateProject(ctx, "App"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.RegenerateProjectToken(ctx, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.RegenerateProjectToken(ctx, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Fatal("expected distinct tokens")
+	}
+	if err := store.CheckToken(ctx, first, "app", "development", false); err == nil {
+		t.Fatal("old token should be revoked")
+	}
+	if err := store.CheckToken(ctx, second, "app", "staging", false); err != nil {
+		t.Fatalf("new token should work: %v", err)
 	}
 }
