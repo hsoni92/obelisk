@@ -201,3 +201,28 @@ func vaultHTTPError(w http.ResponseWriter, err error) {
 		http.Error(w, msg, http.StatusBadRequest)
 	}
 }
+func (s *Server) handleVaultDeleteProject(w http.ResponseWriter, r *http.Request) {
+	store, err := s.vaultStore()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	if err := store.DeleteProject(r.Context(), r.PathValue("project")); err != nil {
+		vaultHTTPError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleVaultDeleteEnvironment(w http.ResponseWriter, r *http.Request) {
+	store, err := s.vaultStore()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	if err := store.DeleteEnvironment(r.Context(), r.PathValue("project"), r.PathValue("env")); err != nil {
+		vaultHTTPError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

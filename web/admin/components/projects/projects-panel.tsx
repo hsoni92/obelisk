@@ -44,9 +44,8 @@ import {
 import type { ProjectView, ServiceInstance } from "@/lib/types";
 import { toast } from "@/lib/toast";
 import { Disclosure } from "@/components/ui/disclosure";
-import { CardHeading } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -721,6 +720,67 @@ curl -sS \\
 
 const MAX_CHIPS = 4;
 
+/** Deterministic 32-bit hash so each project gets its own stable pattern. */
+function hashString(str: string) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** Static geometric banner (no filters/animation) seeded from the project id. */
+function ProjectPattern({ seed, active }: { seed: string; active: boolean }) {
+  const h = hashString(seed);
+  const cell = 28;
+  const cols = 14;
+  const rows = 3;
+  const shapes: React.ReactNode[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = hashString(`${h}:${r}:${c}`) % 7;
+      const x = c * cell;
+      const y = r * cell;
+      const k = `${r}-${c}`;
+      if (v === 0) {
+        shapes.push(<path key={k} d={`M${x} ${y}h${cell}v${cell}z`} className="fill-current opacity-[0.18]" />);
+      } else if (v === 1) {
+        shapes.push(<path key={k} d={`M${x} ${y + cell}L${x + cell} ${y}v${cell}z`} className="fill-current opacity-[0.10]" />);
+      } else if (v === 2) {
+        shapes.push(<circle key={k} cx={x + cell / 2} cy={y + cell / 2} r={cell / 4} className="fill-current opacity-[0.22]" />);
+      } else if (v === 3) {
+        shapes.push(<path key={k} d={`M${x + cell / 2} ${y + 3}L${x + cell - 3} ${y + cell / 2}L${x + cell / 2} ${y + cell - 3}L${x + 3} ${y + cell / 2}z`} className="fill-none stroke-current opacity-30" strokeWidth={1} />);
+      } else if (v === 4) {
+        shapes.push(<path key={k} d={`M${x} ${y + cell}A${cell} ${cell} 0 0 1 ${x + cell} ${y}`} className="fill-none stroke-current opacity-25" strokeWidth={1} />);
+      }
+    }
+  }
+  return (
+    <svg
+      aria-hidden
+      viewBox={`0 0 ${cols * cell} ${rows * cell}`}
+      preserveAspectRatio="xMaxYMid slice"
+      className={cn(
+        "pointer-events-none absolute inset-0 size-full",
+        active ? "text-primary" : "text-muted-foreground",
+      )}
+      style={{
+        maskImage: "linear-gradient(to left, black 10%, transparent 85%)",
+        WebkitMaskImage: "linear-gradient(to left, black 10%, transparent 85%)",
+      }}
+    >
+      {shapes}
+    </svg>
+  );
+}
+
+function memberKind(ref: string): { label: string; icon: LucideIcon } {
+  if (isExposureMemberRef(ref)) return { label: "gateway", icon: Globe };
+  const type = ref.split("/")[0] || "service";
+  return { label: type, icon: Boxes };
+}
+
 function ProjectCard({
   project: p,
   busy,
@@ -734,29 +794,56 @@ function ProjectCard({
   onAccess: () => void;
   onDelete: () => void;
 }) {
-  const members = p.instance_ids ?? [];
+  const members = useMemo(() => p.instance_ids ?? [], [p.instance_ids]);
   const shown = members.slice(0, MAX_CHIPS);
   const extra = members.length - shown.length;
   const hasDiscovery = p.discovery_enabled && !!p.discovery_url;
 
+  const kinds = useMemo(() => {
+    const m = new Map<string, { icon: LucideIcon; n: number }>();
+    for (const ref of members) {
+      const { label, icon } = memberKind(ref);
+      const cur = m.get(label);
+      m.set(label, { icon, n: (cur?.n ?? 0) + 1 });
+    }
+    return [...m.entries()].sort((a, b) => b[1].n - a[1].n);
+  }, [members]);
+
+  const dbCount = Object.values(p.instance_databases ?? {}).reduce((a, d) => a + d.length, 0);
+
   return (
-    <article className="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm transition-colors hover:border-primary/40">
-      <CardHeading
-        icon={FolderKanban}
-        tone={hasDiscovery ? "lime" : "neutral"}
-        title={
-          <button
-            type="button"
-            onClick={onEdit}
-            className="truncate rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-            title="Edit project"
+    <article className="group relative flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm transition-[border-color,box-shadow] duration-150 hover:border-primary/50 hover:shadow-rb-2">
+      <div
+        className={cn(
+          "relative overflow-hidden border-b border-border/60 bg-gradient-to-br to-transparent px-4 pb-3.5 pt-4",
+          hasDiscovery ? "from-primary/15" : "from-muted",
+        )}
+      >
+        <ProjectPattern seed={p.id} active={hasDiscovery} />
+        <div className="relative flex items-start gap-3">
+          <span
+            className={cn(
+              "grid size-10 shrink-0 place-items-center rounded-xl ring-1",
+              hasDiscovery
+                ? "bg-primary/20 text-primary ring-primary/30"
+                : "bg-muted text-muted-foreground ring-border",
+            )}
           >
-            {p.name}
-          </button>
-        }
-        description={<span className="font-mono text-[11px]">{p.id}</span>}
-        className="flex-nowrap"
-        actions={
+            <FolderKanban className="size-5" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={onEdit}
+              className="block max-w-full truncate rounded-sm text-left text-base font-semibold leading-tight outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              title="Edit project"
+            >
+              {p.name}
+            </button>
+            <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
+              {p.id}
+            </span>
+          </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -791,61 +878,97 @@ function ProjectCard({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        }
-      />
-      <div className="flex flex-1 flex-col gap-3 p-4">
-      <div className="flex min-h-6 flex-wrap items-center gap-1.5">
-        {members.length === 0 ? (
-          <span className="text-xs text-muted-foreground">No members yet</span>
-        ) : (
-          <>
-            {shown.map((m) => (
-              <span
-                key={m}
-                className="max-w-full truncate rounded-md bg-muted/60 px-1.5 py-0.5 text-[11px] text-foreground/80"
-                title={formatMemberRef(m)}
-              >
-                {formatMemberRef(m)}
-              </span>
-            ))}
-            {extra > 0 ? (
-              <span className="rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                +{extra} more
-              </span>
-            ) : null}
-          </>
-        )}
+        </div>
       </div>
 
-      <footer className="mt-auto flex items-center justify-between gap-2 border-t border-border/60 pt-3">
-        <span className="text-xs text-muted-foreground">
-          {members.length} member{members.length === 1 ? "" : "s"}
-        </span>
-        {hasDiscovery ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 gap-1.5 px-2.5 text-xs"
-            onClick={onAccess}
-          >
-            <KeyRound className="size-3.5" aria-hidden />
-            Client access
-            {!p.discovery_configured ? (
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        <div className="grid grid-cols-3 gap-2">
+          <Stat value={members.length} label={members.length === 1 ? "Member" : "Members"} />
+          <Stat value={kinds.length} label={kinds.length === 1 ? "Type" : "Types"} />
+          <Stat value={dbCount || "All"} label="Databases" />
+        </div>
+
+        {kinds.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {kinds.map(([label, { icon: Icon, n }]) => (
               <span
-                className="size-1.5 rounded-full bg-amber-500"
-                title="Token not generated yet"
-              />
-            ) : null}
-          </Button>
-        ) : (
-          <Badge variant="outline" className="font-normal">
-            Discovery off
-          </Badge>
-        )}
-      </footer>
+                key={label}
+                className="inline-flex items-center gap-1 rounded-full bg-muted/70 px-2 py-0.5 text-[11px] font-medium text-foreground/80"
+              >
+                <Icon className="size-3 text-muted-foreground" aria-hidden />
+                {label}
+                <span className="text-muted-foreground">×{n}</span>
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="flex min-h-6 flex-wrap items-center gap-1.5">
+          {members.length === 0 ? (
+            <span className="text-xs text-muted-foreground">No members yet — edit to add services.</span>
+          ) : (
+            <>
+              {shown.map((m) => (
+                <span
+                  key={m}
+                  className="max-w-full truncate rounded-md border border-border/60 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground/75"
+                  title={formatMemberRef(m)}
+                >
+                  {formatMemberRef(m)}
+                </span>
+              ))}
+              {extra > 0 ? (
+                <span className="rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                  +{extra} more
+                </span>
+              ) : null}
+            </>
+          )}
+        </div>
+
+        <footer className="mt-auto flex items-center justify-between gap-2 border-t border-border/60 pt-3">
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span
+              className={cn(
+                "size-1.5 rounded-full",
+                hasDiscovery
+                  ? p.discovery_configured
+                    ? "bg-emerald-500"
+                    : "bg-amber-500"
+                  : "bg-muted-foreground/40",
+              )}
+              aria-hidden
+            />
+            {hasDiscovery
+              ? p.discovery_configured
+                ? "Discovery live"
+                : "Token not generated"
+              : "Discovery off"}
+          </span>
+          {hasDiscovery ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              onClick={onAccess}
+            >
+              <KeyRound className="size-3.5" aria-hidden />
+              Client access
+            </Button>
+          ) : null}
+        </footer>
       </div>
     </article>
+  );
+}
+
+function Stat({ value, label }: { value: number | string; label: string }) {
+  return (
+    <div className="rounded-lg bg-muted/50 px-2.5 py-1.5">
+      <div className="text-base font-semibold leading-none tabular-nums">{value}</div>
+      <div className="mt-1 text-[10px] uppercase tracking-wide text-muted-foreground">{label}</div>
+    </div>
   );
 }
 

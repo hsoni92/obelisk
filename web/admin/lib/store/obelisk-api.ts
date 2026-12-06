@@ -781,6 +781,44 @@ export const obeliskApi = createApi({
       }),
       invalidatesTags: ["Vault", "Blueprint"],
     }),
+    /** All secrets of a project grouped by environment name (one request per environment). */
+    getVaultMatrix: builder.query<
+      Record<string, VaultSecret[]>,
+      { project: string; envs: string[]; values?: boolean }
+    >({
+      async queryFn({ project, envs, values }, _api, _extra, baseQuery) {
+        const q = values ? "?values=true" : "";
+        const results = await Promise.all(
+          envs.map((env) =>
+            baseQuery(
+              `/vault/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/secrets${q}`,
+            ),
+          ),
+        );
+        const out: Record<string, VaultSecret[]> = {};
+        for (let i = 0; i < envs.length; i++) {
+          const r = results[i]!;
+          if (r.error) return { error: r.error };
+          out[envs[i]!] = ((r.data as VaultSecret[] | null) ?? []);
+        }
+        return { data: out };
+      },
+      providesTags: ["Vault"],
+    }),
+    deleteVaultProject: builder.mutation<void, { project: string }>({
+      query: ({ project }) => ({
+        url: `/vault/projects/${encodeURIComponent(project)}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Vault", "Blueprint"],
+    }),
+    deleteVaultEnvironment: builder.mutation<void, { project: string; env: string }>({
+      query: ({ project, env }) => ({
+        url: `/vault/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Vault", "Blueprint"],
+    }),
     getVaultSecrets: builder.query<
       VaultSecret[],
       { project: string; env: string; values?: boolean }
@@ -1161,6 +1199,9 @@ export const {
   useCreateVaultProjectMutation,
   useGetVaultEnvironmentsQuery,
   useCreateVaultEnvironmentMutation,
+  useGetVaultMatrixQuery,
+  useDeleteVaultProjectMutation,
+  useDeleteVaultEnvironmentMutation,
   useGetVaultSecretsQuery,
   usePutVaultSecretMutation,
   useDeleteVaultSecretMutation,

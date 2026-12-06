@@ -18,7 +18,7 @@ export function MobileBottomNav({ active, onOpenMenu }: MobileBottomNavProps) {
 
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] shadow-rb-2 backdrop-blur-md md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-rb-2 md:hidden"
       aria-label="Quick navigation"
     >
       <BottomNavItems active={active} moreActive={moreActive} onOpenMenu={onOpenMenu} />
