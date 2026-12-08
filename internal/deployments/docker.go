@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -21,6 +22,8 @@ type DockerRunner interface {
 	Login(ctx context.Context, cred RegistryCredential) error
 	Pull(ctx context.Context, imageRef string) error
 	Run(ctx context.Context, name string, imageRef string, ports []PortMapping, env []string, volumes []VolumeMount, labels map[string]string) (string, error)
+	PublishedTCPPort(ctx context.Context, containerIDOrName string, containerPort int) (int, error)
+	RemoveOrphanDeploymentContainers(ctx context.Context, deploymentID, keepContainerID string) error
 	StopAndRemove(ctx context.Context, containerIDOrName string) error
 	Logs(ctx context.Context, containerIDOrName string, tail int) (string, error)
 }
@@ -104,6 +107,45 @@ func (r *CLIDockerRunner) Run(ctx context.Context, name string, imageRef string,
 		return "", fmt.Errorf("docker run %s: %w (%s)", name, err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+func (r *CLIDockerRunner) PublishedTCPPort(ctx context.Context, containerIDOrName string, containerPort int) (int, error) {
+	cmd := exec.CommandContext(ctx, dockerBinary(), "port", containerIDOrName, fmt.Sprintf("%d/tcp", containerPort))
+	out, err := cmd.Output()
+	if err != nil {
+		return 0, fmt.Errorf("docker port %s: %w", containerIDOrName, err)
+	}
+	line := strings.TrimSpace(string(out))
+	if line == "" {
+		return 0, fmt.Errorf("docker port %s: no mapping for %d/tcp", containerIDOrName, containerPort)
+	}
+	// 0.0.0.0:49153 or [::]:49153
+	if i := strings.LastIndex(line, ":"); i >= 0 && i < len(line)-1 {
+		port, err := strconv.Atoi(line[i+1:])
+		if err == nil && port > 0 {
+			return port, nil
+		}
+	}
+	return 0, fmt.Errorf("docker port %s: parse %q", containerIDOrName, line)
+}
+
+func (r *CLIDockerRunner) RemoveOrphanDeploymentContainers(ctx context.Context, deploymentID, keepContainerID string) error {
+	if deploymentID == "" {
+		return nil
+	}
+	cmd := exec.CommandContext(ctx, dockerBinary(), "ps", "-aq", "--filter", "label=obelisk.deployment.id="+deploymentID)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	keep := strings.TrimSpace(keepContainerID)
+	for _, id := range strings.Fields(string(out)) {
+		if id == "" || id == keep || strings.HasPrefix(keep, id) || strings.HasPrefix(id, keep) {
+			continue
+		}
+		_ = r.StopAndRemove(ctx, id)
+	}
+	return nil
 }
 
 func (r *CLIDockerRunner) StopAndRemove(ctx context.Context, containerIDOrName string) error {

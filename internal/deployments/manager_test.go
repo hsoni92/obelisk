@@ -20,6 +20,17 @@ func (m *mockDockerRunner) Login(_ context.Context, _ RegistryCredential) error 
 	return nil
 }
 
+func (m *mockDockerRunner) PublishedTCPPort(_ context.Context, _ string, containerPort int) (int, error) {
+	if containerPort > 0 {
+		return containerPort, nil
+	}
+	return 8080, nil
+}
+
+func (m *mockDockerRunner) RemoveOrphanDeploymentContainers(_ context.Context, _, _ string) error {
+	return nil
+}
+
 func (m *mockDockerRunner) Pull(_ context.Context, imageRef string) error {
 	m.pulled = append(m.pulled, imageRef)
 	return nil
