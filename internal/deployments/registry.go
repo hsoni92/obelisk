@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +39,15 @@ func (c *RegistryClient) baseURL(provider RegistryProvider) string {
 }
 
 // normalizeRepo strips registry host prefix (e.g. "ghcr.io/") and adds "library/" for official Docker Hub images.
+// InferRegistryProvider picks Docker Hub vs GHCR from the image reference.
+func InferRegistryProvider(image string) RegistryProvider {
+	img := strings.ToLower(strings.TrimSpace(image))
+	if strings.HasPrefix(img, "ghcr.io/") {
+		return ProviderGHCR
+	}
+	return ProviderDockerHub
+}
+
 func normalizeRepo(provider RegistryProvider, image string) string {
 	repo := strings.TrimSpace(image)
 	repo = strings.TrimPrefix(repo, "ghcr.io/")
@@ -343,6 +354,122 @@ func (c *RegistryClient) GetManifestDigest(ctx context.Context, cred RegistryCre
 	return digest, nil
 }
 
+func manifestAcceptHeader() string {
+	return strings.Join([]string{
+		"application/vnd.docker.distribution.manifest.list.v2+json",
+		"application/vnd.oci.image.index.v1+json",
+		"application/vnd.docker.distribution.manifest.v2+json",
+		"application/vnd.oci.image.manifest.v1+json",
+	}, ", ")
+}
+
+type manifestDescriptor struct {
+	Digest    string `json:"digest"`
+	MediaType string `json:"mediaType"`
+	Platform  struct {
+		OS           string `json:"os"`
+		Architecture string `json:"architecture"`
+	} `json:"platform"`
+}
+
+func (c *RegistryClient) fetchManifest(ctx context.Context, cred RegistryCredential, repo, ref, token string) ([]byte, string, error) {
+	u := fmt.Sprintf("%s/v2/%s/manifests/%s", c.baseURL(cred.Provider), repo, url.PathEscape(ref))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	req.Header.Set("Accept", manifestAcceptHeader())
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("manifest get failed (%d)", resp.StatusCode)
+	}
+	return body, resp.Header.Get("Docker-Content-Digest"), nil
+}
+
+func pickPlatformManifest(manifests []manifestDescriptor) string {
+	wantOS := runtime.GOOS
+	wantArch := runtime.GOARCH
+	if wantOS != "linux" && wantOS != "darwin" {
+		wantOS = "linux"
+	}
+
+	isImage := func(m manifestDescriptor) bool {
+		if m.Digest == "" {
+			return false
+		}
+		switch m.MediaType {
+		case "application/vnd.docker.distribution.manifest.v2+json",
+			"application/vnd.oci.image.manifest.v1+json":
+			if m.Platform.OS == "unknown" {
+				return false
+			}
+			return true
+		default:
+			return false
+		}
+	}
+
+	var candidates []manifestDescriptor
+	for _, m := range manifests {
+		if isImage(m) {
+			candidates = append(candidates, m)
+		}
+	}
+	if len(candidates) == 0 {
+		return ""
+	}
+
+	for _, m := range candidates {
+		if m.Platform.OS == wantOS && m.Platform.Architecture == wantArch {
+			return m.Digest
+		}
+	}
+	for _, m := range candidates {
+		if m.Platform.OS == "linux" && m.Platform.Architecture == "amd64" {
+			return m.Digest
+		}
+	}
+	return candidates[0].Digest
+}
+
+func (c *RegistryClient) resolveConfigDigest(ctx context.Context, cred RegistryCredential, repo, ref, token string) (configDigest, manifestDigest string, err error) {
+	body, manifestDigest, err := c.fetchManifest(ctx, cred, repo, ref, token)
+	if err != nil {
+		return "", "", err
+	}
+
+	var envelope struct {
+		Manifests []manifestDescriptor `json:"manifests"`
+		Config    struct {
+			Digest string `json:"digest"`
+		} `json:"config"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return "", manifestDigest, err
+	}
+
+	if len(envelope.Manifests) > 0 {
+		child := pickPlatformManifest(envelope.Manifests)
+		if child == "" {
+			return "", manifestDigest, fmt.Errorf("no image manifest in index")
+		}
+		return c.resolveConfigDigest(ctx, cred, repo, child, token)
+	}
+	if envelope.Config.Digest == "" {
+		return "", manifestDigest, fmt.Errorf("manifest has no config")
+	}
+	return envelope.Config.Digest, manifestDigest, nil
+}
+
 // InspectImage fetches the image manifest and config blob to auto-detect EXPOSE ports and ENV keys.
 func (c *RegistryClient) InspectImage(ctx context.Context, cred RegistryCredential, image, tag string) (ImageInspectResult, error) {
 	if tag == "" {
@@ -354,41 +481,14 @@ func (c *RegistryClient) InspectImage(ctx context.Context, cred RegistryCredenti
 		return ImageInspectResult{}, err
 	}
 
-	u := fmt.Sprintf("%s/v2/%s/manifests/%s", c.baseURL(cred.Provider), repo, url.PathEscape(tag))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	configDigest, imageDigest, err := c.resolveConfigDigest(ctx, cred, repo, tag, token)
 	if err != nil {
 		return ImageInspectResult{}, err
 	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	req.Header.Set("Accept", "application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json")
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return ImageInspectResult{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return ImageInspectResult{}, fmt.Errorf("manifest get failed (%d)", resp.StatusCode)
-	}
+	res := ImageInspectResult{Digest: imageDigest}
 
-	res := ImageInspectResult{
-		Digest: resp.Header.Get("Docker-Content-Digest"),
-	}
-	var manifest struct {
-		Config struct {
-			Digest string `json:"digest"`
-		} `json:"config"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&manifest); err != nil {
-		return res, nil
-	}
-	if manifest.Config.Digest == "" {
-		return res, nil
-	}
-
-	blobURL := fmt.Sprintf("%s/v2/%s/blobs/%s", c.baseURL(cred.Provider), repo, manifest.Config.Digest)
+	blobURL := fmt.Sprintf("%s/v2/%s/blobs/%s", c.baseURL(cred.Provider), repo, configDigest)
 	blobReq, err := http.NewRequestWithContext(ctx, http.MethodGet, blobURL, nil)
 	if err != nil {
 		return res, nil
@@ -419,6 +519,19 @@ func (c *RegistryClient) InspectImage(ctx context.Context, cred RegistryCredenti
 		portStr := strings.Split(p, "/")[0]
 		if port, err := strconv.Atoi(portStr); err == nil && port > 0 {
 			res.ExposedPorts = append(res.ExposedPorts, port)
+		}
+	}
+	slices.Sort(res.ExposedPorts)
+	if len(res.ExposedPorts) == 0 {
+		for _, e := range cfg.Config.Env {
+			k, v, ok := strings.Cut(e, "=")
+			if !ok || !strings.EqualFold(k, "PORT") {
+				continue
+			}
+			if port, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && port > 0 {
+				res.ExposedPorts = append(res.ExposedPorts, port)
+				break
+			}
 		}
 	}
 	for _, e := range cfg.Config.Env {

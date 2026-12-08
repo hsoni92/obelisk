@@ -1,0 +1,134 @@
+"use client";
+
+import { Activity, RefreshCw, Undo2, Zap } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { StatusDot } from "@/components/ui/status-dot";
+import {
+  POLICY_LABEL,
+  STATUS_LABEL,
+  statusTone,
+  timeAgo,
+  type Deployment,
+  type RolloutEvent,
+} from "./types";
+
+export function DeploymentSheet({
+  deployment,
+  rollouts,
+  logs,
+  onClose,
+  onAction,
+}: {
+  deployment: Deployment | null;
+  rollouts: RolloutEvent[];
+  logs: string;
+  onClose: () => void;
+  onAction: (id: string, a: "check" | "update" | "rollback") => void;
+}) {
+  const d = deployment;
+  return (
+    <Sheet open={!!d} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent className="max-w-lg">
+        {d && (
+          <>
+            <SheetHeader>
+              <div className="flex items-center gap-2">
+                <StatusDot tone={statusTone(d.status)} />
+                <SheetTitle>{d.name}</SheetTitle>
+              </div>
+              <SheetDescription className="font-mono">
+                {d.image}:{d.tag}
+              </SheetDescription>
+            </SheetHeader>
+
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => onAction(d.id, "check")}>
+                  <RefreshCw className="size-3.5" /> Check
+                </Button>
+                <Button size="sm" onClick={() => onAction(d.id, "update")}>
+                  <Zap className="size-3.5" /> Update now
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => onAction(d.id, "rollback")}>
+                  <Undo2 className="size-3.5" /> Roll back
+                </Button>
+              </div>
+
+              {d.last_error && (
+                <div className="space-y-1.5 rounded-xl bg-destructive/10 p-3.5 ring-1 ring-destructive/30">
+                  <p className="text-sm font-medium text-destructive">Last rollout failed</p>
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-destructive">
+                    {d.last_error}
+                  </pre>
+                </div>
+              )}
+
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                {[
+                  ["Status", STATUS_LABEL[d.status] ?? d.status],
+                  ["Updates", POLICY_LABEL[d.update_policy]],
+                  ["Last checked", timeAgo(d.last_checked_at)],
+                  ["Last updated", timeAgo(d.last_updated_at)],
+                  ["Exposure", d.auto_expose ? "Via project" : "Internal"],
+                  ["Ports", d.ports?.map((p) => `${p.host_port}→${p.container_port}`).join(", ") || "—"],
+                ].map(([k, v]) => (
+                  <div key={k}>
+                    <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{k}</dt>
+                    <dd className="mt-0.5 truncate">{v}</dd>
+                  </div>
+                ))}
+                <div className="col-span-2">
+                  <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Digest</dt>
+                  <dd className="mt-0.5 break-all font-mono text-xs">{d.current_digest ?? "—"}</dd>
+                </div>
+              </dl>
+
+              <section>
+                <h3 className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+                  <Activity className="size-3.5 text-muted-foreground" /> Rollout history
+                </h3>
+                {rollouts.length === 0 ? (
+                  <p className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">No rollouts yet.</p>
+                ) : (
+                  <ol className="space-y-2 border-l border-border pl-4">
+                    {rollouts.map((r) => (
+                      <li key={r.id} className="relative text-xs">
+                        <span
+                          className={`absolute -left-[21px] top-1 size-2.5 rounded-full ring-2 ring-card ${
+                            r.status === "failed" ? "bg-destructive" : "bg-success"
+                          }`}
+                        />
+                        <div className="flex justify-between gap-2">
+                          <span>
+                            <span className="font-medium">{r.trigger}</span>{" "}
+                            <span className="font-mono text-muted-foreground">{r.to_digest.slice(7, 19)}</span>
+                          </span>
+                          <span className="text-muted-foreground">{timeAgo(r.timestamp)}</span>
+                        </div>
+                        {r.error && (
+                          <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-destructive/5 p-2 font-mono text-[11px] text-destructive">
+                            {r.error}
+                          </pre>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+
+              {logs && (
+                <section>
+                  <h3 className="mb-2 text-sm font-medium">Container logs</h3>
+                  <pre className="max-h-56 overflow-auto rounded-xl bg-ink p-3 font-mono text-[11px] leading-relaxed text-ink-foreground">
+                    {logs}
+                  </pre>
+                </section>
+              )}
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}

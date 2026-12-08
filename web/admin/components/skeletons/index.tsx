@@ -2,15 +2,15 @@ import { Card } from "@/components/ui/card";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
-/** Mirrors <PageHeader />: 40px title + one-line subtitle. */
+/** Mirrors <PageHeader />: 32px title + one-line subtitle. */
 export function PageHeaderSkeleton({ action = false }: { action?: boolean }) {
   return (
-    <div className="mb-8 flex items-end justify-between gap-4" aria-hidden>
-      <div className="space-y-3">
-        <Skeleton className="h-10 w-56 rounded-xl" />
-        <Skeleton className="h-5 w-80 max-w-full" />
+    <div className="mb-4 flex items-center justify-between gap-3 sm:mb-5" aria-hidden>
+      <div className="space-y-1.5">
+        <Skeleton className="h-8 w-48 rounded-lg" />
+        <Skeleton className="h-4 w-80 max-w-full" />
       </div>
-      {action && <Skeleton className="h-10 w-36 rounded-full" />}
+      {action && <Skeleton className="h-9 w-32 rounded-full" />}
     </div>
   );
 }

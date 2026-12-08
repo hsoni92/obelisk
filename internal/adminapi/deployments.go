@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/deployments"
+	"github.com/hsoni92/obelisk/internal/vault"
 )
 
 func (s *Server) deploymentsManager() (*deployments.Manager, error) {
@@ -30,7 +31,7 @@ func (s *Server) deploymentsManager() (*deployments.Manager, error) {
 			store,
 			deployments.NewRegistryClient(),
 			&deployments.CLIDockerRunner{},
-			nil,
+			s.resolveDeploymentSecret,
 		)
 	})
 	if initErr != nil {
@@ -40,6 +41,28 @@ func (s *Server) deploymentsManager() (*deployments.Manager, error) {
 		return nil, errors.New("deployments manager unavailable")
 	}
 	return s.deploymentsMgr, nil
+}
+
+func (s *Server) resolveDeploymentSecret(ctx context.Context, ref string) (string, error) {
+	parsed, err := deployments.ParseVaultSecretRef(ref)
+	if err != nil {
+		return "", err
+	}
+	store, err := s.vaultStore()
+	if err != nil {
+		return "", err
+	}
+	sec, err := store.GetSecret(ctx, parsed.Project, parsed.Env, parsed.Name)
+	if err != nil {
+		if errors.Is(err, vault.ErrNotFound) {
+			return "", fmt.Errorf("vault secret not found: %s", ref)
+		}
+		if errors.Is(err, vault.ErrLocked) {
+			return "", fmt.Errorf("vault locked: unlock blueprint to resolve %s", ref)
+		}
+		return "", err
+	}
+	return sec.Value, nil
 }
 
 func writeDeployJSON(w http.ResponseWriter, status int, v any) {
@@ -180,6 +203,15 @@ func (s *Server) handleListRegistryTags(w http.ResponseWriter, r *http.Request) 
 	writeDeployJSON(w, http.StatusOK, map[string]any{"tags": tags})
 }
 
+func deploymentInspectQuery(r *http.Request) (image, tag string, ok bool) {
+	image = strings.TrimSpace(r.URL.Query().Get("image"))
+	tag = strings.TrimSpace(r.URL.Query().Get("tag"))
+	if image == "" {
+		return "", "", false
+	}
+	return image, tag, true
+}
+
 func (s *Server) handleInspectRegistryImage(w http.ResponseWriter, r *http.Request) {
 	mgr, err := s.deploymentsManager()
 	if err != nil {
@@ -191,12 +223,31 @@ func (s *Server) handleInspectRegistryImage(w http.ResponseWriter, r *http.Reque
 		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "registry not found"})
 		return
 	}
-	image := strings.TrimSpace(r.URL.Query().Get("image"))
-	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
-	if image == "" {
+	image, tag, ok := deploymentInspectQuery(r)
+	if !ok {
 		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "image query param required"})
 		return
 	}
+	info, err := mgr.Registry.InspectImage(r.Context(), cred, image, tag)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleInspectPublicImage(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	image, tag, ok := deploymentInspectQuery(r)
+	if !ok {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "image query param required"})
+		return
+	}
+	cred := deployments.RegistryCredential{Provider: deployments.InferRegistryProvider(image)}
 	info, err := mgr.Registry.InspectImage(r.Context(), cred, image, tag)
 	if err != nil {
 		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
