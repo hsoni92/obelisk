@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -19,8 +20,20 @@ type DockerRunner interface {
 // CLIDockerRunner executes container operations via the local docker CLI.
 type CLIDockerRunner struct{}
 
+func dockerBinary() string {
+	if p, err := exec.LookPath("docker"); err == nil {
+		return p
+	}
+	for _, candidate := range []string{"/usr/bin/docker", "/usr/local/bin/docker", "/bin/docker", "/snap/bin/docker"} {
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode()&0111 != 0 {
+			return candidate
+		}
+	}
+	return "docker"
+}
+
 func (r *CLIDockerRunner) Pull(ctx context.Context, imageRef string) error {
-	cmd := exec.CommandContext(ctx, "docker", "pull", imageRef)
+	cmd := exec.CommandContext(ctx, dockerBinary(), "pull", imageRef)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -49,7 +62,7 @@ func (r *CLIDockerRunner) Run(ctx context.Context, name string, imageRef string,
 	}
 	args = append(args, imageRef)
 
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := exec.CommandContext(ctx, dockerBinary(), args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -63,8 +76,8 @@ func (r *CLIDockerRunner) StopAndRemove(ctx context.Context, containerIDOrName s
 	if containerIDOrName == "" {
 		return nil
 	}
-	_ = exec.CommandContext(ctx, "docker", "stop", "-t", "5", containerIDOrName).Run()
-	cmd := exec.CommandContext(ctx, "docker", "rm", "-f", containerIDOrName)
+	_ = exec.CommandContext(ctx, dockerBinary(), "stop", "-t", "5", containerIDOrName).Run()
+	cmd := exec.CommandContext(ctx, dockerBinary(), "rm", "-f", containerIDOrName)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -77,7 +90,7 @@ func (r *CLIDockerRunner) Logs(ctx context.Context, containerIDOrName string, ta
 	if tail <= 0 {
 		tail = 100
 	}
-	cmd := exec.CommandContext(ctx, "docker", "logs", "--tail", fmt.Sprintf("%d", tail), containerIDOrName)
+	cmd := exec.CommandContext(ctx, dockerBinary(), "logs", "--tail", fmt.Sprintf("%d", tail), containerIDOrName)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
