@@ -16,6 +16,10 @@ type mockDockerRunner struct {
 	nextID  int
 }
 
+func (m *mockDockerRunner) Login(_ context.Context, _ RegistryCredential) error {
+	return nil
+}
+
 func (m *mockDockerRunner) Pull(_ context.Context, imageRef string) error {
 	m.pulled = append(m.pulled, imageRef)
 	return nil

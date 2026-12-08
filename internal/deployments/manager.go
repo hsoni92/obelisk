@@ -156,6 +156,16 @@ func (m *Manager) UpdateToDigest(ctx context.Context, id, targetDigest, trigger 
 		imageRef = d.Image + ":" + d.Tag
 	}
 
+	var cred RegistryCredential
+	if d.RegistryCredentialID != "" {
+		if c, err := m.Store.GetRegistry(d.RegistryCredentialID); err == nil {
+			cred = c
+		}
+	}
+	if err := m.Docker.Login(ctx, cred); err != nil {
+		return m.failRollout(d, prevDigest, targetDigest, trigger, err)
+	}
+
 	if err := m.Docker.Pull(ctx, imageRef); err != nil {
 		return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 	}

@@ -9,8 +9,16 @@ import (
 	"strings"
 )
 
+func registryLoginServer(provider RegistryProvider) string {
+	if provider == ProviderGHCR {
+		return "ghcr.io"
+	}
+	return ""
+}
+
 // DockerRunner abstracts Docker container lifecycle operations for testability.
 type DockerRunner interface {
+	Login(ctx context.Context, cred RegistryCredential) error
 	Pull(ctx context.Context, imageRef string) error
 	Run(ctx context.Context, name string, imageRef string, ports []PortMapping, env []string, volumes []VolumeMount, labels map[string]string) (string, error)
 	StopAndRemove(ctx context.Context, containerIDOrName string) error
@@ -21,6 +29,11 @@ type DockerRunner interface {
 type CLIDockerRunner struct{}
 
 func dockerBinary() string {
+	if p := strings.TrimSpace(os.Getenv("OBELISK_DOCKER_BIN")); p != "" {
+		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0111 != 0 {
+			return p
+		}
+	}
 	if p, err := exec.LookPath("docker"); err == nil {
 		return p
 	}
@@ -30,6 +43,27 @@ func dockerBinary() string {
 		}
 	}
 	return "docker"
+}
+
+func (r *CLIDockerRunner) Login(ctx context.Context, cred RegistryCredential) error {
+	if cred.Token == "" {
+		return nil
+	}
+	if strings.TrimSpace(cred.Username) == "" {
+		return fmt.Errorf("registry username is required for docker login")
+	}
+	args := []string{"login", "-u", cred.Username, "--password-stdin"}
+	if server := registryLoginServer(cred.Provider); server != "" {
+		args = []string{"login", server, "-u", cred.Username, "--password-stdin"}
+	}
+	cmd := exec.CommandContext(ctx, dockerBinary(), args...)
+	cmd.Stdin = strings.NewReader(cred.Token)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("docker login: %w (%s)", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 func (r *CLIDockerRunner) Pull(ctx context.Context, imageRef string) error {

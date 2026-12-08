@@ -90,6 +90,8 @@ spec:
               readOnly: true
             - name: tailscale-socket
               mountPath: /var/run/tailscale
+            - name: docker-socket
+              mountPath: /var/run/docker.sock
       volumes:
         - name: obelisk-config
           hostPath:
@@ -107,6 +109,10 @@ spec:
           hostPath:
             path: /var/run/tailscale
             type: DirectoryOrCreate
+        - name: docker-socket
+          hostPath:
+            path: /var/run/docker.sock
+            type: Socket
 ---
 apiVersion: v1
 kind: Service
