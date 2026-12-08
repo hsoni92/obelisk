@@ -46,19 +46,20 @@ function newId(): string {
 }
 
 export function envEntriesToVars(entries: EnvEntry[]): EnvVar[] {
-  return entries
-    .map((e) => {
-      const key = e.key.trim();
-      if (!key) return null;
-      if (e.kind === "literal") {
-        return { key, value: e.value };
-      }
-      return {
+  const out: EnvVar[] = [];
+  for (const e of entries) {
+    const key = e.key.trim();
+    if (!key) continue;
+    if (e.kind === "literal") {
+      out.push({ key, value: e.value });
+    } else {
+      out.push({
         key,
         secret_ref: formatVaultSecretRef(e.projectId, e.env, e.secretName),
-      };
-    })
-    .filter((v): v is EnvVar => v != null);
+      });
+    }
+  }
+  return out;
 }
 
 export function envVarsToEntries(vars: EnvVar[]): EnvEntry[] {
@@ -394,7 +395,7 @@ export function EnvConfigurator({
               </Badge>
             )}
           </span>
-          <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={addLiteral}>
+          <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={addLiteral}>
             <Plus className="size-3.5" />
             Custom
           </Button>
@@ -440,7 +441,7 @@ export function EnvConfigurator({
                 <Button
                   type="button"
                   size="icon"
-                  variant="ghost"
+                  variant="icon"
                   className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
                   onClick={() => removeEntry(e.id)}
                   aria-label="Remove variable"
