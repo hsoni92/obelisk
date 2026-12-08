@@ -1,0 +1,15 @@
+replicas: 1
+image: ghcr.io/mempalace/mempalace:latest
+imagePullPolicy: IfNotPresent
+storage:
+  size: 10Gi
+credentials:
+  token: ""
+# Comma-separated Host headers allowed when fronted by Kong (VPS edge).
+extraAllowedHosts: ""
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    memory: 2Gi

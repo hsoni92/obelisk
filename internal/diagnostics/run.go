@@ -200,6 +200,12 @@ func probeInstance(ctx context.Context, inst obelisk.ServiceInstance, ic obelisk
 			return nil, fmt.Errorf("missing victorialogs url")
 		}
 		return probeVictoriaLogs(ctx, base+"/health")
+	case "mempalace":
+		url := ic.MempalaceHealthHTTP
+		if url == "" {
+			return nil, fmt.Errorf("missing mempalace health url")
+		}
+		return probeMempalace(ctx, url)
 	default:
 		return nil, fmt.Errorf("unsupported type %q", inst.Type)
 	}

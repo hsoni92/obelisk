@@ -38,6 +38,7 @@ import {
   GitBranch,
   ScrollText,
   BookOpen,
+  Brain,
 } from "lucide-react";
 import * as React from "react";
 
@@ -52,6 +53,7 @@ const BACKUP_RESTORE_TYPES: InstanceType[] = [
   "qdrant",
   "forgejo",
   "silverbullet",
+  "mempalace",
 ];
 
 type Category =
@@ -92,6 +94,7 @@ const TYPES: {
   { id: "forgejo", label: "Forgejo", desc: "Self-hosted Git forge with a ready obelisk admin login. Web UI is on the HTTP edge by default.", category: "Dev tools", icon: GitBranch },
   { id: "silverbullet", label: "SilverBullet", desc: "Personal knowledge workspace with a ready obelisk admin login and default space at /.", category: "Dev tools", icon: BookOpen },
   { id: "victorialogs", label: "VictoriaLogs", desc: "Centralized logs with per-app org/project tenants. Default 7d and 2GiB retention.", category: "Vector & search", icon: ScrollText },
+  { id: "mempalace", label: "MemPalace", desc: "Shared AI memory over HTTP MCP — copy Cursor config from instance details.", category: "Dev tools", icon: Brain },
 ];
 
 const SERVICE_OPTIONS: ServiceOption[] = TYPES.map((t) => ({

@@ -22,6 +22,7 @@ export const SERVICE_TYPES = [
   "forgejo",
   "silverbullet",
   "victorialogs",
+  "mempalace",
 ] as const;
 
 export const SERVICE_STATES = [
@@ -51,6 +52,7 @@ export const SERVICE_TYPE_LABEL: Record<(typeof SERVICE_TYPES)[number], string> 
     forgejo: "Forgejo",
     silverbullet: "SilverBullet",
     victorialogs: "VictoriaLogs",
+    mempalace: "MemPalace",
   };
 
 export function defaultServicesFilters(): SurfaceFilterState {

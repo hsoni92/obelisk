@@ -45,6 +45,10 @@ type InstanceConnection struct {
 	SchemaRegistryHTTP string               `json:"schema_registry_http,omitempty"`
 	Databases          []DatabaseConnection `json:"databases,omitempty"`
 	VictoriaLogsHTTP   string               `json:"victorialogs_http,omitempty"`
+	MempalaceMCPHTTP   string               `json:"mempalace_mcp_http,omitempty"`
+	MempalaceHealthHTTP string              `json:"mempalace_health_http,omitempty"`
+	McpServersConfig   string               `json:"mcp_servers_config,omitempty"`
+	McpClaudeCode      string               `json:"mcp_claude_code,omitempty"`
 	LogTenants         []LogTenantConnection `json:"log_tenants,omitempty"`
 	Origin             string               `json:"origin,omitempty"` // local | federated
 	PeerID             string               `json:"peer_id,omitempty"`
@@ -232,6 +236,8 @@ func BuildConnections(spec Spec, states map[string]string) Connections {
 			} else {
 				ic.SilverbulletHTTP = fmt.Sprintf("http://%s:3000", inst.ReleaseName())
 			}
+		case "mempalace":
+			FillMempalaceConnection(&ic, inst, MempalaceHTTPBase(spec, inst, vpsEdge))
 		case "victorialogs":
 			base := victoriaLogsHTTPBase(spec, inst)
 			ic.VictoriaLogsHTTP = base
@@ -392,6 +398,18 @@ func instanceUse(spec Spec, inst ServiceInstance, ic InstanceConnection) string 
 		return strings.Join(lines, "\n")
 	case "victorialogs":
 		return logTenantUseBlock(ic.VictoriaLogsHTTP, DesiredLogTenants(inst))
+	case "mempalace":
+		if ic.MempalaceMCPHTTP == "" {
+			return ""
+		}
+		lines := []string{fmt.Sprintf("MEMPALACE_MCP_URL=%s", ic.MempalaceMCPHTTP)}
+		if ic.MempalaceHealthHTTP != "" {
+			lines = append(lines, fmt.Sprintf("MEMPALACE_HEALTH_URL=%s", ic.MempalaceHealthHTTP))
+		}
+		if tok := strings.TrimSpace(inst.Credentials.AccessKey); tok != "" {
+			lines = append(lines, fmt.Sprintf("MEMPALACE_MCP_HTTP_TOKEN=%s", tok))
+		}
+		return strings.Join(lines, "\n")
 	default:
 		return ""
 	}

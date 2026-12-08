@@ -275,6 +275,8 @@ func dataMounts(typ string) []diskMount {
 		return []diskMount{{Container: "forgejo", Path: "/data", Label: "data"}}
 	case "silverbullet":
 		return []diskMount{{Container: "silverbullet", Path: "/data", Label: "data"}}
+	case "mempalace":
+		return []diskMount{{Container: "mempalace", Path: "/data", Label: "data"}}
 	case "victorialogs":
 		return []diskMount{{Container: "victorialogs", Path: "/data", Label: "data"}}
 	default:

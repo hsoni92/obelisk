@@ -44,6 +44,7 @@ import {
   Globe,
   GitBranch,
   BookOpen,
+  Brain,
   ScrollText,
   LockKeyhole,
   LockOpen,
@@ -74,6 +75,7 @@ const TYPE_ICONS = {
   forgejo: GitBranch,
   silverbullet: BookOpen,
   victorialogs: ScrollText,
+  mempalace: Brain,
 } as const;
 
 const GRID =

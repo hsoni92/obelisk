@@ -2,6 +2,7 @@
 
 import { StateStatus } from "@/components/ui/status-dot";
 import { CopyButton } from "@/components/services/copy-button";
+import { McpClientConfigPanel } from "@/components/services/mcp-client-config-panel";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -357,6 +358,16 @@ export function ServiceDetailsDialog({
                 <Section title="Log tenants">
                   <InstanceLogTenantsPanel
                     inst={inst}
+                    enabled={inst.enabled}
+                    running={row.state === "running"}
+                  />
+                </Section>
+              ) : null}
+
+              {inst.type === "mempalace" ? (
+                <Section title="MCP for IDEs & agents" plain>
+                  <McpClientConfigPanel
+                    connection={row.connection}
                     enabled={inst.enabled}
                     running={row.state === "running"}
                   />

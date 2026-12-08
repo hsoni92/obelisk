@@ -83,6 +83,7 @@ const TYPES = [
   "forgejo",
   "silverbullet",
   "victorialogs",
+  "mempalace",
 ] as const;
 
 function ServicesPageContent() {

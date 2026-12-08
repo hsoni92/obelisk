@@ -35,6 +35,8 @@ func writeInstanceValues(vpsEdge, edgeTLSReady bool, inst obelisk.ServiceInstanc
 	case "silverbullet":
 		creds["username"] = inst.Credentials.Username
 		creds["password"] = inst.Credentials.Password
+	case "mempalace":
+		creds["token"] = inst.Credentials.AccessKey
 	case "redpanda":
 		creds["username"] = inst.Credentials.Username
 		creds["password"] = inst.Credentials.Password
@@ -84,6 +86,11 @@ func writeInstanceValues(vpsEdge, edgeTLSReady bool, inst obelisk.ServiceInstanc
 		s := obelisk.ResolvedVictoriaLogsSettings(inst)
 		vals["retentionPeriod"] = s.RetentionPeriod
 		vals["maxDiskSpaceUsageBytes"] = s.MaxDiskSpaceUsageBytes
+	}
+	if inst.Type == "mempalace" && inst.Enabled && vpsEdge {
+		if h := obelisk.PublicEdgeHost(inst); h != "" {
+			vals["extraAllowedHosts"] = h
+		}
 	}
 	if inst.Type == "unimeter" && inst.Enabled && strings.TrimSpace(os.Getenv("OBELISK_DEV")) != "" {
 		// Partition map must include host:port; long *.localhost MY_ADDR values are truncated by v0.1 server builds.

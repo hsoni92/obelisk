@@ -62,7 +62,8 @@
         "searxng": { "$ref": "#/$defs/serviceToggle" },
         "browserless": { "$ref": "#/$defs/serviceToggle" },
         "redpanda": { "$ref": "#/$defs/serviceToggle" },
-        "silverbullet": { "$ref": "#/$defs/serviceToggle" }
+        "silverbullet": { "$ref": "#/$defs/serviceToggle" },
+        "mempalace": { "$ref": "#/$defs/serviceToggle" }
       }
     },
     "machine": {

@@ -51,6 +51,9 @@ func restoreInstanceK8s(ctx context.Context, spec obelisk.Spec, inst obelisk.Ser
 	case "silverbullet":
 		_ = pod
 		return restoreSilverbulletK8s(ctx, inst, dump, opts.KeepWorkloadScaledDown)
+	case "mempalace":
+		_ = pod
+		return restoreMempalaceK8s(ctx, inst, dump, opts.KeepWorkloadScaledDown)
 	default:
 		return fmt.Errorf("unsupported type %q", inst.Type)
 	}

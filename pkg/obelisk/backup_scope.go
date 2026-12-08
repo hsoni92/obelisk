@@ -6,7 +6,7 @@ import (
 )
 
 // Data backup scope: postgres, mysql, mongodb, rustfs, qdrant (not redis, searxng, redpanda, unimeter, bunqueue, browserless, …).
-var BackupDataServiceTypes = []string{"postgres", "mysql", "mongodb", "rustfs", "qdrant", "forgejo", "silverbullet"}
+var BackupDataServiceTypes = []string{"postgres", "mysql", "mongodb", "rustfs", "qdrant", "forgejo", "silverbullet", "mempalace"}
 
 // InstanceBackupPolicyOverride overrides global backup.policy for one instance.
 type InstanceBackupPolicyOverride struct {
@@ -42,7 +42,7 @@ type InstanceBackupView struct {
 // workload is scaled to zero (helper pod + PVC) so data is seeded before the first app start.
 func ServiceTypeUsesOfflineVolumeRestore(typ string) bool {
 	switch strings.ToLower(strings.TrimSpace(typ)) {
-	case "forgejo", "silverbullet":
+	case "forgejo", "silverbullet", "mempalace":
 		return true
 	default:
 		return false
@@ -73,7 +73,7 @@ func BackupMethodForType(typ string) string {
 		return "object-sync"
 	case "qdrant":
 		return "snapshot"
-	case "forgejo", "silverbullet":
+	case "forgejo", "silverbullet", "mempalace":
 		return "volume-archive"
 	default:
 		return ""
