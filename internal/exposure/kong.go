@@ -143,6 +143,7 @@ func kongServiceEqual(a, b kongService) bool {
 		if ra.Name != rb.Name || !stringSliceEqual(ra.Paths, rb.Paths) || !stringSliceEqual(ra.Hosts, rb.Hosts) {
 			return false
 		}
+		// Methods gates the mcp-probe route; without it a method-only change would be missed.
 		if !stringSliceEqual(ra.Protocols, rb.Protocols) || !stringSliceEqual(ra.SNIs, rb.SNIs) || !stringSliceEqual(ra.Methods, rb.Methods) {
 			return false
 		}
@@ -323,7 +324,7 @@ func kongHTTPServiceForInstance(inst obelisk.ServiceInstance) (kongService, bool
 		svc.Routes = append(svc.Routes, kongRoute{
 			Name:         name + "-mcp-probe",
 			Hosts:        hosts,
-			Paths:        []string{"/mcp"},
+			Paths:        []string{"~/mcp$"},
 			Protocols:    []string{"http", "https"},
 			StripPath:    &strip,
 			PreserveHost: &preserve,
@@ -340,7 +341,7 @@ func kongHTTPServiceForInstance(inst obelisk.ServiceInstance) (kongService, bool
 				{
 					Name: "response-transformer",
 					Config: map[string]any{
-						"add": map[string]any{"headers": []string{"Allow: POST"}},
+						"add": map[string]any{"headers": []string{"Allow:POST"}},
 					},
 				},
 			},
