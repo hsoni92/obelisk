@@ -11,6 +11,7 @@ import (
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/controller"
 	"github.com/hsoni92/obelisk/internal/credentials"
+	"github.com/hsoni92/obelisk/internal/deployments"
 	"github.com/hsoni92/obelisk/internal/history"
 	"github.com/hsoni92/obelisk/internal/mailgateway"
 	"github.com/hsoni92/obelisk/internal/mcpgateway"
@@ -37,6 +38,8 @@ type Server struct {
 	statesCache           statesCache
 	historyOnce           sync.Once
 	historyStore          *history.Store
+	deploymentsOnce       sync.Once
+	deploymentsMgr        *deployments.Manager
 	Vitals                *vitals.Store
 	// Connectivity is the gateway peer monitor. Nil on hosts that do not run one.
 	Connectivity *peer.Monitor
@@ -111,6 +114,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/instances/{id}/backups/{backupId}", s.handleDeleteInstanceBackup)
 	mux.HandleFunc("DELETE /api/v1/instances/{id}/backups", s.handleDeleteInstanceBackupForest)
 	mux.HandleFunc("GET /discover/v1/projects/{id}", s.handleDiscoverProject)
+	mux.HandleFunc("GET /api/v1/deployments/registries", s.handleListRegistries)
+	mux.HandleFunc("POST /api/v1/deployments/registries", s.handleCreateRegistry)
+	mux.HandleFunc("DELETE /api/v1/deployments/registries/{id}", s.handleDeleteRegistry)
+	mux.HandleFunc("GET /api/v1/deployments/registries/{id}/images", s.handleListRegistryImages)
+	mux.HandleFunc("GET /api/v1/deployments/registries/{id}/tags", s.handleListRegistryTags)
+	mux.HandleFunc("GET /api/v1/deployments/registries/{id}/inspect", s.handleInspectRegistryImage)
+	mux.HandleFunc("GET /api/v1/deployments", s.handleListDeployments)
+	mux.HandleFunc("POST /api/v1/deployments", s.handleCreateDeployment)
+	mux.HandleFunc("GET /api/v1/deployments/{id}", s.handleGetDeployment)
+	mux.HandleFunc("PATCH /api/v1/deployments/{id}", s.handlePatchDeploymentByID)
+	mux.HandleFunc("DELETE /api/v1/deployments/{id}", s.handleDeleteDeployment)
+	mux.HandleFunc("POST /api/v1/deployments/{id}/check", s.handleCheckDeployment)
+	mux.HandleFunc("POST /api/v1/deployments/{id}/update", s.handleUpdateDeployment)
+	mux.HandleFunc("POST /api/v1/deployments/{id}/rollback", s.handleRollbackDeployment)
+	mux.HandleFunc("GET /api/v1/deployments/{id}/logs", s.handleDeploymentLogs)
 	mux.HandleFunc("GET /api/v1/projects", s.handleListProjects)
 	mux.HandleFunc("POST /api/v1/projects", s.handleCreateProject)
 	mux.HandleFunc("PATCH /api/v1/projects/{id}", s.handlePatchProject)

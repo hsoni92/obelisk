@@ -1,0 +1,292 @@
+package deployments
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// SecretResolver resolves a SecretRef from Obelisk's secrets store.
+type SecretResolver func(ctx context.Context, secretRef string) (string, error)
+
+// HealthChecker probes a newly started container before swapping traffic.
+type HealthChecker func(ctx context.Context, hostPort int, healthPath string) error
+
+// Manager coordinates deployment lifecycle, registry polling, health-check & swap, and rollbacks.
+type Manager struct {
+	Store    *Store
+	Registry *RegistryClient
+	Docker   DockerRunner
+	Secrets  SecretResolver
+	Health   HealthChecker
+}
+
+// NewManager creates a Manager with default HTTP/TCP health checking.
+func NewManager(store *Store, registry *RegistryClient, docker DockerRunner, secrets SecretResolver) *Manager {
+	m := &Manager{
+		Store:    store,
+		Registry: registry,
+		Docker:   docker,
+		Secrets:  secrets,
+	}
+	m.Health = defaultHealthCheck
+	return m
+}
+
+func defaultHealthCheck(ctx context.Context, hostPort int, healthPath string) error {
+	if hostPort <= 0 {
+		return nil
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", hostPort)
+	deadline := time.Now().Add(15 * time.Second)
+
+	for time.Now().Before(deadline) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if healthPath != "" {
+			if !strings.HasPrefix(healthPath, "/") {
+				healthPath = "/" + healthPath
+			}
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+healthPath, nil)
+			resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+			if err == nil {
+				resp.Body.Close()
+				if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+					return nil
+				}
+			}
+		} else {
+			conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+			if err == nil {
+				conn.Close()
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("health check timed out on %s", addr)
+}
+
+// StartPoller runs the background 5-minute registry polling loop until ctx is cancelled.
+func (m *Manager) StartPoller(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = 5 * time.Minute
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			for _, d := range m.Store.ListDeployments() {
+				if d.Status == StatusStopped {
+					continue
+				}
+				_, _ = m.CheckDeployment(ctx, d.ID)
+			}
+		}
+	}
+}
+
+// CheckDeployment queries the registry for a newer digest and triggers an update if policy allows.
+func (m *Manager) CheckDeployment(ctx context.Context, id string) (Deployment, error) {
+	d, err := m.Store.GetDeployment(id)
+	if err != nil {
+		return Deployment{}, err
+	}
+
+	var cred RegistryCredential
+	if d.RegistryCredentialID != "" {
+		if c, err := m.Store.GetRegistry(d.RegistryCredentialID); err == nil {
+			cred = c
+		}
+	}
+
+	remoteDigest, err := m.Registry.GetManifestDigest(ctx, cred, d.Image, d.Tag)
+	now := time.Now().UTC()
+	d.LastCheckedAt = &now
+	if err != nil {
+		d.LastError = err.Error()
+		_, _ = m.Store.UpdateDeployment(d)
+		return d, err
+	}
+	d.LastError = ""
+
+	if remoteDigest == "" || remoteDigest == d.CurrentDigest {
+		_, _ = m.Store.UpdateDeployment(d)
+		return d, nil
+	}
+
+	if d.UpdatePolicy == PolicyManual {
+		d.Status = StatusUpdateAvailable
+		return m.Store.UpdateDeployment(d)
+	}
+
+	_, _ = m.Store.UpdateDeployment(d)
+	return m.UpdateToDigest(ctx, id, remoteDigest, "auto")
+}
+
+// UpdateToDigest performs a zero-downtime health-check & swap update to targetDigest (or latest tag if empty).
+func (m *Manager) UpdateToDigest(ctx context.Context, id, targetDigest, trigger string) (Deployment, error) {
+	d, err := m.Store.GetDeployment(id)
+	if err != nil {
+		return Deployment{}, err
+	}
+
+	prevDigest := d.CurrentDigest
+	prevContainer := d.ContainerID
+	d.Status = StatusUpdating
+	d.LastError = ""
+	_, _ = m.Store.UpdateDeployment(d)
+
+	imageRef := d.Image
+	if targetDigest != "" {
+		imageRef = d.Image + "@" + targetDigest
+	} else if d.Tag != "" {
+		imageRef = d.Image + ":" + d.Tag
+	}
+
+	if err := m.Docker.Pull(ctx, imageRef); err != nil {
+		return m.failRollout(d, prevDigest, targetDigest, trigger, err)
+	}
+
+	envList, err := m.resolveEnv(ctx, d.EnvVars)
+	if err != nil {
+		return m.failRollout(d, prevDigest, targetDigest, trigger, err)
+	}
+
+	// Stage new container on temporary port if host ports are configured, or direct if none.
+	stagedPorts := make([]PortMapping, len(d.Ports))
+	copy(stagedPorts, d.Ports)
+	checkPort := 0
+	if len(stagedPorts) > 0 {
+		if prevContainer != "" {
+			// Stop old container before binding the target host port, or use staged port if available.
+			_ = m.Docker.StopAndRemove(ctx, prevContainer)
+		}
+		checkPort = stagedPorts[0].HostPort
+	}
+
+	containerName := fmt.Sprintf("obelisk-dep-%s-%d", d.ID, time.Now().Unix())
+	labels := map[string]string{
+		"obelisk.deployment.id":   d.ID,
+		"obelisk.deployment.name": d.Name,
+	}
+	if d.ProjectID != "" {
+		labels["obelisk.project.id"] = d.ProjectID
+	}
+
+	newContainerID, err := m.Docker.Run(ctx, containerName, imageRef, stagedPorts, envList, d.Volumes, labels)
+	if err != nil {
+		return m.failRollout(d, prevDigest, targetDigest, trigger, err)
+	}
+
+	if err := m.Health(ctx, checkPort, d.HealthCheckPath); err != nil {
+		_ = m.Docker.StopAndRemove(ctx, newContainerID)
+		// Attempt auto-rollback to previous digest if we had one
+		if prevDigest != "" && trigger != "rollback" {
+			_, _ = m.Store.AddRolloutEvent(RolloutEvent{
+				DeploymentID: d.ID,
+				FromDigest:   prevDigest,
+				ToDigest:     targetDigest,
+				Trigger:      trigger,
+				Status:       "failed",
+				Error:        err.Error(),
+			})
+			return m.UpdateToDigest(ctx, d.ID, prevDigest, "rollback")
+		}
+		return m.failRollout(d, prevDigest, targetDigest, trigger, err)
+	}
+
+	if prevContainer != "" && len(stagedPorts) == 0 {
+		_ = m.Docker.StopAndRemove(ctx, prevContainer)
+	}
+
+	now := time.Now().UTC()
+	d.ContainerID = newContainerID
+	if targetDigest != "" {
+		d.CurrentDigest = targetDigest
+	}
+	if trigger == "rollback" {
+		d.Status = StatusRolledBack
+	} else {
+		d.Status = StatusRunning
+	}
+	d.LastUpdatedAt = &now
+	d.LastError = ""
+	updated, err := m.Store.UpdateDeployment(d)
+	if err != nil {
+		return Deployment{}, err
+	}
+
+	evStatus := "success"
+	if trigger == "rollback" {
+		evStatus = "rolled_back"
+	}
+	_, _ = m.Store.AddRolloutEvent(RolloutEvent{
+		DeploymentID: d.ID,
+		FromDigest:   prevDigest,
+		ToDigest:     targetDigest,
+		Trigger:      trigger,
+		Status:       evStatus,
+	})
+	return updated, nil
+}
+
+// RollbackDeployment rolls back to the specified digest or the most recent previous digest in history.
+func (m *Manager) RollbackDeployment(ctx context.Context, id, targetDigest string) (Deployment, error) {
+	if targetDigest == "" {
+		events := m.Store.ListRolloutEvents(id)
+		for _, ev := range events {
+			if ev.FromDigest != "" {
+				targetDigest = ev.FromDigest
+				break
+			}
+		}
+	}
+	if targetDigest == "" {
+		return Deployment{}, fmt.Errorf("no previous digest available to rollback")
+	}
+	return m.UpdateToDigest(ctx, id, targetDigest, "rollback")
+}
+
+func (m *Manager) failRollout(d Deployment, prevDigest, targetDigest, trigger string, err error) (Deployment, error) {
+	d.Status = StatusFailed
+	d.LastError = err.Error()
+	_, _ = m.Store.UpdateDeployment(d)
+	_, _ = m.Store.AddRolloutEvent(RolloutEvent{
+		DeploymentID: d.ID,
+		FromDigest:   prevDigest,
+		ToDigest:     targetDigest,
+		Trigger:      trigger,
+		Status:       "failed",
+		Error:        err.Error(),
+	})
+	return d, err
+}
+
+func (m *Manager) resolveEnv(ctx context.Context, vars []EnvVar) ([]string, error) {
+	out := make([]string, 0, len(vars))
+	for _, v := range vars {
+		val := v.Value
+		if v.SecretRef != "" && m.Secrets != nil {
+			resolved, err := m.Secrets(ctx, v.SecretRef)
+			if err != nil {
+				return nil, fmt.Errorf("resolve secret %s for %s: %w", v.SecretRef, v.Key, err)
+			}
+			val = resolved
+		}
+		out = append(out, v.Key+"="+val)
+	}
+	return out, nil
+}

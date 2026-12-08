@@ -1,0 +1,365 @@
+package adminapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/hsoni92/obelisk/internal/deployments"
+)
+
+func (s *Server) deploymentsManager() (*deployments.Manager, error) {
+	var initErr error
+	s.deploymentsOnce.Do(func() {
+		dir := filepath.Dir(s.ConfigPath)
+		if dir == "" || dir == "." {
+			dir = os.TempDir()
+		}
+		store, err := deployments.NewStore(filepath.Join(dir, "deployments.json"))
+		if err != nil {
+			initErr = err
+			return
+		}
+		s.deploymentsMgr = deployments.NewManager(
+			store,
+			deployments.NewRegistryClient(),
+			&deployments.CLIDockerRunner{},
+			nil,
+		)
+	})
+	if initErr != nil {
+		return nil, initErr
+	}
+	if s.deploymentsMgr == nil {
+		return nil, errors.New("deployments manager unavailable")
+	}
+	return s.deploymentsMgr, nil
+}
+
+func writeDeployJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) handleListRegistries(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	regs := mgr.Store.ListRegistries()
+	out := make([]deployments.RegistryCredential, len(regs))
+	for i, reg := range regs {
+		out[i] = reg.Redacted()
+	}
+	writeDeployJSON(w, http.StatusOK, map[string]any{"registries": out})
+}
+
+func (s *Server) handleCreateRegistry(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	var req deployments.RegistryCredential
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if req.Name == "" || req.Provider == "" || req.Username == "" || req.Token == "" {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "name, provider, username, and token are required"})
+		return
+	}
+	created, err := mgr.Store.CreateRegistry(req)
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusCreated, created.Redacted())
+}
+
+func (s *Server) handleDeleteRegistry(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	id := r.PathValue("id")
+	if err := mgr.Store.DeleteRegistry(id); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, deployments.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeDeployJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleListRegistryImages(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	cred, err := mgr.Store.GetRegistry(r.PathValue("id"))
+	if err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "registry not found"})
+		return
+	}
+	images, err := mgr.Registry.ListImages(r.Context(), cred)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, map[string]any{"images": images})
+}
+
+func (s *Server) handleListRegistryTags(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	cred, err := mgr.Store.GetRegistry(r.PathValue("id"))
+	if err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "registry not found"})
+		return
+	}
+	image := strings.TrimSpace(r.URL.Query().Get("image"))
+	if image == "" {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "image query param required"})
+		return
+	}
+	tags, err := mgr.Registry.ListTags(r.Context(), cred, image)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, map[string]any{"tags": tags})
+}
+
+func (s *Server) handleInspectRegistryImage(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	cred, err := mgr.Store.GetRegistry(r.PathValue("id"))
+	if err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "registry not found"})
+		return
+	}
+	image := strings.TrimSpace(r.URL.Query().Get("image"))
+	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
+	if image == "" {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "image query param required"})
+		return
+	}
+	info, err := mgr.Registry.InspectImage(r.Context(), cred, image, tag)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, map[string]any{"deployments": mgr.Store.ListDeployments()})
+}
+
+func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	var req deployments.Deployment
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if req.Name == "" || req.Image == "" {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "name and image are required"})
+		return
+	}
+	created, err := mgr.Store.CreateDeployment(req)
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	// Kick off initial pull & start asynchronously so creation returns immediately.
+	go func(id string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		_, _ = mgr.UpdateToDigest(ctx, id, "", "manual")
+	}(created.ID)
+
+	writeDeployJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	id := r.PathValue("id")
+	dep, err := mgr.Store.GetDeployment(id)
+	if err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
+		return
+	}
+	rollouts := mgr.Store.ListRolloutEvents(id)
+	writeDeployJSON(w, http.StatusOK, map[string]any{
+		"deployment": dep,
+		"rollouts":   rollouts,
+	})
+}
+
+func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	id := r.PathValue("id")
+	existing, err := mgr.Store.GetDeployment(id)
+	if err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
+		return
+	}
+	var patch struct {
+		Tag             *string                  `json:"tag"`
+		UpdatePolicy    *deployments.UpdatePolicy `json:"update_policy"`
+		HealthCheckPath *string                  `json:"health_check_path"`
+		AutoExpose      *bool                    `json:"auto_expose"`
+		ProjectID       *string                  `json:"project_id"`
+		EnvVars         []deployments.EnvVar     `json:"env_vars"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if patch.Tag != nil {
+		existing.Tag = *patch.Tag
+	}
+	if patch.UpdatePolicy != nil {
+		existing.UpdatePolicy = *patch.UpdatePolicy
+	}
+	if patch.HealthCheckPath != nil {
+		existing.HealthCheckPath = *patch.HealthCheckPath
+	}
+	if patch.AutoExpose != nil {
+		existing.AutoExpose = *patch.AutoExpose
+	}
+	if patch.ProjectID != nil {
+		existing.ProjectID = *patch.ProjectID
+	}
+	if patch.EnvVars != nil {
+		existing.EnvVars = patch.EnvVars
+	}
+	updated, err := mgr.Store.UpdateDeployment(existing)
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleDeleteDeployment(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	id := r.PathValue("id")
+	if dep, err := mgr.Store.GetDeployment(id); err == nil && dep.ContainerID != "" {
+		_ = mgr.Docker.StopAndRemove(r.Context(), dep.ContainerID)
+	}
+	if err := mgr.Store.DeleteDeployment(id); err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleCheckDeployment(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	dep, err := mgr.CheckDeployment(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, dep)
+}
+
+func (s *Server) handleUpdateDeployment(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	dep, err := mgr.UpdateToDigest(r.Context(), r.PathValue("id"), "", "manual")
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, dep)
+}
+
+func (s *Server) handleRollbackDeployment(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	var body struct {
+		TargetDigest string `json:"target_digest"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	dep, err := mgr.RollbackDeployment(r.Context(), r.PathValue("id"), body.TargetDigest)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, dep)
+}
+
+func (s *Server) handleDeploymentLogs(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	dep, err := mgr.Store.GetDeployment(r.PathValue("id"))
+	if err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
+		return
+	}
+	if dep.ContainerID == "" {
+		writeDeployJSON(w, http.StatusOK, map[string]string{"logs": ""})
+		return
+	}
+	logs, err := mgr.Docker.Logs(r.Context(), dep.ContainerID, 150)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, map[string]string{"logs": logs})
+}
