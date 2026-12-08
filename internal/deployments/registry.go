@@ -88,6 +88,115 @@ func (c *RegistryClient) fetchBearerToken(ctx context.Context, cred RegistryCred
 	return parsed.AccessToken, nil
 }
 
+// RegistryIdentity holds auto-fetched account metadata for a registry credential.
+type RegistryIdentity struct {
+	Username string `json:"username"`
+	Email    string `json:"email,omitempty"`
+	Name     string `json:"name,omitempty"`
+}
+
+func (c *RegistryClient) fetchDockerHubJWT(ctx context.Context, username, token string) (string, error) {
+	payload, err := json.Marshal(map[string]string{
+		"username": username,
+		"password": token,
+	})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://hub.docker.com/v2/users/login", strings.NewReader(string(payload)))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return "", fmt.Errorf("dockerhub login failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var parsed struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return "", err
+	}
+	if parsed.Token == "" {
+		return "", fmt.Errorf("dockerhub login returned empty token")
+	}
+	return parsed.Token, nil
+}
+
+// ResolveIdentity validates the credential and auto-fetches username, email, and display name.
+func (c *RegistryClient) ResolveIdentity(ctx context.Context, provider RegistryProvider, username, token string) (RegistryIdentity, error) {
+	if token == "" {
+		return RegistryIdentity{}, fmt.Errorf("token is required")
+	}
+	if provider == ProviderGHCR {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/user", nil)
+		if err != nil {
+			return RegistryIdentity{}, err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Accept", "application/vnd.github+json")
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			return RegistryIdentity{}, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return RegistryIdentity{}, fmt.Errorf("github user lookup failed (%d)", resp.StatusCode)
+		}
+		var u struct {
+			Login string `json:"login"`
+			Email string `json:"email"`
+			Name  string `json:"name"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&u); err != nil {
+			return RegistryIdentity{}, err
+		}
+		if u.Login == "" {
+			return RegistryIdentity{}, fmt.Errorf("github user lookup returned empty login")
+		}
+		return RegistryIdentity{Username: u.Login, Email: u.Email, Name: u.Name}, nil
+	}
+
+	if username == "" {
+		return RegistryIdentity{}, fmt.Errorf("username is required for dockerhub")
+	}
+	jwt, err := c.fetchDockerHubJWT(ctx, username, token)
+	if err != nil {
+		return RegistryIdentity{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://hub.docker.com/v2/user/", nil)
+	if err != nil {
+		return RegistryIdentity{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+jwt)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return RegistryIdentity{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return RegistryIdentity{}, fmt.Errorf("dockerhub user lookup failed (%d)", resp.StatusCode)
+	}
+	var u struct {
+		Username      string `json:"username"`
+		FullName      string `json:"full_name"`
+		GravatarEmail string `json:"gravatar_email"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&u); err != nil {
+		return RegistryIdentity{}, err
+	}
+	if u.Username == "" {
+		u.Username = username
+	}
+	return RegistryIdentity{Username: u.Username, Email: u.GravatarEmail, Name: u.FullName}, nil
+}
+
 // ListImages lists repositories accessible by the credential.
 func (c *RegistryClient) ListImages(ctx context.Context, cred RegistryCredential) ([]string, error) {
 	if cred.Provider == ProviderGHCR {
@@ -137,8 +246,11 @@ func (c *RegistryClient) ListImages(ctx context.Context, cred RegistryCredential
 		return nil, err
 	}
 	if cred.Token != "" {
-		basic := base64.StdEncoding.EncodeToString([]byte(cred.Username + ":" + cred.Token))
-		req.Header.Set("Authorization", "Basic "+basic)
+		jwt, err := c.fetchDockerHubJWT(ctx, cred.Username, cred.Token)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+jwt)
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

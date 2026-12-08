@@ -3,6 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 interface RegistryCredential {
   id: string;
@@ -121,6 +128,26 @@ export default function DeploymentsPage() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const handleResolveRegistry = async () => {
+    if (!regToken) return;
+    const res = await fetch("/api/v1/deployments/registries/resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider: regProvider,
+        username: regUser,
+        token: regToken,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.username && !regUser) setRegUser(data.username);
+      if (!regName && (data.username || regUser)) {
+        setRegName(`${regProvider} (${data.username || regUser})`);
+      }
+    }
+  };
 
   const handleCreateRegistry = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -365,27 +392,30 @@ export default function DeploymentsPage() {
               <div className="grid grid-cols-2 gap-2">
                 <input
                   className="rounded border px-3 py-2 text-sm bg-background"
-                  placeholder="Label (e.g. Personal GHCR)"
+                  placeholder="Label (optional, auto-filled)"
                   value={regName}
                   onChange={(e) => setRegName(e.target.value)}
-                  required
                 />
-                <select
-                  className="rounded border px-3 py-2 text-sm bg-background"
+                <Select
                   value={regProvider}
-                  onChange={(e) => setRegProvider(e.target.value as "ghcr" | "dockerhub")}
+                  onValueChange={(v) => setRegProvider(v as "ghcr" | "dockerhub")}
                 >
-                  <option value="ghcr">GHCR (ghcr.io)</option>
-                  <option value="dockerhub">Docker Hub</option>
-                </select>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ghcr">GHCR (ghcr.io)</SelectItem>
+                    <SelectItem value="dockerhub">Docker Hub</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <input
                   className="rounded border px-3 py-2 text-sm bg-background"
-                  placeholder="Username"
+                  placeholder={regProvider === "ghcr" ? "Username (auto-fetched from PAT)" : "Username"}
                   value={regUser}
                   onChange={(e) => setRegUser(e.target.value)}
-                  required
+                  required={regProvider === "dockerhub"}
                 />
                 <input
                   type="password"
@@ -393,6 +423,7 @@ export default function DeploymentsPage() {
                   placeholder="PAT / Access Token"
                   value={regToken}
                   onChange={(e) => setRegToken(e.target.value)}
+                  onBlur={() => void handleResolveRegistry()}
                   required
                 />
               </div>
@@ -440,49 +471,58 @@ export default function DeploymentsPage() {
                 onChange={(e) => setDepName(e.target.value)}
                 required
               />
-              <select
-                className="w-full rounded border px-3 py-2 text-sm bg-background"
-                value={depRegId}
-                onChange={(e) => void onSelectRegistry(e.target.value)}
+              <Select
+                value={depRegId || "__public__"}
+                onValueChange={(v) => void onSelectRegistry(v === "__public__" ? "" : v)}
               >
-                <option value="">Public / No Registry Credential</option>
-                {registries.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name} ({r.provider})
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Public / No Registry Credential" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__public__">Public / No Registry Credential</SelectItem>
+                  {registries.map((r) => (
+                    <SelectItem key={r.id} value={r.id}>
+                      {r.name} ({r.provider})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
               {images.length > 0 ? (
                 <div className="grid grid-cols-3 gap-2">
-                  <select
-                    className="col-span-2 rounded border px-3 py-2 text-sm bg-background"
-                    value={depImage}
-                    onChange={(e) => void onSelectImage(e.target.value)}
-                    required
-                  >
-                    <option value="">Select image...</option>
-                    {images.map((img) => (
-                      <option key={img} value={img}>
-                        {img}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className="rounded border px-3 py-2 text-sm bg-background"
-                    value={depTag}
-                    onChange={(e) => setDepTag(e.target.value)}
-                  >
-                    {tags.length > 0 ? (
-                      tags.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))
-                    ) : (
-                      <option value="latest">latest</option>
-                    )}
-                  </select>
+                  <div className="col-span-2">
+                    <Select
+                      value={depImage}
+                      onValueChange={(v) => void onSelectImage(v)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Select image..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {images.map((img) => (
+                          <SelectItem key={img} value={img}>
+                            {img}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Select value={depTag} onValueChange={setDepTag}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Tag" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {tags.length > 0 ? (
+                        tags.map((t) => (
+                          <SelectItem key={t} value={t}>
+                            {t}
+                          </SelectItem>
+                        ))
+                      ) : (
+                        <SelectItem value="latest">latest</SelectItem>
+                      )}
+                    </SelectContent>
+                  </Select>
                 </div>
               ) : (
                 <div className="grid grid-cols-3 gap-2">
@@ -530,15 +570,19 @@ export default function DeploymentsPage() {
               </div>
 
               <div className="grid grid-cols-2 gap-2 items-center">
-                <select
-                  className="rounded border px-3 py-2 text-sm bg-background"
+                <Select
                   value={depPolicy}
-                  onChange={(e) => setDepPolicy(e.target.value as "auto_digest" | "semver" | "manual")}
+                  onValueChange={(v) => setDepPolicy(v as "auto_digest" | "semver" | "manual")}
                 >
-                  <option value="auto_digest">Auto-Update (Digest)</option>
-                  <option value="semver">Semver</option>
-                  <option value="manual">Manual / Notify Only</option>
-                </select>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto_digest">Auto-Update (Digest)</SelectItem>
+                    <SelectItem value="semver">Semver</SelectItem>
+                    <SelectItem value="manual">Manual / Notify Only</SelectItem>
+                  </SelectContent>
+                </Select>
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
