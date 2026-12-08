@@ -6,6 +6,7 @@ import {
   menuLabelClass,
   menuSeparatorClass,
 } from "@/components/ui/radix-styles";
+import { menuText } from "@/components/ui/menu-text";
 import { cn } from "@/lib/utils";
 import * as MenubarPrimitive from "radix-ui/menubar";
 import * as React from "react";
@@ -69,12 +70,14 @@ const MenubarItem = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof MenubarPrimitive.Item> & {
     inset?: boolean;
   }
->(({ className, inset, ...props }, ref) => (
+>(({ className, inset, children, ...props }, ref) => (
   <MenubarPrimitive.Item
     ref={ref}
     className={cn(menuItemClass, inset && "pl-8", className)}
     {...props}
-  />
+  >
+    {menuText(children)}
+  </MenubarPrimitive.Item>
 ));
 MenubarItem.displayName = MenubarPrimitive.Item.displayName;
 

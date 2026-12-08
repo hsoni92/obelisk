@@ -77,7 +77,7 @@ const SelectContent = React.forwardRef<
         popoverContentClass,
         "max-h-72",
         position === "popper" &&
-          "w-[var(--radix-select-trigger-width)] data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1",
+          "w-max min-w-[var(--radix-select-trigger-width)] max-w-[min(26rem,calc(100vw-2rem))] data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1",
         className,
       )}
       {...props}
@@ -109,7 +109,7 @@ const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex w-full cursor-pointer select-none items-center rounded-xl py-2 pl-3 pr-8 text-sm outline-none",
+      "relative flex w-full min-w-0 cursor-pointer select-none items-center whitespace-nowrap rounded-xl py-2 pl-3 pr-8 text-sm outline-none",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       "data-[highlighted]:bg-muted",
       focusRingClass,
@@ -122,7 +122,9 @@ const SelectItem = React.forwardRef<
         <Check className="size-3.5 text-foreground" />
       </SelectPrimitive.ItemIndicator>
     </span>
-    <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+    <SelectPrimitive.ItemText>
+      <span className="block truncate">{children}</span>
+    </SelectPrimitive.ItemText>
   </SelectPrimitive.Item>
 ));
 SelectItem.displayName = SelectPrimitive.Item.displayName;

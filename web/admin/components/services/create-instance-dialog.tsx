@@ -14,10 +14,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { ServicePicker, type ServiceOption } from "@/components/services/service-picker";
 import { Label } from "@/components/ui/label";
-import { RadioGroup } from "@/components/ui/radio-group";
-import { cn } from "@/lib/utils";
-import * as RadioGroupPrimitive from "radix-ui/radio-group";
 import { SelectField } from "@/components/ui/select";
 import type { CreateInstanceFromBackupResult, ServiceInstance } from "@/lib/api";
 import { useGetBackupCatalogQuery } from "@/lib/api";
@@ -25,7 +23,6 @@ import { relativeTime } from "@/lib/overview-series";
 import { toast } from "@/lib/toast";
 import {
   AlertTriangle,
-  Check,
   CheckCircle2,
   Database,
   Box,
@@ -35,8 +32,6 @@ import {
   Radio,
   Search,
   Server,
-  ShieldCheck,
-  X,
   Activity,
   ListOrdered,
   Globe,
@@ -99,6 +94,11 @@ const TYPES: {
   { id: "victorialogs", label: "VictoriaLogs", desc: "Centralized logs with per-app org/project tenants. Default 7d and 2GiB retention.", category: "Vector & search", icon: ScrollText },
 ];
 
+const SERVICE_OPTIONS: ServiceOption[] = TYPES.map((t) => ({
+  ...t,
+  dr: BACKUP_RESTORE_TYPES.includes(t.id),
+}));
+
 export type CreateInstanceInput = {
   type: InstanceType;
   name: string;
@@ -154,7 +154,6 @@ function CreateInstanceBody({
 }) {
   const [type, setType] = React.useState<InstanceType>("postgres");
   const [name, setName] = React.useState("");
-  const [query, setQuery] = React.useState("");
   const [bootstrap, setBootstrap] = React.useState(false);
   const [sourceKey, setSourceKey] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
@@ -167,17 +166,6 @@ function CreateInstanceBody({
 
   const bootstrapEligible = BACKUP_RESTORE_TYPES.includes(type);
   const selectedType = TYPES.find((t) => t.id === type);
-  const grouped = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const match = (t: (typeof TYPES)[number]) =>
-      !q ||
-      `${t.label} ${t.id} ${t.desc} ${t.category}`.toLowerCase().includes(q);
-    return CATEGORY_ORDER.map((category) => ({
-      category,
-      items: TYPES.filter((t) => t.category === category && match(t)),
-    })).filter((g) => g.items.length > 0);
-  }, [query]);
-
   const backupSources = React.useMemo(() => {
     if (!bootstrapEligible || !catalog?.rows) return [];
     return catalog.rows
@@ -339,63 +327,18 @@ function CreateInstanceBody({
           <DialogBody className="space-y-8 px-8 py-6">
             <section aria-labelledby="step-service">
               <StepTitle n={1} id="step-service" title="Choose a service" />
-              <div className="mt-4 flex h-10 items-center gap-2 rounded-full bg-muted px-4 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
-                <Search className="size-3.5 shrink-0" aria-hidden />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search services, e.g. vector, queue, S3…"
-                  aria-label="Search services"
-                  className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              <div className="mt-4">
+                <ServicePicker
+                  value={type}
+                  options={SERVICE_OPTIONS}
+                  categoryOrder={CATEGORY_ORDER}
+                  onChange={(v) => {
+                    setType(v as InstanceType);
+                    setBootstrap(false);
+                    setSourceKey("");
+                  }}
                 />
-                {query ? (
-                  <button
-                    type="button"
-                    aria-label="Clear search"
-                    onClick={() => setQuery("")}
-                    className="flex size-6 items-center justify-center rounded-full hover:bg-card hover:text-foreground"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                ) : null}
               </div>
-
-              <RadioGroup
-                value={type}
-                onValueChange={(v) => {
-                  setType(v as InstanceType);
-                  setBootstrap(false);
-                  setSourceKey("");
-                }}
-                aria-label="Service type"
-                className="mt-5 gap-6"
-              >
-                {grouped.map((g) => (
-                  <div key={g.category}>
-                    <p className="mb-2.5 flex items-center gap-2 text-eyebrow text-muted-foreground">
-                      {g.category}
-                      <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums">
-                        {g.items.length}
-                      </span>
-                    </p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {g.items.map((t) => (
-                        <ServiceTile key={t.id} t={t} selected={t.id === type} />
-                      ))}
-                    </div>
-                  </div>
-                ))}
-                {grouped.length === 0 ? (
-                  <div className="flex flex-col items-center gap-2 rounded-2xl bg-muted/60 px-4 py-10 text-center">
-                    <Search className="size-5 text-muted-foreground" aria-hidden />
-                    <p className="text-sm font-medium">No service matches “{query}”</p>
-                    <Button type="button" size="sm" variant="outline" onClick={() => setQuery("")}>
-                      Clear search
-                    </Button>
-                  </div>
-                ) : null}
-              </RadioGroup>
             </section>
 
             <section aria-labelledby="step-details">
@@ -495,55 +438,6 @@ function StepTitle({ n, id, title }: { n: number; id: string; title: string }) {
       </span>
       {title}
     </h3>
-  );
-}
-
-function ServiceTile({ t, selected }: { t: (typeof TYPES)[number]; selected: boolean }) {
-  const Icon = t.icon;
-  const dr = BACKUP_RESTORE_TYPES.includes(t.id);
-  return (
-    <RadioGroupPrimitive.Item
-      value={t.id}
-      className={cn(
-        "group relative flex items-start gap-3 rounded-2xl p-4 text-left outline-none ring-1 transition-[background-color,box-shadow]",
-        "focus-visible:ring-2 focus-visible:ring-ring",
-        selected
-          ? "bg-muted ring-2 ring-ink"
-          : "bg-card ring-border hover:-translate-y-px hover:bg-muted/50 hover:shadow-rb-1",
-      )}
-    >
-      <span
-        className={cn(
-          "flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors",
-          selected ? "bg-ink text-ink-foreground" : "bg-muted text-muted-foreground group-hover:text-foreground",
-        )}
-      >
-        <Icon className="size-5" aria-hidden />
-      </span>
-      <span className="min-w-0 flex-1 pr-6">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-sm font-medium">{t.label}</span>
-          {dr ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-success-tint px-1.5 py-0.5 text-[10px] font-medium text-success">
-              <ShieldCheck className="size-3" aria-hidden />
-              DR backups
-            </span>
-          ) : null}
-        </span>
-        <span className="mt-1 block text-metadata leading-relaxed text-muted-foreground">
-          {t.desc}
-        </span>
-      </span>
-      <span
-        aria-hidden
-        className={cn(
-          "absolute right-3 top-3 flex size-5 items-center justify-center rounded-full transition-[transform,background-color]",
-          selected ? "scale-100 bg-ink text-ink-foreground" : "scale-90 bg-transparent ring-1 ring-border",
-        )}
-      >
-        {selected ? <Check className="size-3" strokeWidth={3} /> : null}
-      </span>
-    </RadioGroupPrimitive.Item>
   );
 }
 

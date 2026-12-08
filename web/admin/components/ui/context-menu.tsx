@@ -6,6 +6,7 @@ import {
   menuLabelClass,
   menuSeparatorClass,
 } from "@/components/ui/radix-styles";
+import { menuText } from "@/components/ui/menu-text";
 import { cn } from "@/lib/utils";
 import * as ContextMenuPrimitive from "radix-ui/context-menu";
 import * as React from "react";
@@ -28,7 +29,7 @@ const ContextMenuSubTrigger = React.forwardRef<
     className={cn(menuItemClass, inset && "pl-8", className)}
     {...props}
   >
-    {children}
+    {menuText(children)}
   </ContextMenuPrimitive.SubTrigger>
 ));
 ContextMenuSubTrigger.displayName = ContextMenuPrimitive.SubTrigger.displayName;
@@ -64,12 +65,14 @@ const ContextMenuItem = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof ContextMenuPrimitive.Item> & {
     inset?: boolean;
   }
->(({ className, inset, ...props }, ref) => (
+>(({ className, inset, children, ...props }, ref) => (
   <ContextMenuPrimitive.Item
     ref={ref}
     className={cn(menuItemClass, inset && "pl-8", className)}
     {...props}
-  />
+  >
+    {menuText(children)}
+  </ContextMenuPrimitive.Item>
 ));
 ContextMenuItem.displayName = ContextMenuPrimitive.Item.displayName;
 
@@ -83,7 +86,7 @@ const ContextMenuCheckboxItem = React.forwardRef<
     checked={checked}
     {...props}
   >
-    {children}
+    {menuText(children)}
   </ContextMenuPrimitive.CheckboxItem>
 ));
 ContextMenuCheckboxItem.displayName =
