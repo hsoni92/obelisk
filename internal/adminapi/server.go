@@ -121,6 +121,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /discover/v1/projects/{id}", s.handleDiscoverProject)
 	mux.HandleFunc("GET /api/v1/deployments/registries", s.handleListRegistries)
 	mux.HandleFunc("POST /api/v1/deployments/registries", s.handleCreateRegistry)
+	mux.HandleFunc("POST /api/v1/deployments/registries/resolve", s.handleResolveRegistry)
 	mux.HandleFunc("DELETE /api/v1/deployments/registries/{id}", s.handleDeleteRegistry)
 	mux.HandleFunc("GET /api/v1/deployments/registries/{id}/images", s.handleListRegistryImages)
 	mux.HandleFunc("GET /api/v1/deployments/registries/{id}/tags", s.handleListRegistryTags)

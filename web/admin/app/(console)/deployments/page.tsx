@@ -122,6 +122,26 @@ export default function DeploymentsPage() {
     void loadAll();
   }, [loadAll]);
 
+  const handleResolveRegistry = async () => {
+    if (!regToken) return;
+    const res = await fetch("/api/v1/deployments/registries/resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider: regProvider,
+        username: regUser,
+        token: regToken,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.username && !regUser) setRegUser(data.username);
+      if (!regName && (data.username || regUser)) {
+        setRegName(`${regProvider} (${data.username || regUser})`);
+      }
+    }
+  };
+
   const handleCreateRegistry = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = await fetch("/api/v1/deployments/registries", {
@@ -365,10 +385,9 @@ export default function DeploymentsPage() {
               <div className="grid grid-cols-2 gap-2">
                 <input
                   className="rounded border px-3 py-2 text-sm bg-background"
-                  placeholder="Label (e.g. Personal GHCR)"
+                  placeholder="Label (optional, auto-filled)"
                   value={regName}
                   onChange={(e) => setRegName(e.target.value)}
-                  required
                 />
                 <select
                   className="rounded border px-3 py-2 text-sm bg-background"
@@ -382,10 +401,10 @@ export default function DeploymentsPage() {
               <div className="grid grid-cols-2 gap-2">
                 <input
                   className="rounded border px-3 py-2 text-sm bg-background"
-                  placeholder="Username"
+                  placeholder={regProvider === "ghcr" ? "Username (auto-fetched from PAT)" : "Username"}
                   value={regUser}
                   onChange={(e) => setRegUser(e.target.value)}
-                  required
+                  required={regProvider === "dockerhub"}
                 />
                 <input
                   type="password"
@@ -393,6 +412,7 @@ export default function DeploymentsPage() {
                   placeholder="PAT / Access Token"
                   value={regToken}
                   onChange={(e) => setRegToken(e.target.value)}
+                  onBlur={() => void handleResolveRegistry()}
                   required
                 />
               </div>

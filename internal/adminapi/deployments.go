@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -72,9 +73,20 @@ func (s *Server) handleCreateRegistry(w http.ResponseWriter, r *http.Request) {
 		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
-	if req.Name == "" || req.Provider == "" || req.Username == "" || req.Token == "" {
-		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "name, provider, username, and token are required"})
+	if req.Provider == "" || req.Token == "" {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "provider and token are required"})
 		return
+	}
+	if req.Username == "" {
+		id, err := mgr.Registry.ResolveIdentity(r.Context(), req.Provider, req.Username, req.Token)
+		if err != nil {
+			writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		req.Username = id.Username
+	}
+	if req.Name == "" {
+		req.Name = fmt.Sprintf("%s (%s)", req.Provider, req.Username)
 	}
 	created, err := mgr.Store.CreateRegistry(req)
 	if err != nil {
@@ -82,6 +94,29 @@ func (s *Server) handleCreateRegistry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeDeployJSON(w, http.StatusCreated, created.Redacted())
+}
+
+func (s *Server) handleResolveRegistry(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	var req struct {
+		Provider deployments.RegistryProvider `json:"provider"`
+		Username string                       `json:"username"`
+		Token    string                       `json:"token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	id, err := mgr.Registry.ResolveIdentity(r.Context(), req.Provider, req.Username, req.Token)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, id)
 }
 
 func (s *Server) handleDeleteRegistry(w http.ResponseWriter, r *http.Request) {
