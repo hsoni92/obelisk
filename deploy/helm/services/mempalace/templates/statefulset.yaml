@@ -15,6 +15,22 @@ spec:
     spec:
       securityContext:
         fsGroup: 1000
+      # Chroma is created by a mine run; serve reports "Chroma database missing" until then.
+      # Mining an empty dir initializes the palace without filing any drawers. Idempotent.
+      initContainers:
+        - name: palace-init
+          image: {{ .Values.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          command:
+            - sh
+            - -c
+            - >-
+              test -f /data/.config/mempalace/palace/chroma.sqlite3 ||
+              (mkdir -p /tmp/palace-seed &&
+              mempalace --palace /data/.config/mempalace/palace mine /tmp/palace-seed)
+          volumeMounts:
+            - name: data
+              mountPath: /data
       containers:
         - name: mempalace
           image: {{ .Values.image }}
