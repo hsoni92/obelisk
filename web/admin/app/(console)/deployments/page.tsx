@@ -97,7 +97,7 @@ export default function DeploymentsPage() {
   const [depTag, setDepTag] = useState("latest");
   const [depPolicy, setDepPolicy] = useState<"auto_digest" | "semver" | "manual">("auto_digest");
   const [depHealthPath, setDepHealthPath] = useState("/healthz");
-  const [depHostPort, setDepHostPort] = useState("8080");
+  const [depHostPort, setDepHostPort] = useState("18080");
   const [depContainerPort, setDepContainerPort] = useState("8080");
   const [depEnvText, setDepEnvText] = useState("");
   const [depAutoExpose, setDepAutoExpose] = useState(true);

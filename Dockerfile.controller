@@ -17,6 +17,7 @@ FROM debian:bookworm-slim
 ARG TARGETARCH
 ARG HELM_VERSION=v3.14.4
 ARG KUBECTL_VERSION=v1.30.7
+ARG DOCKER_VERSION=27.3.1
 LABEL org.opencontainers.image.source="https://github.com/hsoni92/obelisk"
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
@@ -30,6 +31,11 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 	&& curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl" \
 	&& echo "$(curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl.sha256")  /usr/local/bin/kubectl" | sha256sum -c - \
 	&& chmod +x /usr/local/bin/kubectl \
+	&& case "${TARGETARCH}" in amd64) DOCKER_ARCH=x86_64;; arm64) DOCKER_ARCH=aarch64;; *) exit 1;; esac \
+	&& curl -fsSL "https://download.docker.com/linux/static/stable/${DOCKER_ARCH}/docker-${DOCKER_VERSION}.tgz" \
+	| tar -xzf - -C /tmp docker/docker \
+	&& install -m 0755 /tmp/docker/docker /usr/local/bin/docker \
+	&& rm -rf /tmp/docker \
 	&& curl -fsSL https://pkgs.tailscale.com/stable/debian/bookworm.noarmor.gpg | tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null \
 	&& curl -fsSL https://pkgs.tailscale.com/stable/debian/bookworm.tailscale-keyring.list | tee /etc/apt/sources.list.d/tailscale.list \
 	&& apt-get update \

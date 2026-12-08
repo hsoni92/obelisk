@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,6 +23,9 @@ type Manager struct {
 	Docker   DockerRunner
 	Secrets  SecretResolver
 	Health   HealthChecker
+
+	rolloutMapMu sync.Mutex
+	rolloutMu    map[string]*sync.Mutex
 }
 
 // NewManager creates a Manager with default HTTP/TCP health checking.
@@ -136,8 +140,38 @@ func (m *Manager) CheckDeployment(ctx context.Context, id string) (Deployment, e
 	return m.UpdateToDigest(ctx, id, remoteDigest, "auto")
 }
 
+func (m *Manager) lockDeploymentRollout(id string) func() {
+	m.rolloutMapMu.Lock()
+	if m.rolloutMu == nil {
+		m.rolloutMu = make(map[string]*sync.Mutex)
+	}
+	mu, ok := m.rolloutMu[id]
+	if !ok {
+		mu = &sync.Mutex{}
+		m.rolloutMu[id] = mu
+	}
+	m.rolloutMapMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
+}
+
+func ephemeralPortMappings(ports []PortMapping) []PortMapping {
+	out := make([]PortMapping, len(ports))
+	for i, p := range ports {
+		out[i] = p
+		out[i].HostPort = 0
+	}
+	return out
+}
+
 // UpdateToDigest performs a zero-downtime health-check & swap update to targetDigest (or latest tag if empty).
 func (m *Manager) UpdateToDigest(ctx context.Context, id, targetDigest, trigger string) (Deployment, error) {
+	unlock := m.lockDeploymentRollout(id)
+	defer unlock()
+	return m.updateToDigest(ctx, id, targetDigest, trigger)
+}
+
+func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger string) (Deployment, error) {
 	d, err := m.Store.GetDeployment(id)
 	if err != nil {
 		return Deployment{}, err
@@ -156,6 +190,16 @@ func (m *Manager) UpdateToDigest(ctx context.Context, id, targetDigest, trigger 
 		imageRef = d.Image + ":" + d.Tag
 	}
 
+	var cred RegistryCredential
+	if d.RegistryCredentialID != "" {
+		if c, err := m.Store.GetRegistry(d.RegistryCredentialID); err == nil {
+			cred = c
+		}
+	}
+	if err := m.Docker.Login(ctx, cred); err != nil {
+		return m.failRollout(d, prevDigest, targetDigest, trigger, err)
+	}
+
 	if err := m.Docker.Pull(ctx, imageRef); err != nil {
 		return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 	}
@@ -165,19 +209,8 @@ func (m *Manager) UpdateToDigest(ctx context.Context, id, targetDigest, trigger 
 		return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 	}
 
-	// Stage new container on temporary port if host ports are configured, or direct if none.
-	stagedPorts := make([]PortMapping, len(d.Ports))
-	copy(stagedPorts, d.Ports)
-	checkPort := 0
-	if len(stagedPorts) > 0 {
-		if prevContainer != "" {
-			// Stop old container before binding the target host port, or use staged port if available.
-			_ = m.Docker.StopAndRemove(ctx, prevContainer)
-		}
-		checkPort = stagedPorts[0].HostPort
-	}
+	_ = m.Docker.RemoveOrphanDeploymentContainers(ctx, d.ID, prevContainer)
 
-	containerName := fmt.Sprintf("obelisk-dep-%s-%d", d.ID, time.Now().Unix())
 	labels := map[string]string{
 		"obelisk.deployment.id":   d.ID,
 		"obelisk.deployment.name": d.Name,
@@ -186,30 +219,53 @@ func (m *Manager) UpdateToDigest(ctx context.Context, id, targetDigest, trigger 
 		labels["obelisk.project.id"] = d.ProjectID
 	}
 
-	newContainerID, err := m.Docker.Run(ctx, containerName, imageRef, stagedPorts, envList, d.Volumes, labels)
-	if err != nil {
-		return m.failRollout(d, prevDigest, targetDigest, trigger, err)
-	}
+	checkPort := 0
+	var stagedID string
 
-	if err := m.Health(ctx, checkPort, d.HealthCheckPath); err != nil {
-		_ = m.Docker.StopAndRemove(ctx, newContainerID)
-		// Attempt auto-rollback to previous digest if we had one
-		if prevDigest != "" && trigger != "rollback" {
-			_, _ = m.Store.AddRolloutEvent(RolloutEvent{
-				DeploymentID: d.ID,
-				FromDigest:   prevDigest,
-				ToDigest:     targetDigest,
-				Trigger:      trigger,
-				Status:       "failed",
-				Error:        err.Error(),
-			})
-			return m.UpdateToDigest(ctx, d.ID, prevDigest, "rollback")
+	if len(d.Ports) > 0 {
+		stageName := fmt.Sprintf("obelisk-dep-%s-%d-stage", d.ID, time.Now().Unix())
+		stagedID, err = m.Docker.Run(ctx, stageName, imageRef, ephemeralPortMappings(d.Ports), envList, d.Volumes, labels)
+		if err != nil {
+			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 		}
-		return m.failRollout(d, prevDigest, targetDigest, trigger, err)
+		checkPort, err = m.Docker.PublishedTCPPort(ctx, stagedID, d.Ports[0].ContainerPort)
+		if err != nil {
+			_ = m.Docker.StopAndRemove(ctx, stagedID)
+			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
+		}
 	}
 
-	if prevContainer != "" && len(stagedPorts) == 0 {
-		_ = m.Docker.StopAndRemove(ctx, prevContainer)
+	containerName := fmt.Sprintf("obelisk-dep-%s-%d", d.ID, time.Now().Unix())
+	var newContainerID string
+	if len(d.Ports) == 0 {
+		newContainerID, err = m.Docker.Run(ctx, containerName, imageRef, nil, envList, d.Volumes, labels)
+		if err != nil {
+			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
+		}
+	} else {
+		if err := m.Health(ctx, checkPort, d.HealthCheckPath); err != nil {
+			_ = m.Docker.StopAndRemove(ctx, stagedID)
+			if prevDigest != "" && trigger != "rollback" {
+				_, _ = m.Store.AddRolloutEvent(RolloutEvent{
+					DeploymentID: d.ID,
+					FromDigest:   prevDigest,
+					ToDigest:     targetDigest,
+					Trigger:      trigger,
+					Status:       "failed",
+					Error:        err.Error(),
+				})
+				return m.updateToDigest(ctx, d.ID, prevDigest, "rollback")
+			}
+			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
+		}
+		_ = m.Docker.StopAndRemove(ctx, stagedID)
+		if prevContainer != "" {
+			_ = m.Docker.StopAndRemove(ctx, prevContainer)
+		}
+		newContainerID, err = m.Docker.Run(ctx, containerName, imageRef, d.Ports, envList, d.Volumes, labels)
+		if err != nil {
+			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
+		}
 	}
 
 	now := time.Now().UTC()
