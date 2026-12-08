@@ -52,6 +52,10 @@ type ConnectionBlock struct {
 	SchemaRegistryHTTP string               `json:"schema_registry_http,omitempty"`
 	Databases          []DatabaseConnection `json:"databases,omitempty"`
 	VictoriaLogsHTTP   string               `json:"victorialogs_http,omitempty"`
+	MempalaceMCPHTTP   string               `json:"mempalace_mcp_http,omitempty"`
+	MempalaceHealthHTTP string              `json:"mempalace_health_http,omitempty"`
+	McpServersConfig   string               `json:"mcp_servers_config,omitempty"`
+	McpClaudeCode      string               `json:"mcp_claude_code,omitempty"`
 	LogTenants         []LogTenantConnection `json:"log_tenants,omitempty"`
 }
 
@@ -151,6 +155,14 @@ func buildInClusterBlock(spec Spec, inst ServiceInstance, namespace string) Conn
 		b.ForgejoHTTP = fmt.Sprintf("http://%s:3000", host)
 	case "silverbullet":
 		b.SilverbulletHTTP = fmt.Sprintf("http://%s:3000", host)
+	case "mempalace":
+		base := fmt.Sprintf("http://%s:%d", host, MempalaceHTTPPort)
+		tmp := InstanceConnection{}
+		FillMempalaceConnection(&tmp, inst, base)
+		b.MempalaceMCPHTTP = tmp.MempalaceMCPHTTP
+		b.MempalaceHealthHTTP = tmp.MempalaceHealthHTTP
+		b.McpServersConfig = tmp.McpServersConfig
+		b.McpClaudeCode = tmp.McpClaudeCode
 	case "victorialogs":
 		base := fmt.Sprintf("http://%s:9428", host)
 		b.VictoriaLogsHTTP = base
@@ -225,8 +237,12 @@ func connectionBlockAsInstance(b ConnectionBlock) InstanceConnection {
 		KafkaBootstrap:     b.KafkaBootstrap,
 		SchemaRegistryHTTP: b.SchemaRegistryHTTP,
 		Databases:          b.Databases,
-		VictoriaLogsHTTP:   b.VictoriaLogsHTTP,
-		LogTenants:         b.LogTenants,
+		VictoriaLogsHTTP:    b.VictoriaLogsHTTP,
+		MempalaceMCPHTTP:    b.MempalaceMCPHTTP,
+		MempalaceHealthHTTP: b.MempalaceHealthHTTP,
+		McpServersConfig:    b.McpServersConfig,
+		McpClaudeCode:       b.McpClaudeCode,
+		LogTenants:          b.LogTenants,
 	}
 }
 
@@ -267,6 +283,10 @@ func applyConnectionBlock(ic InstanceConnection, b ConnectionBlock) InstanceConn
 	out.SchemaRegistryHTTP = b.SchemaRegistryHTTP
 	out.Databases = b.Databases
 	out.VictoriaLogsHTTP = b.VictoriaLogsHTTP
+	out.MempalaceMCPHTTP = b.MempalaceMCPHTTP
+	out.MempalaceHealthHTTP = b.MempalaceHealthHTTP
+	out.McpServersConfig = b.McpServersConfig
+	out.McpClaudeCode = b.McpClaudeCode
 	out.LogTenants = b.LogTenants
 	if b.Host != "" {
 		out.PublicPath = b.Host

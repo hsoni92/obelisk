@@ -67,6 +67,7 @@ type ServiceFlags struct {
 	Forgejo      ServiceToggle `yaml:"forgejo"`
 	Silverbullet ServiceToggle `yaml:"silverbullet"`
 	VictoriaLogs ServiceToggle `yaml:"victorialogs"`
+	Mempalace    ServiceToggle `yaml:"mempalace"`
 }
 
 type ServiceToggle struct {

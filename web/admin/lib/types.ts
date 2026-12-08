@@ -120,7 +120,8 @@ export type ServiceInstance = {
     | "browserless"
     | "forgejo"
     | "silverbullet"
-    | "victorialogs";
+    | "victorialogs"
+    | "mempalace";
   display_name?: string;
   enabled: boolean;
   /** Operator lock — blocks termination until unlocked. */
@@ -399,6 +400,10 @@ export type ConnectionBlock = {
   admin_ui_http?: string;
   databases?: { name: string; url: string }[];
   victorialogs_http?: string;
+  mempalace_mcp_http?: string;
+  mempalace_health_http?: string;
+  mcp_servers_config?: string;
+  mcp_claude_code?: string;
   log_tenants?: {
     name: string;
     account_id: number;
@@ -438,6 +443,10 @@ export type ConnectionsResponse = {
     forgejo_http?: string;
     silverbullet_http?: string;
     victorialogs_http?: string;
+    mempalace_mcp_http?: string;
+    mempalace_health_http?: string;
+    mcp_servers_config?: string;
+    mcp_claude_code?: string;
     log_tenants?: ConnectionBlock["log_tenants"];
     admin_ui_http?: string;
     in_cluster?: ConnectionBlock;

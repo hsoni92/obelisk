@@ -92,6 +92,11 @@ export function resolveConnection(
     forgejo_http: inner.forgejo_http ?? conn.forgejo_http,
     silverbullet_http: inner.silverbullet_http ?? conn.silverbullet_http,
     victorialogs_http: inner.victorialogs_http ?? conn.victorialogs_http,
+    mempalace_mcp_http: inner.mempalace_mcp_http ?? conn.mempalace_mcp_http,
+    mempalace_health_http:
+      inner.mempalace_health_http ?? conn.mempalace_health_http,
+    mcp_servers_config: inner.mcp_servers_config ?? conn.mcp_servers_config,
+    mcp_claude_code: inner.mcp_claude_code ?? conn.mcp_claude_code,
     log_tenants: inner.log_tenants ?? conn.log_tenants,
     admin_ui_http: inner.admin_ui_http ?? conn.admin_ui_http,
     public_path: inner.host ?? conn.public_path,
@@ -141,6 +146,10 @@ export function connectionEntries(
     out.push({ label: "SilverBullet", value: view.silverbullet_http });
   if (view.victorialogs_http)
     out.push({ label: "VictoriaLogs", value: view.victorialogs_http });
+  if (view.mempalace_mcp_http)
+    out.push({ label: "MemPalace MCP", value: view.mempalace_mcp_http });
+  if (view.mempalace_health_http)
+    out.push({ label: "MemPalace health", value: view.mempalace_health_http });
   if (audience === "in_cluster" && conn?.in_cluster?.host) {
     out.unshift({ label: "Service DNS", value: conn.in_cluster.host });
   }
@@ -236,6 +245,9 @@ export function connectionCredentialsIncomplete(
     return true;
   }
   if (view?.qdrant_http && !has("QDRANT_API_KEY") && !has("api-key")) {
+    return true;
+  }
+  if (view?.mempalace_mcp_http && !has("MEMPALACE_MCP_HTTP_TOKEN")) {
     return true;
   }
   return false;

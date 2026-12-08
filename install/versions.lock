@@ -13,5 +13,6 @@ UNIMETER_IMAGE=ghcr.io/unimeter/unimeter:latest
 BUNQUEUE_IMAGE=egeominotti/bunqueue:2.9.22
 BROWSERLESS_IMAGE=ghcr.io/browserless/chromium:v2.38.1
 VICTORIALOGS_IMAGE=victoriametrics/victoria-logs:v1.24.0-victorialogs
+MEMPALACE_IMAGE=ghcr.io/mempalace/mempalace:latest
 RUSTFS_CHART=0.1.0
 NEXTJS=16.x

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mempalace
+description: MemPalace HTTP MCP memory server
+type: application
+version: 0.1.0
+appVersion: "3.12.0"
