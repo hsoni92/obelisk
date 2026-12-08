@@ -129,6 +129,35 @@ func TestRegistryGetManifestDigestAndInspect(t *testing.T) {
 	}
 }
 
+func TestInspectImagePORTEnvFallback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			_, _ = w.Write([]byte(`{"token":"tok"}`))
+		case "/v2/org/app/manifests/latest":
+			w.Header().Set("Docker-Content-Digest", "sha256:d")
+			_, _ = w.Write([]byte(`{"config":{"digest":"sha256:cfg"}}`))
+		case "/v2/org/app/blobs/sha256:cfg":
+			_, _ = w.Write([]byte(`{"config":{"Env":["PORT=3000"]}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewRegistryClient()
+	client.ghcr = srv.URL
+
+	cred := RegistryCredential{Provider: ProviderGHCR, Username: "u", Token: "t"}
+	info, err := client.InspectImage(context.Background(), cred, "ghcr.io/org/app", "latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.ExposedPorts) != 1 || info.ExposedPorts[0] != 3000 {
+		t.Fatalf("ExposedPorts = %v", info.ExposedPorts)
+	}
+}
+
 type crashingDockerRunner struct {
 	mockDockerRunner
 	logs string

@@ -1,0 +1,92 @@
+export type Provider = "ghcr" | "dockerhub";
+export type UpdatePolicy = "auto_digest" | "semver" | "manual";
+
+export interface RegistryCredential {
+  id: string;
+  name: string;
+  provider: Provider;
+  username: string;
+  created_at: string;
+}
+
+export interface PortMapping {
+  host_port: number;
+  container_port: number;
+  protocol?: string;
+}
+
+export interface EnvVar {
+  key: string;
+  value?: string;
+  secret_ref?: string;
+}
+
+export interface Deployment {
+  id: string;
+  name: string;
+  project_id?: string;
+  registry_credential_id?: string;
+  image: string;
+  tag: string;
+  current_digest?: string;
+  update_policy: UpdatePolicy;
+  health_check_path?: string;
+  ports?: PortMapping[];
+  env_vars?: EnvVar[];
+  auto_expose: boolean;
+  status: string;
+  last_error?: string;
+  last_checked_at?: string;
+  last_updated_at?: string;
+}
+
+export interface RolloutEvent {
+  id: string;
+  from_digest?: string;
+  to_digest: string;
+  trigger: string;
+  status: string;
+  error?: string;
+  timestamp: string;
+}
+
+export const PROVIDER_LABEL: Record<Provider, string> = {
+  ghcr: "GitHub (GHCR)",
+  dockerhub: "Docker Hub",
+};
+
+export const POLICY_LABEL: Record<UpdatePolicy, string> = {
+  auto_digest: "Auto-update",
+  semver: "Semver",
+  manual: "Manual",
+};
+
+export const STATUS_LABEL: Record<string, string> = {
+  running: "Running",
+  updating: "Updating",
+  update_available: "Update available",
+  rolled_back: "Rolled back",
+  failed: "Failed",
+  stopped: "Stopped",
+};
+
+export function statusTone(status: string): "ok" | "warn" | "bad" | "idle" {
+  if (status === "running") return "ok";
+  if (status === "updating" || status === "update_available") return "warn";
+  if (status === "failed") return "bad";
+  return "idle";
+}
+
+export function timeAgo(iso?: string): string {
+  if (!iso) return "never";
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+export async function apiError(res: Response, fallback: string): Promise<string> {
+  const body = await res.json().catch(() => ({}));
+  return typeof body.error === "string" ? body.error : fallback;
+}

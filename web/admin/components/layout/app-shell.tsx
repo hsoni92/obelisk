@@ -173,7 +173,7 @@ export function AppShell({
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25, ease }}
-            className="mx-auto w-full max-w-[1400px] min-w-0 flex-1 px-3 pb-8 pt-2 sm:px-4 md:px-6 md:pb-10 md:pt-4"
+            className="mx-auto w-full max-w-[1400px] min-w-0 flex-1 px-3 pb-6 pt-1 sm:px-4 md:px-5 md:pb-8 md:pt-2"
           >
             {children}
           </motion.main>
