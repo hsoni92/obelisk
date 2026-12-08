@@ -40,6 +40,38 @@ func NewManager(store *Store, registry *RegistryClient, docker DockerRunner, sec
 	return m
 }
 
+func probeHealthOnce(ctx context.Context, hostPort int, healthPath string) error {
+	if hostPort <= 0 {
+		return nil
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", hostPort)
+	if healthPath != "" {
+		path := healthPath
+		if !strings.HasPrefix(path, "/") {
+			path = "/" + path
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+path, nil)
+		if err != nil {
+			return err
+		}
+		resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+		if err != nil {
+			return err
+		}
+		resp.Body.Close()
+		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+			return nil
+		}
+		return fmt.Errorf("health HTTP %d on %s", resp.StatusCode, addr)
+	}
+	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		return err
+	}
+	conn.Close()
+	return nil
+}
+
 func defaultHealthCheck(ctx context.Context, hostPort int, healthPath string) error {
 	if hostPort <= 0 {
 		return nil
@@ -51,24 +83,8 @@ func defaultHealthCheck(ctx context.Context, hostPort int, healthPath string) er
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if healthPath != "" {
-			if !strings.HasPrefix(healthPath, "/") {
-				healthPath = "/" + healthPath
-			}
-			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+healthPath, nil)
-			resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
-			if err == nil {
-				resp.Body.Close()
-				if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-					return nil
-				}
-			}
-		} else {
-			conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
-			if err == nil {
-				conn.Close()
-				return nil
-			}
+		if err := probeHealthOnce(ctx, hostPort, healthPath); err == nil {
+			return nil
 		}
 		select {
 		case <-ctx.Done():
@@ -77,6 +93,35 @@ func defaultHealthCheck(ctx context.Context, hostPort int, healthPath string) er
 		}
 	}
 	return fmt.Errorf("health check timed out on %s", addr)
+}
+
+// waitForStagedHealth probes a staging container until healthy or until the container crashes / times out.
+func (m *Manager) waitForStagedHealth(ctx context.Context, containerID string, hostPort int, healthPath string) error {
+	if hostPort <= 0 {
+		return nil
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", hostPort)
+	deadline := time.Now().Add(15 * time.Second)
+
+	for time.Now().Before(deadline) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if m.Docker != nil && containerID != "" {
+			if st, err := m.Docker.ContainerState(ctx, containerID); err == nil && st.HasCrashed() {
+				return m.formatStagedFailure(ctx, containerID, fmt.Errorf("staging container crashed before passing health check"))
+			}
+		}
+		if err := probeHealthOnce(ctx, hostPort, healthPath); err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return m.formatStagedFailure(ctx, containerID, fmt.Errorf("health check timed out on %s", addr))
 }
 
 // StartPoller runs the background 5-minute registry polling loop until ctx is cancelled.
@@ -243,9 +288,11 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 		}
 	} else {
-		if err := m.Health(ctx, checkPort, d.HealthCheckPath); err != nil {
+		if err := m.waitForStagedHealth(ctx, stagedID, checkPort, d.HealthCheckPath); err != nil {
 			_ = m.Docker.StopAndRemove(ctx, stagedID)
 			if prevDigest != "" && trigger != "rollback" {
+				d.LastError = err.Error()
+				_, _ = m.Store.UpdateDeployment(d)
 				_, _ = m.Store.AddRolloutEvent(RolloutEvent{
 					DeploymentID: d.ID,
 					FromDigest:   prevDigest,
@@ -279,7 +326,9 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 		d.Status = StatusRunning
 	}
 	d.LastUpdatedAt = &now
-	d.LastError = ""
+	if trigger != "rollback" {
+		d.LastError = ""
+	}
 	updated, err := m.Store.UpdateDeployment(d)
 	if err != nil {
 		return Deployment{}, err

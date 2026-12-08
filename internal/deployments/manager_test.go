@@ -2,10 +2,11 @@ package deployments
 
 import (
 	"context"
-	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -49,6 +50,10 @@ func (m *mockDockerRunner) StopAndRemove(_ context.Context, id string) error {
 
 func (m *mockDockerRunner) Logs(_ context.Context, _ string, _ int) (string, error) {
 	return "ok", nil
+}
+
+func (m *mockDockerRunner) ContainerState(_ context.Context, _ string) (ContainerState, error) {
+	return ContainerState{Status: "running"}, nil
 }
 
 func TestStoreRedactionAndRolloutCap(t *testing.T) {
@@ -124,29 +129,86 @@ func TestRegistryGetManifestDigestAndInspect(t *testing.T) {
 	}
 }
 
-func TestHealthCheckFailTriggersAutoRollback(t *testing.T) {
+type crashingDockerRunner struct {
+	mockDockerRunner
+	logs string
+}
+
+func (m *crashingDockerRunner) ContainerState(_ context.Context, _ string) (ContainerState, error) {
+	return ContainerState{Status: "restarting", Restarting: true, RestartCount: 3, ExitCode: 1}, nil
+}
+
+func (m *crashingDockerRunner) Logs(_ context.Context, _ string, _ int) (string, error) {
+	if m.logs != "" {
+		return m.logs, nil
+	}
+	return "Error: DATABASE_URL or OBELISK_DISCOVERY_URL + OBELISK_SECRET are required for the backend.", nil
+}
+
+func TestStagedCrashSurfacesContainerLogs(t *testing.T) {
 	store, _ := NewStore(filepath.Join(t.TempDir(), "deployments.json"))
-	docker := &mockDockerRunner{}
+	docker := &crashingDockerRunner{}
 	mgr := NewManager(store, NewRegistryClient(), docker, nil)
 
 	dep, _ := store.CreateDeployment(Deployment{
-		Name:          "web",
-		Image:         "ghcr.io/org/web",
-		Tag:           "latest",
-		CurrentDigest: "sha256:old",
-		ContainerID:   "old-cid",
-		Status:        StatusRunning,
-		Ports:         []PortMapping{{HostPort: 8080, ContainerPort: 8080}},
+		Name:   "api",
+		Image:  "ghcr.io/org/api",
+		Tag:    "latest",
+		Status: StatusRunning,
+		Ports:  []PortMapping{{HostPort: 8080, ContainerPort: 8080}},
 	})
 
-	calls := 0
-	mgr.Health = func(_ context.Context, _ int, _ string) error {
-		calls++
-		if calls == 1 {
-			return errors.New("unhealthy")
-		}
-		return nil
+	_, err := mgr.UpdateToDigest(context.Background(), dep.ID, "sha256:new", "manual")
+	if err == nil {
+		t.Fatal("expected staged health failure")
 	}
+	if !strings.Contains(err.Error(), "DATABASE_URL") {
+		t.Fatalf("expected DATABASE_URL in error, got: %s", err.Error())
+	}
+	events := store.ListRolloutEvents(dep.ID)
+	if len(events) == 0 || !strings.Contains(events[0].Error, "DATABASE_URL") {
+		t.Fatalf("expected rollout event with logs, got: %+v", events)
+	}
+}
+
+type statefulStageDocker struct {
+	mockDockerRunner
+	stateChecks int
+}
+
+func (s *statefulStageDocker) ContainerState(_ context.Context, _ string) (ContainerState, error) {
+	s.stateChecks++
+	if s.stateChecks == 1 {
+		return ContainerState{Status: "restarting", Restarting: true, ExitCode: 1}, nil
+	}
+	return ContainerState{Status: "running"}, nil
+}
+
+func TestHealthCheckFailTriggersAutoRollback(t *testing.T) {
+	store, _ := NewStore(filepath.Join(t.TempDir(), "deployments.json"))
+	docker := &statefulStageDocker{}
+	mgr := NewManager(store, NewRegistryClient(), docker, nil)
+
+	dep, _ := store.CreateDeployment(Deployment{
+		Name:            "web",
+		Image:           "ghcr.io/org/web",
+		Tag:             "latest",
+		CurrentDigest:   "sha256:old",
+		ContainerID:     "old-cid",
+		Status:          StatusRunning,
+		Ports:           []PortMapping{{HostPort: 8080, ContainerPort: 8080}},
+		HealthCheckPath: "/healthz",
+	})
+
+	// Health probes use mock PublishedTCPPort (container port 8080 on localhost).
+	ln, err := net.Listen("tcp", "127.0.0.1:8080")
+	if err != nil {
+		t.Skipf("port 8080 in use: %v", err)
+	}
+	defer ln.Close()
+	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
 
 	updated, err := mgr.UpdateToDigest(context.Background(), dep.ID, "sha256:new", "auto")
 	if err != nil {

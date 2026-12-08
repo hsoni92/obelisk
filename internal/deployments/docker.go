@@ -3,6 +3,7 @@ package deployments
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -26,6 +27,7 @@ type DockerRunner interface {
 	RemoveOrphanDeploymentContainers(ctx context.Context, deploymentID, keepContainerID string) error
 	StopAndRemove(ctx context.Context, containerIDOrName string) error
 	Logs(ctx context.Context, containerIDOrName string, tail int) (string, error)
+	ContainerState(ctx context.Context, containerIDOrName string) (ContainerState, error)
 }
 
 // CLIDockerRunner executes container operations via the local docker CLI.
@@ -174,4 +176,29 @@ func (r *CLIDockerRunner) Logs(ctx context.Context, containerIDOrName string, ta
 		return "", fmt.Errorf("docker logs %s: %w", containerIDOrName, err)
 	}
 	return out.String(), nil
+}
+
+func (r *CLIDockerRunner) ContainerState(ctx context.Context, containerIDOrName string) (ContainerState, error) {
+	cmd := exec.CommandContext(ctx, dockerBinary(), "inspect", "-f", "{{json .State}}", containerIDOrName)
+	out, err := cmd.Output()
+	if err != nil {
+		return ContainerState{}, fmt.Errorf("docker inspect %s: %w", containerIDOrName, err)
+	}
+	var raw struct {
+		Status       string `json:"Status"`
+		ExitCode     int    `json:"ExitCode"`
+		Error        string `json:"Error"`
+		Restarting   bool   `json:"Restarting"`
+		RestartCount int    `json:"RestartCount"`
+	}
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return ContainerState{}, fmt.Errorf("docker inspect %s: parse state: %w", containerIDOrName, err)
+	}
+	return ContainerState{
+		Status:       raw.Status,
+		ExitCode:     raw.ExitCode,
+		Error:        raw.Error,
+		Restarting:   raw.Restarting,
+		RestartCount: raw.RestartCount,
+	}, nil
 }

@@ -129,6 +129,20 @@ export default function DeploymentsPage() {
     void loadAll();
   }, [loadAll]);
 
+  useEffect(() => {
+    const needsPoll =
+      deployments.some((d) => d.status === "updating") || selected?.status === "updating";
+    if (!needsPoll) return;
+    const id = setInterval(() => {
+      void loadAll();
+      if (selected) {
+        void openDetails(selected);
+      }
+    }, 4000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh while rollout in flight
+  }, [deployments.map((d) => d.status).join(","), selected?.id, selected?.status]);
+
   const handleResolveRegistry = async () => {
     if (!regToken) return;
     const res = await fetch("/api/v1/deployments/registries/resolve", {
@@ -256,6 +270,9 @@ export default function DeploymentsPage() {
       setDepImage("");
       setDepEnvText("");
       await loadAll();
+    } else {
+      const body = await res.json().catch(() => ({}));
+      setError(typeof body.error === "string" ? body.error : "Failed to create deployment");
     }
   };
 
@@ -278,10 +295,15 @@ export default function DeploymentsPage() {
   };
 
   const triggerAction = async (id: string, action: "check" | "update" | "rollback") => {
-    await fetch(`/api/v1/deployments/${id}/${action}`, { method: "POST" });
+    const res = await fetch(`/api/v1/deployments/${id}/${action}`, { method: "POST" });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      setError(typeof body.error === "string" ? body.error : `Deployment ${action} failed`);
+    }
     await loadAll();
     if (selected?.id === id) {
-      await openDetails(selected);
+      const refreshed = deployments.find((d) => d.id === id);
+      await openDetails(refreshed ?? selected);
     }
   };
 
@@ -323,6 +345,7 @@ export default function DeploymentsPage() {
                 <th className="px-4 py-3">Image &amp; Tag</th>
                 <th className="px-4 py-3">Digest</th>
                 <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Last issue</th>
                 <th className="px-4 py-3">Policy</th>
                 <th className="px-4 py-3">Auto-Expose</th>
                 <th className="px-4 py-3 text-right">Actions</th>
@@ -331,13 +354,13 @@ export default function DeploymentsPage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
                     Loading deployments...
                   </td>
                 </tr>
               ) : deployments.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
                     No deployments yet. Add a registry credential or create your first deployment.
                   </td>
                 </tr>
@@ -357,6 +380,15 @@ export default function DeploymentsPage() {
                     </td>
                     <td className="px-4 py-3">
                       <Badge variant={STATUS_VARIANT[d.status] ?? "outline"}>{d.status}</Badge>
+                    </td>
+                    <td className="px-4 py-3 max-w-xs">
+                      {d.last_error ? (
+                        <p className="text-xs text-destructive line-clamp-2 whitespace-pre-wrap font-mono">
+                          {d.last_error.split("\n")[0]}
+                        </p>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-xs">{d.update_policy}</td>
                     <td className="px-4 py-3 text-xs">{d.auto_expose ? "Enabled" : "Internal"}</td>
@@ -626,6 +658,14 @@ export default function DeploymentsPage() {
                 Close
               </Button>
             </div>
+            {selected.last_error && (
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 space-y-2">
+                <p className="text-sm font-medium text-destructive">Rollout failed</p>
+                <pre className="text-xs text-destructive whitespace-pre-wrap font-mono max-h-48 overflow-y-auto">
+                  {selected.last_error ?? "See rollout history below for details."}
+                </pre>
+              </div>
+            )}
             <div className="flex gap-2">
               <Button size="sm" variant="outline" onClick={() => void triggerAction(selected.id, "check")}>
                 Check Now
@@ -644,13 +684,20 @@ export default function DeploymentsPage() {
                   <p className="p-3 text-muted-foreground">No rollout events recorded yet.</p>
                 ) : (
                   rollouts.map((r) => (
-                    <div key={r.id} className="flex items-center justify-between p-2.5">
-                      <div>
-                        <span className="font-medium">{r.trigger}</span> ·{" "}
-                        <span className="font-mono">{r.to_digest.slice(0, 16)}</span>
-                        {r.error && <p className="text-destructive">{r.error}</p>}
+                    <div key={r.id} className="p-2.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <span className="font-medium">{r.trigger}</span> ·{" "}
+                          <span className="font-mono">{r.to_digest.slice(0, 16)}</span>
+                          <span className="text-muted-foreground"> · {new Date(r.timestamp).toLocaleString()}</span>
+                        </div>
+                        <Badge variant={r.status === "failed" ? "warning" : "outline"}>{r.status}</Badge>
                       </div>
-                      <Badge variant={r.status === "failed" ? "warning" : "outline"}>{r.status}</Badge>
+                      {r.error && (
+                        <pre className="rounded border border-destructive/30 bg-destructive/5 p-2 text-destructive whitespace-pre-wrap font-mono text-[11px] leading-relaxed">
+                          {r.error}
+                        </pre>
+                      )}
                     </div>
                   ))
                 )}
