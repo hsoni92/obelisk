@@ -6,6 +6,7 @@ import {
   menuLabelClass,
   menuSeparatorClass,
 } from "@/components/ui/radix-styles";
+import { menuText } from "@/components/ui/menu-text";
 import { cn } from "@/lib/utils";
 import { Check, ChevronRight } from "lucide-react";
 import * as DropdownMenuPrimitive from "radix-ui/dropdown-menu";
@@ -27,7 +28,7 @@ const DropdownMenuSubTrigger = React.forwardRef<
     className={cn(menuItemClass, className)}
     {...props}
   >
-    {children}
+    {menuText(children)}
     <ChevronRight className="ml-auto size-4 text-muted-foreground" aria-hidden />
   </DropdownMenuPrimitive.SubTrigger>
 ));
@@ -67,12 +68,14 @@ const DropdownMenuItem = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item> & {
     inset?: boolean;
   }
->(({ className, inset, ...props }, ref) => (
+>(({ className, inset, children, ...props }, ref) => (
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(menuItemClass, inset && "pl-8", className)}
     {...props}
-  />
+  >
+    {menuText(children)}
+  </DropdownMenuPrimitive.Item>
 ));
 DropdownMenuItem.displayName = DropdownMenuPrimitive.Item.displayName;
 
@@ -91,7 +94,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
         <Check className="size-3.5" />
       </DropdownMenuPrimitive.ItemIndicator>
     </span>
-    {children}
+    {menuText(children)}
   </DropdownMenuPrimitive.CheckboxItem>
 ));
 DropdownMenuCheckboxItem.displayName =
