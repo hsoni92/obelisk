@@ -75,6 +75,7 @@ type kongRoute struct {
 	Paths        []string     `yaml:"paths,omitempty"`
 	Hosts        []string     `yaml:"hosts,omitempty"`
 	Protocols    []string     `yaml:"protocols,omitempty"`
+	Methods      []string     `yaml:"methods,omitempty"`
 	SNIs         []string     `yaml:"snis,omitempty"`
 	StripPath    *bool        `yaml:"strip_path,omitempty"`
 	PreserveHost *bool        `yaml:"preserve_host,omitempty"`
@@ -142,7 +143,8 @@ func kongServiceEqual(a, b kongService) bool {
 		if ra.Name != rb.Name || !stringSliceEqual(ra.Paths, rb.Paths) || !stringSliceEqual(ra.Hosts, rb.Hosts) {
 			return false
 		}
-		if !stringSliceEqual(ra.Protocols, rb.Protocols) || !stringSliceEqual(ra.SNIs, rb.SNIs) {
+		// Methods gates the mcp-probe route; without it a method-only change would be missed.
+		if !stringSliceEqual(ra.Protocols, rb.Protocols) || !stringSliceEqual(ra.SNIs, rb.SNIs) || !stringSliceEqual(ra.Methods, rb.Methods) {
 			return false
 		}
 		if !boolPtrEqual(ra.StripPath, rb.StripPath) || !boolPtrEqual(ra.PreserveHost, rb.PreserveHost) {
@@ -315,6 +317,35 @@ func kongHTTPServiceForInstance(inst obelisk.ServiceInstance) (kongService, bool
 			StripPath:    &strip,
 			PreserveHost: &preserve,
 		}},
+	}
+	if inst.Type == "mempalace" {
+		// Streamable HTTP clients probe GET/DELETE on /mcp for an optional SSE stream and
+		// treat 404 as a dead session. MemPalace serves POST only, so answer 405 at the edge.
+		svc.Routes = append(svc.Routes, kongRoute{
+			Name:         name + "-mcp-probe",
+			Hosts:        hosts,
+			Paths:        []string{"~/mcp$"},
+			Protocols:    []string{"http", "https"},
+			StripPath:    &strip,
+			PreserveHost: &preserve,
+			Methods:      []string{"GET", "DELETE"},
+			Plugins: []kongPlugin{
+				{
+					Name: "request-termination",
+					Config: map[string]any{
+						"status_code":  405,
+						"content_type": "text/plain",
+						"body":         "Method Not Allowed",
+					},
+				},
+				{
+					Name: "response-transformer",
+					Config: map[string]any{
+						"add": map[string]any{"headers": []string{"Allow:POST"}},
+					},
+				},
+			},
+		})
 	}
 	if inst.Type == "rustfs" {
 		svc.Plugins = []kongPlugin{

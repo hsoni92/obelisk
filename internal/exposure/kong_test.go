@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/hsoni92/obelisk/pkg/obelisk"
+	"gopkg.in/yaml.v3"
 )
 
 const kongBaseFixture = `_format_version: "3.0"
@@ -140,5 +141,64 @@ services: []
 	s := string(out)
 	if strings.Contains(s, "route-tcp-redis-pqr") {
 		t.Fatalf("native redis must use nginx edge, not Kong stream:\n%s", s)
+	}
+}
+
+func TestMergeInstanceRoutes_MempalaceMCPProbeReturns405(t *testing.T) {
+	t.Setenv("OBELISK_PUBLIC_HOST", "vps.example.com")
+	spec := obelisk.DefaultSpec("vps")
+	spec.Instances = []obelisk.ServiceInstance{{
+		ID: "sleek-ox", Type: "mempalace", Enabled: true,
+	}}
+	out, err := mergeInstanceRoutes([]byte(`_format_version: "3.0"
+_transform: true
+services: []
+`), spec, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc kongDeclarative
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var svc *kongService
+	for i := range doc.Services {
+		if doc.Services[i].Name == "route-mempalace-sleek-ox" {
+			svc = &doc.Services[i]
+		}
+	}
+	if svc == nil {
+		t.Fatalf("mempalace service missing:\n%s", out)
+	}
+	var probe, generic *kongRoute
+	for i := range svc.Routes {
+		switch svc.Routes[i].Name {
+		case "route-mempalace-sleek-ox-mcp-probe":
+			probe = &svc.Routes[i]
+		case "route-mempalace-sleek-ox":
+			generic = &svc.Routes[i]
+		}
+	}
+	if probe == nil || generic == nil {
+		t.Fatalf("expected probe and generic routes on the mempalace service:\n%s", out)
+	}
+	if !stringSliceEqual(probe.Paths, []string{"~/mcp$"}) {
+		t.Fatalf("probe must match exactly /mcp, got %v", probe.Paths)
+	}
+	if !stringSliceEqual(probe.Methods, []string{"GET", "DELETE"}) {
+		t.Fatalf("probe must only match GET/DELETE, got %v", probe.Methods)
+	}
+	if len(generic.Methods) != 0 {
+		t.Fatalf("generic route must keep all methods so POST reaches MemPalace, got %v", generic.Methods)
+	}
+	names := map[string]map[string]any{}
+	for _, p := range probe.Plugins {
+		names[p.Name] = p.Config
+	}
+	if names["request-termination"]["status_code"] != 405 {
+		t.Fatalf("probe must terminate with 405, got %v", names["request-termination"])
+	}
+	if names["response-transformer"] == nil {
+		t.Fatalf("probe must add the Allow header via response-transformer")
 	}
 }
