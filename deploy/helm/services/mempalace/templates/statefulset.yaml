@@ -19,7 +19,8 @@ spec:
         - name: mempalace
           image: {{ .Values.image }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
-          command:
+          # args, not command: the image entrypoint (docker-entrypoint.sh) dispatches `serve` to the mempalace CLI.
+          args:
             - serve
             - --host
             - "0.0.0.0"
