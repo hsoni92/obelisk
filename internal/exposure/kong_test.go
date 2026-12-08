@@ -142,3 +142,24 @@ services: []
 		t.Fatalf("native redis must use nginx edge, not Kong stream:\n%s", s)
 	}
 }
+
+func TestMergeInstanceRoutes_MempalaceMCPProbeReturns405(t *testing.T) {
+	t.Setenv("OBELISK_PUBLIC_HOST", "vps.example.com")
+	spec := obelisk.DefaultSpec("vps")
+	spec.Instances = []obelisk.ServiceInstance{{
+		ID: "sleek-ox", Type: "mempalace", Enabled: true,
+	}}
+	out, err := mergeInstanceRoutes([]byte(`_format_version: "3.0"
+_transform: true
+services: []
+`), spec, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	for _, want := range []string{"route-mempalace-sleek-ox-mcp-probe", "methods:", "GET", "DELETE", "request-termination", "status_code: 405", "Allow: POST"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("missing %q in kong config:\n%s", want, s)
+		}
+	}
+}
