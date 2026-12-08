@@ -1,6 +1,7 @@
 export type NavId =
   | "overview"
   | "services"
+  | "deployments"
   | "projects"
   | "vault"
   | "dr"
@@ -11,6 +12,7 @@ export type NavId =
 export const NAV_ROUTES: Record<NavId, string> = {
   overview: "/overview",
   services: "/services",
+  deployments: "/deployments",
   projects: "/projects",
   vault: "/vault",
   dr: "/dr",
@@ -32,6 +34,11 @@ export const PAGE_TITLES: Record<
     title: "Services",
     subtitle:
       "Manage instances in one table — sort, filter, copy connection strings per row.",
+  },
+  deployments: {
+    title: "Deployments",
+    subtitle:
+      "Deploy Docker containers with automatic registry polling, health-check & swap, and 1-click rollback.",
   },
   projects: {
     title: "Projects",
