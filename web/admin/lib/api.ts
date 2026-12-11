@@ -84,6 +84,7 @@ export {
   usePostOpenRouterAccessKeyMutation,
   usePatchOpenRouterAccessKeyMutation,
   useTestOpenRouterMutation,
+  useGetOpenRouterModelsQuery,
   useGetMailConfigQuery,
   useGetMCPConfigQuery,
   usePatchMCPConfigMutation,

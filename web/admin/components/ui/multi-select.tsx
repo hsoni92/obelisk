@@ -10,7 +10,12 @@ import * as CheckboxPrimitive from "radix-ui/checkbox";
 import * as PopoverPrimitive from "radix-ui/popover";
 import * as React from "react";
 
-export type MultiSelectOption = { value: string; label: string };
+export type MultiSelectOption = {
+  value: string;
+  label: string;
+  /** Secondary text (e.g. a model id). Shown under the label and matched by search. */
+  description?: string;
+};
 
 /**
  * Radix multi-select: popover trigger summarising the selection, optional
@@ -23,6 +28,8 @@ export function MultiSelect({
   placeholder = "Any",
   noun = "items",
   searchThreshold = 6,
+  capitalize = true,
+  disabled = false,
   className,
   "aria-label": ariaLabel,
 }: {
@@ -32,6 +39,9 @@ export function MultiSelect({
   placeholder?: string;
   noun?: string;
   searchThreshold?: number;
+  /** Title-case option labels. Turn off for identifiers such as model ids. */
+  capitalize?: boolean;
+  disabled?: boolean;
   className?: string;
   "aria-label"?: string;
 }) {
@@ -40,7 +50,11 @@ export function MultiSelect({
   const visible = React.useMemo(() => {
     const needle = q.trim().toLowerCase();
     return needle
-      ? options.filter((o) => o.label.toLowerCase().includes(needle))
+      ? options.filter(
+          (o) =>
+            o.label.toLowerCase().includes(needle) ||
+            (o.description?.toLowerCase().includes(needle) ?? false),
+        )
       : options;
   }, [options, q]);
   const searchable = options.length > searchThreshold;
@@ -76,6 +90,7 @@ export function MultiSelect({
     <PopoverPrimitive.Root onOpenChange={(o) => !o && setQ("")}>
       <PopoverPrimitive.Trigger
         aria-label={ariaLabel}
+        disabled={disabled}
         className={cn(
           "field flex h-8 w-full items-center justify-between gap-2 px-3 text-left text-[13px]",
           focusRingClass,
@@ -130,7 +145,18 @@ export function MultiSelect({
                       <Check className="size-3 text-broadcast-foreground" />
                     </CheckboxPrimitive.Indicator>
                   </CheckboxPrimitive.Root>
-                  <span className="truncate capitalize">{o.label}</span>
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={cn("block truncate", capitalize && "capitalize")}
+                    >
+                      {o.label}
+                    </span>
+                    {o.description && (
+                      <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                        {o.description}
+                      </span>
+                    )}
+                  </span>
                 </label>
               </li>
             ))}

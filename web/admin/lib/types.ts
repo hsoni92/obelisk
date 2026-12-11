@@ -494,6 +494,13 @@ export type GatewayAccessKeyView = {
   request_count: number;
   expired: boolean;
   key_tail?: string;
+  /** OpenRouter only: model allowlist. Empty or absent means all models. */
+  allowed_models?: string[];
+};
+
+export type OpenRouterModelOption = {
+  id: string;
+  name: string;
 };
 
 export type MailAccountView = {

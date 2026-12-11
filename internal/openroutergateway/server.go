@@ -25,6 +25,7 @@ type Server struct {
 	accessKeys    []gatewaykeys.AccessKey
 	selector      *Selector
 	client        *http.Client
+	upstreamBase  string
 	lastAccountID string
 	usage         *gatewaykeys.UsageTracker
 }
@@ -39,7 +40,8 @@ func NewServer(configPath string) *Server {
 				ResponseHeaderTimeout: 120 * time.Second,
 			},
 		},
-		selector: NewSelector(nil),
+		selector:     NewSelector(nil),
+		upstreamBase: openRouterBase,
 	}
 	path := configPath
 	s.usage = gatewaykeys.NewUsageTracker(func(counts map[string]int64) error {
@@ -118,13 +120,13 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clientTok := bearerToken(r)
-	keyID, ok := gatewaykeys.MatchBearer(clientTok, keys)
+	key, ok := gatewaykeys.FindBearer(clientTok, keys)
 	if !ok {
 		writeGatewayJSON(w, http.StatusUnauthorized, "invalid gateway token")
 		return
 	}
 	if s.usage != nil {
-		s.usage.Record(keyID)
+		s.usage.Record(key.ID)
 	}
 	if len(accounts) == 0 {
 		writeGatewayJSON(w, http.StatusServiceUnavailable, "no enabled openrouter accounts")
@@ -139,9 +141,18 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	_ = r.Body.Close()
 	streaming := bodyStreams(body)
 
+	var decision modelRequestDecision
+	if len(key.AllowedModels) > 0 {
+		decision = checkModelAccess(r.Method, urlPath, body, key.AllowedModels)
+		if decision.status != 0 {
+			writeGatewayJSON(w, decision.status, decision.msg)
+			return
+		}
+	}
+
 	var lastStatus int
 	for i, acc := range accounts {
-		resp, err := s.doUpstream(r, body, acc, urlPath)
+		resp, err := s.doUpstream(r, body, acc, urlPath, decision.filterModels)
 		if err != nil {
 			if i == len(accounts)-1 {
 				writeGatewayJSON(w, http.StatusBadGateway, err.Error())
@@ -154,7 +165,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 
 		if !retryUpstreamStatus(resp.StatusCode) || i == len(accounts)-1 || streaming {
-			forwardResponse(w, resp)
+			if decision.filterModels {
+				writeFilteredModels(w, resp, key.AllowedModels)
+			} else {
+				forwardResponse(w, resp)
+			}
 			return
 		}
 		lastStatus = resp.StatusCode

@@ -445,9 +445,29 @@ func truncate(s string, n int) string {
 	return s[:n] + "…"
 }
 
+type postOpenRouterAccessKeyRequest struct {
+	Name          string   `json:"name"`
+	ExpiresIn     string   `json:"expires_in"`
+	AllowedModels []string `json:"allowed_models,omitempty"`
+}
+
+// patchOpenRouterAccessKeyRequest uses pointers so an omitted field is distinct from an empty one:
+// "allowed_models": [] clears the allowlist (all models), while omitting it leaves it unchanged.
+type patchOpenRouterAccessKeyRequest struct {
+	Name          *string   `json:"name,omitempty"`
+	Enabled       *bool     `json:"enabled,omitempty"`
+	AllowedModels *[]string `json:"allowed_models,omitempty"`
+}
+
 func (s *Server) handlePostOpenRouterAccessKey(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodePostAccessKey(w, r)
-	if !ok {
+	var req postOpenRouterAccessKeyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	models, err := gatewaykeys.NormalizeModelIDs(req.AllowedModels)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	cfg := config.EnsureReadablePath(s.ConfigPath)
@@ -463,6 +483,7 @@ func (s *Server) handlePostOpenRouterAccessKey(w http.ResponseWriter, r *http.Re
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	gatewaykeys.SetAllowedModels(creds.AccessKeys, k.ID, models)
 	creds.GatewayToken = ""
 	if err := openrouter.SaveCredentials(cfg, creds); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -481,9 +502,23 @@ func (s *Server) handlePostOpenRouterAccessKey(w http.ResponseWriter, r *http.Re
 }
 
 func (s *Server) handlePatchOpenRouterAccessKey(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodePatchAccessKey(w, r)
-	if !ok {
+	var req patchOpenRouterAccessKeyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+	if req.Name == nil && req.Enabled == nil && req.AllowedModels == nil {
+		http.Error(w, "no changes", http.StatusBadRequest)
+		return
+	}
+	var models []string
+	if req.AllowedModels != nil {
+		var err error
+		models, err = gatewaykeys.NormalizeModelIDs(*req.AllowedModels)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
 	cfg := config.EnsureReadablePath(s.ConfigPath)
@@ -494,8 +529,11 @@ func (s *Server) handlePatchOpenRouterAccessKey(w http.ResponseWriter, r *http.R
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if !patchAccessKeysFromBody(w, &creds.AccessKeys, id, req) {
+	if !patchAccessKeysFromBody(w, &creds.AccessKeys, id, patchGatewayAccessKeyRequest{Name: req.Name, Enabled: req.Enabled}) {
 		return
+	}
+	if req.AllowedModels != nil {
+		gatewaykeys.SetAllowedModels(creds.AccessKeys, id, models)
 	}
 	creds.GatewayToken = ""
 	if err := openrouter.SaveCredentials(cfg, creds); err != nil {

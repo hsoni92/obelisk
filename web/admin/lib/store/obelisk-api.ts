@@ -587,9 +587,17 @@ export const obeliskApi = createApi({
       }),
       invalidatesTags: ["OpenRouter"],
     }),
+    getOpenRouterModels: builder.query<
+      { models: import("@/lib/types").OpenRouterModelOption[] },
+      void
+    >({
+      // Public upstream catalog, cached server-side. Keep it in memory across dialog opens.
+      query: () => "/openrouter/models",
+      keepUnusedDataFor: 600,
+    }),
     postOpenRouterAccessKey: builder.mutation<
       { token: string },
-      { name: string; expires_in: string }
+      { name: string; expires_in: string; allowed_models?: string[] }
     >({
       query: (body) => ({
         url: "/openrouter/access-keys",
@@ -600,7 +608,10 @@ export const obeliskApi = createApi({
     }),
     patchOpenRouterAccessKey: builder.mutation<
       import("@/lib/types").OpenRouterConfigResponse,
-      { id: string; body: { enabled?: boolean; name?: string } }
+      {
+        id: string;
+        body: { enabled?: boolean; name?: string; allowed_models?: string[] };
+      }
     >({
       query: ({ id, body }) => ({
         url: `/openrouter/access-keys/${id}`,
@@ -1159,6 +1170,7 @@ export const {
   usePostOpenRouterAccessKeyMutation,
   usePatchOpenRouterAccessKeyMutation,
   useTestOpenRouterMutation,
+  useGetOpenRouterModelsQuery,
   useGetMailConfigQuery,
   useGetMCPConfigQuery,
   usePatchMCPConfigMutation,

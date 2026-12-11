@@ -11,6 +11,17 @@ Direct controller port (cluster): `http://<host>:8081/api/v1`.
 
 Local `make dev-api` uses **:18081** by default (`OBELISK_GATEWAY_LISTEN` / `GATEWAY_LISTEN` in Makefile) so it does not clash with other services on host :8081.
 
+## Limit a key to specific models
+
+Each access key can carry a **model allowlist**. Set it in the admin UI when creating a key, or later via the **Allowed models** button on the key row.
+
+- **Empty means all models.** A key with no selection behaves exactly as before.
+- Hidden models are removed from `GET /api/v1/models` for that key, so clients never see them.
+- Requests naming a hidden model (`model`, or any entry in a `models` fallback list) are refused with `403` before reaching OpenRouter. `GET /api/v1/models/{id}/endpoints` for a hidden model returns `404`, the same as an unknown model.
+- Matching is exact. Allowing `openai/gpt-4o` does not allow `openai/gpt-4o:online`; allow the variant explicitly.
+- Model ids come from OpenRouter's public catalog (cached for 10 minutes by the controller). The catalog request sends no account keys.
+- The stored allowlist lives in `openrouter.credentials.json` next to `obelisk.yaml`, as `allowed_models` on each access key.
+
 ## SDK example
 
 ```python
