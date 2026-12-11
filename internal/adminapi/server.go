@@ -147,6 +147,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/v1/openrouter/accounts/{id}", s.handlePatchOpenRouterAccount)
 	mux.HandleFunc("DELETE /api/v1/openrouter/accounts/{id}", s.handleDeleteOpenRouterAccount)
 	mux.HandleFunc("POST /api/v1/openrouter/test", s.handleOpenRouterTest)
+	mux.HandleFunc("GET /api/v1/openrouter/models", s.handleGetOpenRouterModels)
 	mux.HandleFunc("POST /api/v1/openrouter/access-keys", s.handlePostOpenRouterAccessKey)
 	mux.HandleFunc("PATCH /api/v1/openrouter/access-keys/{id}", s.handlePatchOpenRouterAccessKey)
 	mux.HandleFunc("GET /api/v1/mail/config", s.handleGetMailConfig)

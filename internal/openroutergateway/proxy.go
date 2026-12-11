@@ -62,8 +62,10 @@ func copyHeaders(dst, src http.Header, upstreamKey string) {
 	dst.Set("Authorization", "Bearer "+upstreamKey)
 }
 
-func (s *Server) doUpstream(r *http.Request, body []byte, acc upstreamAccount, urlPath string) (*http.Response, error) {
-	upstreamURL := openRouterBase + urlPath
+// doUpstream forwards the request to OpenRouter. When filterModels is set, Accept-Encoding is
+// dropped so the transport negotiates gzip itself and decodes it, leaving the body readable for filtering.
+func (s *Server) doUpstream(r *http.Request, body []byte, acc upstreamAccount, urlPath string, filterModels bool) (*http.Response, error) {
+	upstreamURL := s.upstreamBase + urlPath
 	if r.URL.RawQuery != "" {
 		upstreamURL += "?" + r.URL.RawQuery
 	}
@@ -72,6 +74,9 @@ func (s *Server) doUpstream(r *http.Request, body []byte, acc upstreamAccount, u
 		return nil, err
 	}
 	copyHeaders(req.Header, r.Header, acc.Key)
+	if filterModels {
+		req.Header.Del("Accept-Encoding")
+	}
 	return s.client.Do(req)
 }
 

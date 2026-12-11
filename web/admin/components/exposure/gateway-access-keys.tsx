@@ -15,8 +15,10 @@ import {
 } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
+import type { MultiSelectOption } from "@/components/ui/multi-select";
+import { ModelPicker } from "@/components/exposure/model-picker";
 import type { GatewayAccessKeyView } from "@/lib/types";
-import { KeyRound, Plus, X } from "lucide-react";
+import { KeyRound, Layers, Plus, X } from "lucide-react";
 import * as React from "react";
 
 const EXPIRY_OPTIONS = [
@@ -36,6 +38,18 @@ function formatWhen(iso?: string) {
   });
 }
 
+/** Per-key model allowlists (OpenRouter). Omit the prop for gateways without model scoping. */
+export type KeyModelScope = {
+  /** Catalog entries; filled once `onOpen` has triggered the request. */
+  catalog: MultiSelectOption[];
+  loading: boolean;
+  error?: string;
+  /** Called when a dialog that needs the catalog opens. Must be stable across renders. */
+  onOpen: () => void;
+  /** Persist a key's allowlist. Reject to keep the dialog open. */
+  onSave: (id: string, models: string[]) => Promise<void>;
+};
+
 export type GatewayAccessKeysProps = {
   keys: GatewayAccessKeyView[];
   configured: boolean;
@@ -43,9 +57,19 @@ export type GatewayAccessKeysProps = {
   pending?: string | null;
   tokenReveal?: string | null;
   onDismissToken?: () => void;
-  onCreate: (name: string, expiresIn: string) => Promise<void>;
+  onCreate: (
+    name: string,
+    expiresIn: string,
+    allowedModels?: string[],
+  ) => Promise<void>;
   onToggle: (id: string, enabled: boolean) => Promise<void>;
+  models?: KeyModelScope;
 };
+
+function modelScopeLabel(allowed: string[] | undefined) {
+  const n = allowed?.length ?? 0;
+  return n === 0 ? "All models" : `${n} model${n === 1 ? "" : "s"}`;
+}
 
 export function GatewayAccessKeys({
   keys,
@@ -56,8 +80,11 @@ export function GatewayAccessKeys({
   onDismissToken,
   onCreate,
   onToggle,
+  models,
 }: GatewayAccessKeysProps) {
   const [addOpen, setAddOpen] = React.useState(false);
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const editing = keys.find((k) => k.id === editingId) ?? null;
   const active = keys.filter((k) => k.enabled && !k.expired).length;
 
   return (
@@ -93,6 +120,18 @@ export function GatewayAccessKeys({
                 <p className="min-w-0 flex-1 truncate text-[13px] font-medium">
                   {k.name}
                 </p>
+                {models && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(k.id)}
+                    aria-label={`Edit allowed models for ${k.name}`}
+                    title="Allowed models"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground ring-1 ring-border/70 transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Layers className="size-3" aria-hidden />
+                    {modelScopeLabel(k.allowed_models)}
+                  </button>
+                )}
                 {k.expired && <Badge variant="warning">Expired</Badge>}
                 {k.key_tail && (
                   <span className="font-mono text-[10px] text-muted-foreground">
@@ -145,7 +184,18 @@ export function GatewayAccessKeys({
         open={addOpen}
         onOpenChange={setAddOpen}
         onAdd={onCreate}
+        models={models}
       />
+
+      {models && editing && (
+        <KeyModelsDialog
+          keyView={editing}
+          models={models}
+          onOpenChange={(o) => {
+            if (!o) setEditingId(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -154,28 +204,39 @@ function AddKeyDialog({
   open,
   onOpenChange,
   onAdd,
+  models,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  onAdd: (name: string, expiresIn: string) => Promise<void>;
+  onAdd: (
+    name: string,
+    expiresIn: string,
+    allowedModels?: string[],
+  ) => Promise<void>;
+  models?: KeyModelScope;
 }) {
   const [name, setName] = React.useState("");
   const [expiresIn, setExpiresIn] =
     React.useState<(typeof EXPIRY_OPTIONS)[number]["value"]>("90d");
+  const [allowedModels, setAllowedModels] = React.useState<string[]>([]);
   const [submitting, setSubmitting] = React.useState(false);
+  const onOpenCatalog = models?.onOpen;
 
   React.useEffect(() => {
     if (!open) {
       setName("");
       setExpiresIn("90d");
+      setAllowedModels([]);
+    } else {
+      onOpenCatalog?.();
     }
-  }, [open]);
+  }, [open, onOpenCatalog]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await onAdd(name.trim(), expiresIn);
+      await onAdd(name.trim(), expiresIn, models ? allowedModels : undefined);
       onOpenChange(false);
     } finally {
       setSubmitting(false);
@@ -221,6 +282,22 @@ function AddKeyDialog({
                 ))}
               </SelectContent>
             </Select>
+            {models && (
+              <>
+                <span className="mt-3 block text-[13px] font-medium">
+                  Allowed models
+                </span>
+                <div className="mt-1">
+                  <ModelPicker
+                    value={allowedModels}
+                    onChange={setAllowedModels}
+                    options={models.catalog}
+                    loading={models.loading}
+                    error={models.error}
+                  />
+                </div>
+              </>
+            )}
           </DialogBody>
           <DialogFooter>
             <Button
@@ -232,6 +309,77 @@ function AddKeyDialog({
             </Button>
             <Button type="submit" disabled={!name.trim() || submitting}>
               {submitting ? "Generating…" : "Generate"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function sameModelSet(a: string[], b: string[]) {
+  return a.length === b.length && a.every((m) => b.includes(m));
+}
+
+function KeyModelsDialog({
+  keyView,
+  models,
+  onOpenChange,
+}: {
+  keyView: GatewayAccessKeyView;
+  models: KeyModelScope;
+  onOpenChange: (o: boolean) => void;
+}) {
+  const saved = keyView.allowed_models ?? [];
+  const [value, setValue] = React.useState<string[]>(saved);
+  const [saving, setSaving] = React.useState(false);
+  const { onOpen } = models;
+  const dirty = !sameModelSet(value, saved);
+
+  React.useEffect(() => {
+    onOpen();
+  }, [onOpen]);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await models.onSave(keyView.id, value);
+      onOpenChange(false);
+    } catch {
+      // The caller has already reported the error; keep the dialog open so nothing is lost.
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent>
+        <form onSubmit={(e) => void save(e)} className="contents">
+          <DialogHeader>
+            <DialogTitle>Allowed models</DialogTitle>
+            <DialogDescription>
+              For “{keyView.name}”. Models outside the selection are hidden from
+              this key&apos;s model list and rejected if requested. Leave empty
+              to allow all models.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <ModelPicker
+              value={value}
+              onChange={setValue}
+              options={models.catalog}
+              loading={models.loading}
+              error={models.error}
+            />
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!dirty || saving}>
+              {saving ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
         </form>

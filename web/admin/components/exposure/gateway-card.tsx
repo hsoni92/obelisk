@@ -25,7 +25,10 @@ import {
 import { CardHeading } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
-import { GatewayAccessKeys } from "@/components/exposure/gateway-access-keys";
+import {
+  GatewayAccessKeys,
+  type KeyModelScope,
+} from "@/components/exposure/gateway-access-keys";
 import type { GatewayAccessKeyView } from "@/lib/types";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -72,7 +75,13 @@ export type GatewayCardProps = {
   testLabel: string;
   testDisabledReason?: string;
   onToggle: (enabled: boolean) => Promise<void>;
-  onCreateAccessKey: (name: string, expiresIn: string) => Promise<void>;
+  onCreateAccessKey: (
+    name: string,
+    expiresIn: string,
+    allowedModels?: string[],
+  ) => Promise<void>;
+  /** OpenRouter only: per-key model allowlists. */
+  keyModels?: KeyModelScope;
   onToggleAccessKey: (id: string, enabled: boolean) => Promise<void>;
   onTest: () => Promise<void>;
   onAdd: (values: Record<string, string>) => Promise<void>;
@@ -175,9 +184,12 @@ export function GatewayCard(p: GatewayCardProps) {
           pending={pending}
           tokenReveal={p.tokenReveal}
           onDismissToken={p.onDismissToken}
-          onCreate={(name, expiresIn) =>
-            run("access-key", () => p.onCreateAccessKey(name, expiresIn))
+          onCreate={(name, expiresIn, allowedModels) =>
+            run("access-key", () =>
+              p.onCreateAccessKey(name, expiresIn, allowedModels),
+            )
           }
+          models={p.keyModels}
           onToggle={(id, enabled) =>
             run(`key-${id}`, () => p.onToggleAccessKey(id, enabled))
           }

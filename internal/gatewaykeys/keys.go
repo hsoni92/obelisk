@@ -6,10 +6,18 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
+
+// maxAllowedModels caps the per-key allowlist size (defensive bound on stored state).
+const maxAllowedModels = 500
+
+// maxModelIDLen bounds a single model id (OpenRouter ids are far shorter).
+const maxModelIDLen = 200
 
 // AccessKey is one client bearer token stored in a gateway credentials sidecar.
 type AccessKey struct {
@@ -21,6 +29,9 @@ type AccessKey struct {
 	ExpiresAt    string `json:"expires_at,omitempty"`
 	LastUsedAt   string `json:"last_used_at,omitempty"`
 	RequestCount int64  `json:"request_count"`
+	// AllowedModels restricts which upstream models the key may see and call (OpenRouter only).
+	// Empty means every model is allowed.
+	AllowedModels []string `json:"allowed_models,omitempty"`
 }
 
 // View is the admin API shape (no secret value).
@@ -34,6 +45,8 @@ type View struct {
 	RequestCount int64  `json:"request_count"`
 	Expired      bool   `json:"expired"`
 	KeyTail      string `json:"key_tail,omitempty"`
+	// AllowedModels is the model allowlist; empty means all models.
+	AllowedModels []string `json:"allowed_models,omitempty"`
 }
 
 // NewToken returns a random bearer token with the given prefix (e.g. obk_, obk_mcp_).
@@ -150,11 +163,11 @@ func PrimaryValue(keys []AccessKey) string {
 	return ""
 }
 
-// MatchBearer returns the key id when bearer matches an active key.
-func MatchBearer(bearer string, keys []AccessKey) (string, bool) {
+// FindBearer returns the active key whose value matches bearer.
+func FindBearer(bearer string, keys []AccessKey) (AccessKey, bool) {
 	bearer = strings.TrimSpace(bearer)
 	if bearer == "" {
-		return "", false
+		return AccessKey{}, false
 	}
 	now := time.Now()
 	for _, k := range keys {
@@ -166,10 +179,73 @@ func MatchBearer(bearer string, keys []AccessKey) (string, bool) {
 			continue
 		}
 		if subtle.ConstantTimeCompare([]byte(bearer), []byte(v)) == 1 {
-			return k.ID, true
+			return k, true
 		}
 	}
-	return "", false
+	return AccessKey{}, false
+}
+
+// MatchBearer returns the key id when bearer matches an active key.
+func MatchBearer(bearer string, keys []AccessKey) (string, bool) {
+	k, ok := FindBearer(bearer, keys)
+	if !ok {
+		return "", false
+	}
+	return k.ID, true
+}
+
+// NormalizeModelIDs trims, de-duplicates and sorts a model allowlist.
+// An empty result means "all models". Ids must not contain whitespace or control characters.
+func NormalizeModelIDs(in []string) ([]string, error) {
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if len(id) > maxModelIDLen {
+			return nil, fmt.Errorf("model id too long: %q", id[:32]+"…")
+		}
+		if strings.IndexFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+			return nil, fmt.Errorf("invalid model id: %q", id)
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	if len(out) > maxAllowedModels {
+		return nil, fmt.Errorf("too many models (max %d)", maxAllowedModels)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// ModelAllowed reports whether model may be used under the allowlist.
+// An empty allowlist allows every model. Matching is exact (no prefix or variant matching).
+func ModelAllowed(allowed []string, model string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	for _, a := range allowed {
+		if a == model {
+			return true
+		}
+	}
+	return false
+}
+
+// SetAllowedModels replaces the model allowlist for key id (models must already be normalized).
+func SetAllowedModels(keys []AccessKey, id string, models []string) bool {
+	for i := range keys {
+		if keys[i].ID == id {
+			keys[i].AllowedModels = models
+			return true
+		}
+	}
+	return false
 }
 
 // ActiveValues returns bearer strings for enabled, non-expired keys.
@@ -196,15 +272,16 @@ func Views(keys []AccessKey) []View {
 			tail = v[len(v)-4:]
 		}
 		out = append(out, View{
-			ID:           k.ID,
-			Name:         k.Name,
-			Enabled:      k.Enabled,
-			CreatedAt:    k.CreatedAt,
-			ExpiresAt:    k.ExpiresAt,
-			LastUsedAt:   k.LastUsedAt,
-			RequestCount: k.RequestCount,
-			Expired:      IsExpired(k, now),
-			KeyTail:      tail,
+			ID:            k.ID,
+			Name:          k.Name,
+			Enabled:       k.Enabled,
+			CreatedAt:     k.CreatedAt,
+			ExpiresAt:     k.ExpiresAt,
+			LastUsedAt:    k.LastUsedAt,
+			RequestCount:  k.RequestCount,
+			Expired:       IsExpired(k, now),
+			KeyTail:       tail,
+			AllowedModels: k.AllowedModels,
 		})
 	}
 	return out

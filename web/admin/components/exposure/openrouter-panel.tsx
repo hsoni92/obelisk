@@ -5,10 +5,12 @@ import {
   GatewayCard,
   type GatewayAccount,
 } from "@/components/exposure/gateway-card";
+import type { KeyModelScope } from "@/components/exposure/gateway-access-keys";
 import {
   rtkErrorMessage,
   useDeleteOpenRouterAccountMutation,
   useGetOpenRouterConfigQuery,
+  useGetOpenRouterModelsQuery,
   usePatchOpenRouterAccessKeyMutation,
   usePatchOpenRouterAccountMutation,
   usePatchOpenRouterConfigMutation,
@@ -18,7 +20,7 @@ import {
 } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { Sparkles } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 export function OpenRouterPanel({
   onBusy,
@@ -35,6 +37,49 @@ export function OpenRouterPanel({
   const [testOpenRouter] = useTestOpenRouterMutation();
 
   const [tokenReveal, setTokenReveal] = useState<string | null>(null);
+
+  // The model catalog is only fetched once a key dialog needs it.
+  const [catalogRequested, setCatalogRequested] = useState(false);
+  const requestCatalog = useCallback(() => setCatalogRequested(true), []);
+  const modelsQuery = useGetOpenRouterModelsQuery(undefined, {
+    skip: !catalogRequested,
+  });
+  const keyModels: KeyModelScope = useMemo(
+    () => ({
+      catalog: (modelsQuery.data?.models ?? []).map((m) => ({
+        value: m.id,
+        label: m.name,
+        description: m.id,
+      })),
+      loading: catalogRequested && modelsQuery.isLoading,
+      error:
+        catalogRequested && modelsQuery.error
+          ? rtkErrorMessage(modelsQuery.error)
+          : undefined,
+      onOpen: requestCatalog,
+      onSave: async (id, models) => {
+        try {
+          await patchAccessKey({ id, body: { allowed_models: models } }).unwrap();
+          toast.success(
+            models.length === 0
+              ? "Key can use all models"
+              : `Key limited to ${models.length} model${models.length === 1 ? "" : "s"}`,
+          );
+        } catch (e) {
+          toast.error(rtkErrorMessage(e));
+          throw e;
+        }
+      },
+    }),
+    [
+      modelsQuery.data,
+      modelsQuery.isLoading,
+      modelsQuery.error,
+      catalogRequested,
+      requestCatalog,
+      patchAccessKey,
+    ],
+  );
 
   const baseURL = useMemo(() => {
     const path = config?.gateway_public_path ?? "/openrouter/api/v1";
@@ -106,11 +151,13 @@ export function OpenRouterPanel({
           );
         })
       }
-      onCreateAccessKey={(name, expiresIn) =>
+      keyModels={keyModels}
+      onCreateAccessKey={(name, expiresIn, allowedModels) =>
         act("or-key", async () => {
           const res = await postAccessKey({
             name,
             expires_in: expiresIn,
+            allowed_models: allowedModels,
           }).unwrap();
           setTokenReveal(res.token);
           toast.info(`Access key “${name}” created`);
