@@ -6,6 +6,7 @@ import { AuthSkeleton } from "@/components/skeletons";
 import { DeviceCodePanel } from "@/components/auth/device-code-panel";
 import { GitHubMark } from "@/components/auth/github-mark";
 import { GitHubErrorScreen } from "@/components/blueprint/github-error-screen";
+import { githubHealthBlocksAuthUI } from "@/components/blueprint/github-health-shared";
 import { Button } from "@/components/ui/button";
 import { StatusDot } from "@/components/ui/status-dot";
 import {
@@ -23,6 +24,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronDown,
   Copy,
+  KeyRound,
   Loader2,
   Server,
   Smartphone,
@@ -149,9 +151,11 @@ export default function LoginPage() {
     }
   }
 
-  // Sign-in cannot work while GitHub is refusing us: explain why instead of
-  // offering buttons that would only fail again.
-  const blocked = apiError ?? (status?.github_api?.blocking ? status.github_api : null);
+  // Rate limits and outages block OAuth; a stored-token 401 does not.
+  const blocked =
+    apiError ?? githubHealthBlocksAuthUI(status?.github_api) ?? null;
+  const staleGitHub =
+    status?.github_api?.state === "unauthorized" && status.github_api.blocking;
   if (blocked) {
     return (
       <GitHubErrorScreen
@@ -243,6 +247,19 @@ export default function LoginPage() {
               exit={reduce ? { opacity: 0 } : { opacity: 0, y: -8 }}
               transition={{ duration: 0.3, ease: EASE }}
             >
+              {staleGitHub && (
+                <div
+                  role="alert"
+                  className="mt-5 flex gap-3 rounded-2xl bg-destructive-tint p-3.5 text-[13px] leading-5 text-destructive"
+                >
+                  <KeyRound className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
+                  <p>
+                    The saved GitHub authorization is no longer valid. Sign in below to
+                    issue a new token; blueprint sync will resume after that.
+                  </p>
+                </div>
+              )}
+
               {notConfigured && (
                 <div
                   role="alert"

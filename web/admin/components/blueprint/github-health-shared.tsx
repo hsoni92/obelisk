@@ -53,6 +53,19 @@ export const GITHUB_SHORT_LABEL: Record<GitHubHealthState, string> = {
   ok: "GitHub OK",
 };
 
+/**
+ * Full-page GitHub error screens replace sign-in when health is blocking.
+ * `unauthorized` only means the stored OAuth token failed — starting a new
+ * sign-in is the remedy, so the login form must stay available.
+ */
+export function githubHealthBlocksAuthUI(
+  health: GitHubHealth | undefined,
+): GitHubHealth | null {
+  if (!health?.blocking) return null;
+  if (health.state === "unauthorized") return null;
+  return health;
+}
+
 const TONE_SURFACE: Record<Tone, string> = {
   warn: "bg-warning-tint text-warning",
   bad: "bg-destructive-tint text-destructive",
