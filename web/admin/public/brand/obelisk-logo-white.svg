@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 270" width="248" height="270">
+  <!-- Left tower -->
+  <path d="M31 128 L67 106 L67 227 L31 207 Z" fill="#fff" fill-opacity="0.75"/>
+  <path d="M67 106 L78 113 L68 227 L67 227 Z" fill="#fff" fill-opacity="0.95"/>
+
+  <!-- Central obelisk -->
+  <path d="M124.5 11.5 L93 48 L81 184 L125 158 Z" fill="#fff" fill-opacity="0.7"/>
+  <path d="M124.5 11.5 L156.5 48 L168 184 L125 158 Z" fill="#fff" fill-opacity="1"/>
+  <!-- Wrap-around L/chevron highlight on central obelisk -->
+  <path d="M124.5 11.5 L156.5 48 L158.5 74 L137 54 L137 127 L125 135 L125 11.5 Z" fill="#fff" fill-opacity="1"/>
+  <path d="M125 120 L125 135 L84.5 159.5 L86 144 Z" fill="#fff" fill-opacity="1"/>
+
+  <!-- Right tower: top block -->
+  <path d="M169.5 89 L182 81 L182 108 L171.5 112.5 Z" fill="#fff" fill-opacity="0.6"/>
+  <path d="M182 81 L218 103 L218 128 L182 108 Z" fill="#fff" fill-opacity="1"/>
+
+  <!-- Right tower: middle block -->
+  <path d="M172.5 121 L182 116 L182 140 L174 143 Z" fill="#fff" fill-opacity="0.6"/>
+  <path d="M182 116 L218 136 L218 160.5 L182 140 Z" fill="#fff" fill-opacity="0.9"/>
+
+  <!-- Right tower: lower block with transparent cutout notch -->
+  <path d="M175 152 L182 148 L218 169 L218 207 L182 226.5 L177 174 L182 171 L200 179 L200 173 L182 163 L175.5 164 Z" fill="#fff" fill-opacity="0.75"/>
+  <path d="M175 152 L182 148 L182 163 L175.5 164 Z" fill="#fff" fill-opacity="0.6"/>
+  <path d="M177 174 L182 171 L182 226.5 Z" fill="#fff" fill-opacity="0.6"/>
+
+  <!-- Front base -->
+  <path d="M125 169 L80 195.5 L77 231 L125 257 Z" fill="#fff" fill-opacity="0.65"/>
+  <path d="M125 169 L170 195.5 L173 231 L125 257 Z" fill="#fff" fill-opacity="1"/>
+</svg>
