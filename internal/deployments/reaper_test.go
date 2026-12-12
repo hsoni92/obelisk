@@ -91,3 +91,27 @@ func listenLoopback(t *testing.T, port int) net.Listener {
 	}()
 	return ln
 }
+
+func TestListAndRemoveUnmanaged(t *testing.T) {
+	store, _ := NewStore(filepath.Join(t.TempDir(), "deployments.json"))
+	dep, _ := store.CreateDeployment(Deployment{Name: "api", Image: "x/api"})
+	docker := &mockDockerRunner{managed: []ManagedContainer{
+		{ID: "tracked-container-id", Name: "obelisk-dep-" + dep.ID + "-1", DeploymentID: dep.ID},
+		{ID: "orphan-container-id", Name: "obelisk-dep-gone-1-stage", DeploymentID: "gone"},
+	}}
+	mgr := NewManager(store, NewRegistryClient(), docker, nil)
+
+	got, err := mgr.ListUnmanaged(context.Background())
+	if err != nil || len(got) != 1 || got[0].ID != "orphan-container-id" {
+		t.Fatalf("ListUnmanaged = %+v, %v", got, err)
+	}
+	if err := mgr.RemoveUnmanaged(context.Background(), "tracked-container-id"); err != ErrNotFound {
+		t.Fatalf("tracked container must not be removable here, got %v", err)
+	}
+	if err := mgr.RemoveUnmanaged(context.Background(), "orphan-container-id"); err != nil {
+		t.Fatal(err)
+	}
+	if len(docker.stopped) != 1 || docker.stopped[0] != "orphan-container-id" {
+		t.Fatalf("stopped = %v", docker.stopped)
+	}
+}

@@ -463,3 +463,63 @@ func (s *Server) handleDeploymentLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	writeDeployJSON(w, http.StatusOK, map[string]string{"logs": logs})
 }
+
+type unmanagedContainer struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	DeploymentID string `json:"deployment_id"`
+	State        string `json:"state"`
+	RestartCount int    `json:"restart_count"`
+	CrashLooping bool   `json:"crash_looping"`
+	CreatedAt    string `json:"created_at,omitempty"`
+	Stage        bool   `json:"stage"`
+}
+
+// handleListUnmanagedContainers lists Docker containers that Obelisk started
+// for deployments it no longer tracks.
+func (s *Server) handleListUnmanagedContainers(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	list, err := mgr.ListUnmanaged(r.Context())
+	if err != nil {
+		// No Docker on this host: nothing to show rather than an error banner.
+		writeDeployJSON(w, http.StatusOK, map[string]any{"containers": []unmanagedContainer{}, "docker_available": false})
+		return
+	}
+	out := make([]unmanagedContainer, 0, len(list))
+	for _, c := range list {
+		item := unmanagedContainer{
+			ID:           c.ID,
+			Name:         c.Name,
+			DeploymentID: c.DeploymentID,
+			State:        c.State.Status,
+			RestartCount: c.State.RestartCount,
+			CrashLooping: c.State.HasCrashed(),
+			Stage:        c.IsStage(),
+		}
+		if !c.CreatedAt.IsZero() {
+			item.CreatedAt = c.CreatedAt.UTC().Format(time.RFC3339)
+		}
+		out = append(out, item)
+	}
+	writeDeployJSON(w, http.StatusOK, map[string]any{"containers": out, "docker_available": true})
+}
+
+func (s *Server) handleDeleteUnmanagedContainer(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	switch err := mgr.RemoveUnmanaged(r.Context(), r.PathValue("id")); {
+	case err == nil:
+		writeDeployJSON(w, http.StatusOK, map[string]string{"status": "removed"})
+	case errors.Is(err, deployments.ErrNotFound):
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "no such unmanaged container"})
+	default:
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+}

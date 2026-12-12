@@ -15,6 +15,7 @@ import {
   type Deployment,
   type RegistryCredential,
   type RolloutEvent,
+  type UnmanagedContainer,
 } from "@/components/deployments/types";
 import {
   AlertDialog,
@@ -42,7 +43,7 @@ export default function DeploymentsPage() {
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [registries, setRegistries] = useState<RegistryCredential[]>([]);
   const [loading, setLoading] = useState(true);
-
+  const [unmanaged, setUnmanaged] = useState<UnmanagedContainer[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [showRegistries, setShowRegistries] = useState(false);
   const [selected, setSelected] = useState<Deployment | null>(null);
@@ -52,12 +53,14 @@ export default function DeploymentsPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [dRes, rRes] = await Promise.all([
+      const [dRes, rRes, uRes] = await Promise.all([
         fetch("/api/v1/deployments"),
         fetch("/api/v1/deployments/registries"),
+        fetch("/api/v1/deployments/unmanaged"),
       ]);
       if (dRes.ok) setDeployments((await dRes.json()).deployments ?? []);
       if (rRes.ok) setRegistries((await rRes.json()).registries ?? []);
+      if (uRes.ok) setUnmanaged((await uRes.json()).containers ?? []);
     } catch (e) {
       toast.error("Failed to load deployments", e instanceof Error ? e.message : undefined);
     } finally {
@@ -105,10 +108,22 @@ export default function DeploymentsPage() {
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     const id = deleteTarget.id;
-    await fetch(`/api/v1/deployments/${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/v1/deployments/${id}`, { method: "DELETE" });
+    if (!res.ok && res.status !== 404) {
+      toast.error("Couldn’t delete deployment", await apiError(res, "Please try again."));
+      setDeleteTarget(null);
+      return;
+    }
     if (selected?.id === id) setSelected(null);
     setDeleteTarget(null);
     toast.success("Deployment removed");
+    await loadAll();
+  };
+
+  const removeUnmanaged = async (c: UnmanagedContainer) => {
+    const res = await fetch(`/api/v1/deployments/unmanaged/${c.id}`, { method: "DELETE" });
+    if (!res.ok) toast.error("Couldn’t remove container", await apiError(res, "Please try again."));
+    else toast.success("Container removed");
     await loadAll();
   };
 
@@ -228,6 +243,39 @@ export default function DeploymentsPage() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {unmanaged.length > 0 && (
+        <div className="overflow-hidden rounded-2xl bg-card ring-1 ring-border">
+          <div className="border-b border-border px-4 py-3">
+            <h2 className="text-sm font-semibold">Unmanaged containers</h2>
+            <p className="text-xs text-muted-foreground">
+              Docker is running these for deployments Obelisk no longer tracks, so they are not in the list
+              above. Remove them if they are leftovers.
+            </p>
+          </div>
+          <ul>
+            {unmanaged.map((c) => (
+              <li
+                key={c.id}
+                className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 last:border-0"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-mono text-xs">{c.name}</p>
+                  <p className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+                    <StatusDot tone={c.crash_looping ? "bad" : "ok"} />
+                    {c.crash_looping ? "Crash-looping" : c.state}
+                    {c.restart_count > 0 && ` · ${c.restart_count} restarts`}
+                    {c.stage && " · staging"}
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => void removeUnmanaged(c)}>
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
