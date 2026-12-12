@@ -152,3 +152,35 @@ func (m *Manager) markCrashLooped(c ManagedContainer, reason string) {
 	d.LastError = reason
 	_, _ = m.Store.UpdateDeployment(d)
 }
+
+// ListUnmanaged returns containers carrying an obelisk.deployment.id label for
+// a deployment that no longer exists in the store. They are invisible in the
+// deployments list, so the UI surfaces them for the operator to remove.
+func (m *Manager) ListUnmanaged(ctx context.Context) ([]ManagedContainer, error) {
+	list, err := m.Docker.ListManagedContainers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []ManagedContainer
+	for _, c := range list {
+		if _, err := m.Store.GetDeployment(c.DeploymentID); err != nil {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// RemoveUnmanaged removes one unmanaged container. It refuses containers that
+// still belong to a tracked deployment, which must be deleted through it.
+func (m *Manager) RemoveUnmanaged(ctx context.Context, containerID string) error {
+	list, err := m.ListUnmanaged(ctx)
+	if err != nil {
+		return err
+	}
+	for _, c := range list {
+		if c.ID == containerID || (len(containerID) >= 12 && strings.HasPrefix(c.ID, containerID)) {
+			return m.Docker.StopAndRemove(ctx, c.ID)
+		}
+	}
+	return ErrNotFound
+}

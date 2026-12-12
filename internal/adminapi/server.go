@@ -128,6 +128,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/deployments/registries/{id}/inspect", s.handleInspectRegistryImage)
 	mux.HandleFunc("GET /api/v1/deployments/inspect", s.handleInspectPublicImage)
 	mux.HandleFunc("GET /api/v1/deployments", s.handleListDeployments)
+	mux.HandleFunc("GET /api/v1/deployments/unmanaged", s.handleListUnmanagedContainers)
+	mux.HandleFunc("DELETE /api/v1/deployments/unmanaged/{id}", s.handleDeleteUnmanagedContainer)
 	mux.HandleFunc("POST /api/v1/deployments", s.handleCreateDeployment)
 	mux.HandleFunc("GET /api/v1/deployments/{id}", s.handleGetDeployment)
 	mux.HandleFunc("PATCH /api/v1/deployments/{id}", s.handlePatchDeploymentByID)

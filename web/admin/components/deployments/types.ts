@@ -90,3 +90,14 @@ export async function apiError(res: Response, fallback: string): Promise<string>
   const body = await res.json().catch(() => ({}));
   return typeof body.error === "string" ? body.error : fallback;
 }
+
+export interface UnmanagedContainer {
+  id: string;
+  name: string;
+  deployment_id: string;
+  state: string;
+  restart_count: number;
+  crash_looping: boolean;
+  stage: boolean;
+  created_at?: string;
+}
