@@ -1,11 +1,23 @@
 "use client";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ServiceInstance } from "@/lib/api";
+import { isManuallyLocked } from "@/lib/instance-lock";
 import {
+  rtkErrorMessage,
   useAddInstanceLogTenantMutation,
   useGetInstanceLogTenantsQuery,
   useRemoveInstanceLogTenantMutation,
@@ -25,6 +37,8 @@ export function InstanceLogTenantsPanel({
   const [name, setName] = React.useState("");
   const [accountId, setAccountId] = React.useState("0");
   const [projectId, setProjectId] = React.useState("0");
+  const [confirmRemoveTarget, setConfirmRemoveTarget] = React.useState<string | null>(null);
+  const locked = isManuallyLocked(inst);
 
   if (inst.type !== "victorialogs") {
     return null;
@@ -58,21 +72,24 @@ export function InstanceLogTenantsPanel({
         `Tenant "${trimmed}" saved — apps use AccountID / ProjectID headers`,
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not add tenant");
+      toast.error(rtkErrorMessage(err));
     }
   }
 
-  async function remove(tenant: string) {
+  async function confirmRemove() {
+    if (!confirmRemoveTarget) return;
+    const tenant = confirmRemoveTarget;
     try {
       await removeTenant({
         id: inst.id,
         type: inst.type,
         name: tenant,
       }).unwrap();
+      setConfirmRemoveTarget(null);
       void refetch();
       toast.success(`Removed tenant "${tenant}"`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not remove");
+      toast.error(rtkErrorMessage(err));
     }
   }
 
@@ -125,8 +142,9 @@ export function InstanceLogTenantsPanel({
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={removing || !running}
-                      onClick={() => void remove(t.name)}
+                      disabled={removing || !running || locked}
+                      title={locked ? "Unlock this service to remove log tenants" : undefined}
+                      onClick={() => setConfirmRemoveTarget(t.name)}
                     >
                       Remove
                     </Button>
@@ -151,11 +169,43 @@ export function InstanceLogTenantsPanel({
           {adding ? "Adding…" : "Add tenant"}
         </Button>
       </form>
+      {locked ? (
+        <p className="text-metadata text-muted-foreground">
+          Service is locked — unlock it to remove log tenants.
+        </p>
+      ) : null}
       {!running ? (
         <p className="text-metadata text-warning">
           Start the instance before adding tenants.
         </p>
       ) : null}
+      <AlertDialog
+        open={!!confirmRemoveTarget}
+        onOpenChange={(o) => !o && setConfirmRemoveTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Remove log tenant &ldquo;{confirmRemoveTarget}&rdquo;?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the log tenant from {inst.id}. Apps using its
+              AccountID and ProjectID headers will no longer be isolated. This
+              action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removing}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={removing}
+              onClick={() => void confirmRemove()}
+            >
+              {removing ? "Removing…" : "Remove tenant"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

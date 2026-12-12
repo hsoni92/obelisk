@@ -104,6 +104,11 @@ func (s *Server) handleDeleteInstanceLogTenant(w http.ResponseWriter, r *http.Re
 		http.Error(w, "instance not found", http.StatusNotFound)
 		return
 	}
+	if inst.Locked {
+		s.mu.Unlock()
+		writeJSONStatus(w, http.StatusConflict, map[string]string{"error": "instance_locked"})
+		return
+	}
 	var kept []obelisk.LogTenant
 	var found bool
 	for _, t := range inst.LogTenants {

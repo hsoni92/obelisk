@@ -103,6 +103,11 @@ func (s *Server) handleDeleteInstanceDatabase(w http.ResponseWriter, r *http.Req
 		http.Error(w, "instance not found", http.StatusNotFound)
 		return
 	}
+	if inst.Locked {
+		s.mu.Unlock()
+		writeJSONStatus(w, http.StatusConflict, map[string]string{"error": "instance_locked"})
+		return
+	}
 	var kept []string
 	var found bool
 	for _, name := range inst.Databases {

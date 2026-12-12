@@ -2,6 +2,16 @@
 
 import { useState } from "react";
 import { Check, Loader2, Plus, Trash2 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -94,10 +104,25 @@ export function RegistriesDialog({
     }
   };
 
-  const remove = async (r: RegistryCredential) => {
-    const res = await fetch(`/api/v1/deployments/registries/${r.id}`, { method: "DELETE" });
-    if (!res.ok) toast.error("Couldn’t remove registry", await apiError(res, "Try again."));
-    await onChanged();
+  const [confirmRemoveTarget, setConfirmRemoveTarget] = useState<RegistryCredential | null>(null);
+  const [removing, setRemoving] = useState(false);
+
+  const confirmRemove = async () => {
+    if (!confirmRemoveTarget) return;
+    setRemoving(true);
+    try {
+      const res = await fetch(`/api/v1/deployments/registries/${confirmRemoveTarget.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        toast.error("Couldn’t remove registry", await apiError(res, "Try again."));
+        return;
+      }
+      setConfirmRemoveTarget(null);
+      await onChanged();
+    } finally {
+      setRemoving(false);
+    }
   };
 
   const showForm = adding || registries.length === 0;
@@ -132,7 +157,7 @@ export function RegistriesDialog({
                     variant="outline"
                     className="size-8 px-0"
                     aria-label={`Remove ${r.name}`}
-                    onClick={() => void remove(r)}
+                    onClick={() => setConfirmRemoveTarget(r)}
                   >
                     <Trash2 className="size-3.5" />
                   </Button>
@@ -218,6 +243,31 @@ export function RegistriesDialog({
           )}
         </DialogBody>
       </DialogContent>
+      <AlertDialog
+        open={!!confirmRemoveTarget}
+        onOpenChange={(o) => !o && setConfirmRemoveTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Remove registry &ldquo;{confirmRemoveTarget?.username}&rdquo;?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Deployments using private images from this registry will no longer be able to pull updates.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removing}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={removing}
+              onClick={() => void confirmRemove()}
+            >
+              {removing ? "Removing…" : "Remove registry"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }

@@ -1,10 +1,22 @@
 "use client";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ServiceInstance } from "@/lib/api";
+import { isManuallyLocked } from "@/lib/instance-lock";
 import {
+  rtkErrorMessage,
   useAddInstanceDatabaseMutation,
   useGetInstanceDatabasesQuery,
   useRemoveInstanceDatabaseMutation,
@@ -24,6 +36,8 @@ export function InstanceDatabasesPanel({
   running: boolean;
 }) {
   const [name, setName] = React.useState("");
+  const [confirmRemoveTarget, setConfirmRemoveTarget] = React.useState<string | null>(null);
+  const locked = isManuallyLocked(inst);
   if (!RELATIONAL.has(inst.type)) {
     return null;
   }
@@ -44,17 +58,20 @@ export function InstanceDatabasesPanel({
       void refetch();
       toast.success(`Database "${trimmed}" queued — reconcile will create it`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not add database");
+      toast.error(rtkErrorMessage(err));
     }
   }
 
-  async function remove(db: string) {
+  async function confirmRemove() {
+    if (!confirmRemoveTarget) return;
+    const db = confirmRemoveTarget;
     try {
       await removeDb({ id: inst.id, type: inst.type, name: db }).unwrap();
+      setConfirmRemoveTarget(null);
       void refetch();
       toast.success(`Removed "${db}" from this instance`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not remove");
+      toast.error(rtkErrorMessage(err));
     }
   }
 
@@ -99,8 +116,9 @@ export function InstanceDatabasesPanel({
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={removing || !running}
-                      onClick={() => void remove(c.name)}
+                      disabled={removing || !running || locked}
+                      title={locked ? "Unlock this service to remove databases" : undefined}
+                      onClick={() => setConfirmRemoveTarget(c.name)}
                     >
                       Remove
                     </Button>
@@ -125,11 +143,42 @@ export function InstanceDatabasesPanel({
           {adding ? "Adding…" : "Add database"}
         </Button>
       </form>
+      {locked ? (
+        <p className="text-metadata text-muted-foreground">
+          Service is locked — unlock it to remove logical databases.
+        </p>
+      ) : null}
       {!running ? (
         <p className="text-metadata text-warning">
           Start the instance before adding databases.
         </p>
       ) : null}
+      <AlertDialog
+        open={!!confirmRemoveTarget}
+        onOpenChange={(o) => !o && setConfirmRemoveTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Remove database &ldquo;{confirmRemoveTarget}&rdquo;?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the logical database from {inst.id} and drops its data on
+              reconcile. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removing}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={removing}
+              onClick={() => void confirmRemove()}
+            >
+              {removing ? "Removing…" : "Remove database"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
