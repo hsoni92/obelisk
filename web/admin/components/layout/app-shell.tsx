@@ -162,7 +162,7 @@ export function AppShell({
                 )}
               </motion.div>
               <div className="ml-auto flex items-center gap-1.5 sm:gap-2 md:ml-0">
-                <InstallAppButton variant="compact" className="hidden sm:inline-flex" />
+                <InstallAppButton variant="compact" />
                 {meta}
               </div>
             </div>

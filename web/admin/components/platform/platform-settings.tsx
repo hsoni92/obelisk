@@ -100,7 +100,7 @@ export function PlatformSettings() {
       <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
         <TabsList
           aria-label="Platform settings"
-          className="h-auto flex-row gap-1 rounded-none bg-transparent p-0 shadow-none md:sticky md:top-4 md:flex-col md:items-stretch md:self-start"
+          className="grid h-auto w-full grid-cols-2 gap-1.5 rounded-none bg-transparent p-0 shadow-none sm:flex sm:flex-wrap md:sticky md:top-4 md:flex-col md:items-stretch md:gap-1 md:self-start"
         >
                     {PLATFORM_TABS.map((item) => {
             const Icon = item.icon;
