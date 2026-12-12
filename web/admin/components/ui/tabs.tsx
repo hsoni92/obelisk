@@ -11,7 +11,7 @@ const TabsList = ({
 }: React.ComponentProps<typeof TabsPrimitive.List>) => (
   <TabsPrimitive.List
     className={cn(
-      "inline-flex max-w-full gap-1 overflow-x-auto rounded-full bg-card p-1.5 shadow-rb-2 scrollbar-none",
+      "inline-flex max-w-full flex-wrap gap-1 rounded-2xl bg-card p-1.5 shadow-rb-2 sm:rounded-full",
       className,
     )}
     {...props}
