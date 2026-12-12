@@ -374,11 +374,14 @@ func (rt *Runtime) NoteGitHubError(err error) {
 }
 
 // ClearGitHubError drops a noted failure after the same kind of call succeeds.
+// It also forgets the cached probe so a fresh sign-in is not judged by the
+// result obtained with the previous, rejected token.
 func (rt *Runtime) ClearGitHubError() {
 	if rt == nil {
 		return
 	}
 	rt.healthMu.Lock()
 	rt.ghNoted = nil
+	rt.ghHealthAt = time.Time{}
 	rt.healthMu.Unlock()
 }

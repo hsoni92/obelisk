@@ -20,7 +20,28 @@ func (s *Server) handleBlueprintStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	login, _ := s.Blueprint.Authenticate(r)
-	writeJSON(w, s.Blueprint.Status(r.Context(), login))
+	st := s.Blueprint.Status(r.Context(), login)
+	// A browser session rides on the stored GitHub token. Once GitHub rejects
+	// that token the session is unusable, so end it and let the UI show the
+	// sign-in screen instead of a console that cannot reach the blueprint.
+	if sid := blueprint.SessionCookie(r); sid != "" && login != "" && st.GitHubAPI.State == blueprint.GHStateUnauthorized {
+		s.Blueprint.Logout(sid)
+		clearSessionCookie(w)
+		st.Authenticated = false
+		st.Login = ""
+	}
+	writeJSON(w, st)
+}
+
+func clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     blueprint.CookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		MaxAge:   -1,
+		SameSite: http.SameSiteLaxMode,
+	})
 }
 
 func (s *Server) handleBlueprintGitHubConfig(w http.ResponseWriter, _ *http.Request) {
@@ -109,14 +130,7 @@ func (s *Server) handleBlueprintLogout(w http.ResponseWriter, r *http.Request) {
 	if s.Blueprint != nil {
 		s.Blueprint.Logout(blueprint.SessionCookie(r))
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     blueprint.CookieName,
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		MaxAge:   -1,
-		SameSite: http.SameSiteLaxMode,
-	})
+	clearSessionCookie(w)
 	writeJSON(w, map[string]string{"status": "signed_out"})
 }
 

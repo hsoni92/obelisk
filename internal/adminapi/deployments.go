@@ -43,6 +43,16 @@ func (s *Server) deploymentsManager() (*deployments.Manager, error) {
 	return s.deploymentsMgr, nil
 }
 
+// RunDeploymentReaper keeps crash-looping and leaked deployment containers in
+// check until ctx is cancelled. It is a no-op where Docker is unavailable.
+func (s *Server) RunDeploymentReaper(ctx context.Context) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		return
+	}
+	mgr.StartReaper(ctx, deployments.DefaultReapInterval)
+}
+
 func (s *Server) resolveDeploymentSecret(ctx context.Context, ref string) (string, error) {
 	parsed, err := deployments.ParseVaultSecretRef(ref)
 	if err != nil {
@@ -371,8 +381,12 @@ func (s *Server) handleDeleteDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	id := r.PathValue("id")
-	if dep, err := mgr.Store.GetDeployment(id); err == nil && dep.ContainerID != "" {
-		_ = mgr.Docker.StopAndRemove(r.Context(), dep.ContainerID)
+	if dep, err := mgr.Store.GetDeployment(id); err == nil {
+		if dep.ContainerID != "" {
+			_ = mgr.Docker.StopAndRemove(r.Context(), dep.ContainerID)
+		}
+		// Also sweep staging and previous containers still carrying this deployment's label.
+		_ = mgr.Docker.RemoveOrphanDeploymentContainers(r.Context(), id, "")
 	}
 	if err := mgr.Store.DeleteDeployment(id); err != nil {
 		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})

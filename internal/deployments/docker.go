@@ -22,12 +22,14 @@ func registryLoginServer(provider RegistryProvider) string {
 type DockerRunner interface {
 	Login(ctx context.Context, cred RegistryCredential) error
 	Pull(ctx context.Context, imageRef string) error
-	Run(ctx context.Context, name string, imageRef string, ports []PortMapping, env []string, volumes []VolumeMount, labels map[string]string) (string, error)
+	Run(ctx context.Context, name string, imageRef string, ports []PortMapping, env []string, volumes []VolumeMount, labels map[string]string, restart string) (string, error)
 	PublishedTCPPort(ctx context.Context, containerIDOrName string, containerPort int) (int, error)
 	RemoveOrphanDeploymentContainers(ctx context.Context, deploymentID, keepContainerID string) error
 	StopAndRemove(ctx context.Context, containerIDOrName string) error
 	Logs(ctx context.Context, containerIDOrName string, tail int) (string, error)
 	ContainerState(ctx context.Context, containerIDOrName string) (ContainerState, error)
+	ListManagedContainers(ctx context.Context) ([]ManagedContainer, error)
+	DisableRestartAndStop(ctx context.Context, containerIDOrName string) error
 }
 
 // CLIDockerRunner executes container operations via the local docker CLI.
@@ -81,8 +83,11 @@ func (r *CLIDockerRunner) Pull(ctx context.Context, imageRef string) error {
 	return nil
 }
 
-func (r *CLIDockerRunner) Run(ctx context.Context, name string, imageRef string, ports []PortMapping, env []string, volumes []VolumeMount, labels map[string]string) (string, error) {
-	args := []string{"run", "-d", "--name", name, "--restart", "unless-stopped"}
+func (r *CLIDockerRunner) Run(ctx context.Context, name string, imageRef string, ports []PortMapping, env []string, volumes []VolumeMount, labels map[string]string, restart string) (string, error) {
+	if restart == "" {
+		restart = ProductionRestartPolicy
+	}
+	args := []string{"run", "-d", "--name", name, "--restart", restart}
 	for _, p := range ports {
 		proto := p.Protocol
 		if proto == "" {
@@ -142,7 +147,10 @@ func (r *CLIDockerRunner) RemoveOrphanDeploymentContainers(ctx context.Context, 
 	}
 	keep := strings.TrimSpace(keepContainerID)
 	for _, id := range strings.Fields(string(out)) {
-		if id == "" || id == keep || strings.HasPrefix(keep, id) || strings.HasPrefix(id, keep) {
+		if id == "" {
+			continue
+		}
+		if keep != "" && (id == keep || strings.HasPrefix(keep, id) || strings.HasPrefix(id, keep)) {
 			continue
 		}
 		_ = r.StopAndRemove(ctx, id)

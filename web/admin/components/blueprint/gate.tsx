@@ -45,9 +45,14 @@ export function BlueprintGate({ children }: { children: React.ReactNode }) {
     data.authenticated &&
     (data.needs_onboarding ||
       (!data.repository && (data.bundle_present || data.import_required)));
+  // A stale stored token is fixed by signing in again, so a logged-out user
+  // goes to the login screen instead of a diagnostics page.
+  const staleTokenLoggedOut =
+    github?.state === "unauthorized" && data?.authenticated === false;
   const showGitHubError =
     Boolean(data) &&
     githubBlocked &&
+    !staleTokenLoggedOut &&
     (!data?.authenticated || !data.repository || Boolean(needsOnboard));
 
   useEffect(() => {

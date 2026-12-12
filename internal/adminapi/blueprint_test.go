@@ -130,3 +130,46 @@ func TestHandleBlueprintPush_Force(t *testing.T) {
 		t.Fatalf("sync_status = %q, want synced", st.SyncStatus)
 	}
 }
+
+func TestHandleBlueprintStatus_RejectedTokenEndsSession(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "obelisk.yaml")
+	if err := config.SaveQuiet(path, obelisk.DefaultSpec("vps")); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := blueprint.NewRuntime(path, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.Git = fakeGitHub(t, http.StatusUnauthorized, `{"message":"Bad credentials"}`)
+	sid, err := rt.Sessions.Create("octo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{ConfigPath: path, HelmRoot: dir, Blueprint: rt}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/blueprint/status", nil)
+	req.AddCookie(&http.Cookie{Name: blueprint.CookieName, Value: sid})
+	rr := httptest.NewRecorder()
+	srv.handleBlueprintStatus(rr, req)
+
+	var st blueprint.Status
+	if err := json.Unmarshal(rr.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Authenticated || st.Login != "" {
+		t.Fatalf("session should be ended on a rejected token: %+v", st)
+	}
+	if _, ok := rt.Sessions.Lookup(sid); ok {
+		t.Fatal("server-side session was not deleted")
+	}
+	cleared := false
+	for _, c := range rr.Result().Cookies() {
+		if c.Name == blueprint.CookieName && c.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatal("session cookie was not cleared")
+	}
+}
