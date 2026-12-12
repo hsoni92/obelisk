@@ -106,6 +106,7 @@ func main() {
 		Namespace:  ns,
 	})
 	srv := &http.Server{Addr: *addr, Handler: api.Handler()}
+	go api.RunDeploymentReaper(ctx)
 	gwSrv := &http.Server{Addr: *gatewayAddr, Handler: gw.Handler()}
 	mailSrv := &http.Server{Addr: *mailGatewayAddr, Handler: mgw.Handler()}
 	mcpSrv := &http.Server{Addr: *mcpGatewayAddr, Handler: mcpgw.Handler()}

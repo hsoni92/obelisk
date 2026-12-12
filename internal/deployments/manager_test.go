@@ -11,10 +11,13 @@ import (
 )
 
 type mockDockerRunner struct {
-	pulled  []string
-	ran     []string
-	stopped []string
-	nextID  int
+	pulled   []string
+	ran      []string
+	restarts []string
+	stopped  []string
+	disabled []string
+	managed  []ManagedContainer
+	nextID   int
 }
 
 func (m *mockDockerRunner) Login(_ context.Context, _ RegistryCredential) error {
@@ -37,10 +40,20 @@ func (m *mockDockerRunner) Pull(_ context.Context, imageRef string) error {
 	return nil
 }
 
-func (m *mockDockerRunner) Run(_ context.Context, name, _ string, _ []PortMapping, _ []string, _ []VolumeMount, _ map[string]string) (string, error) {
+func (m *mockDockerRunner) Run(_ context.Context, name, _ string, _ []PortMapping, _ []string, _ []VolumeMount, _ map[string]string, restart string) (string, error) {
 	m.nextID++
 	m.ran = append(m.ran, name)
+	m.restarts = append(m.restarts, restart)
 	return name + "-cid", nil
+}
+
+func (m *mockDockerRunner) ListManagedContainers(_ context.Context) ([]ManagedContainer, error) {
+	return m.managed, nil
+}
+
+func (m *mockDockerRunner) DisableRestartAndStop(_ context.Context, id string) error {
+	m.disabled = append(m.disabled, id)
+	return nil
 }
 
 func (m *mockDockerRunner) StopAndRemove(_ context.Context, id string) error {
