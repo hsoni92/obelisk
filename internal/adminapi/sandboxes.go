@@ -168,6 +168,50 @@ func (s *Server) handleEnableSandbox(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"enabled": true, "id": inst.ID})
 }
 
+func (s *Server) handleDisableSandbox(w http.ResponseWriter, r *http.Request) {
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	s.mu.Lock()
+	spec, err := config.Load(cfg)
+	if err != nil {
+		s.mu.Unlock()
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	var inst obelisk.ServiceInstance
+	found := false
+	for i := range spec.Instances {
+		if spec.Instances[i].Type == "opensandbox" && spec.Instances[i].Enabled {
+			spec.Instances[i].Enabled = false
+			inst = spec.Instances[i]
+			found = true
+			break
+		}
+	}
+	if !found {
+		s.mu.Unlock()
+		writeJSON(w, map[string]any{"enabled": false})
+		return
+	}
+	obelisk.SyncLegacyServiceFlags(&spec)
+	if err := config.Save(cfg, spec); err != nil {
+		s.mu.Unlock()
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.mu.Unlock()
+
+	// Best effort: remove running sandbox pods so nothing is left orphaned.
+	_ = exec.CommandContext(r.Context(), "kubectl", "-n", sandboxNamespace, "delete", "pod", "--all", "--grace-period=0", "--force").Run()
+
+	s.recordAudit("Sandbox", "disabled", inst.ID)
+	if eng := controller.GlobalEngine(); eng != nil {
+		eng.TriggerInstance(inst.StateKey())
+	} else {
+		controller.ReconcileAsync(s.reconciler(cfg))
+	}
+	writeJSON(w, map[string]any{"enabled": false, "id": inst.ID})
+}
+
 func ensureSandboxNamespace(ctx context.Context) error {
 	if err := exec.CommandContext(ctx, "kubectl", "get", "namespace", sandboxNamespace).Run(); err == nil {
 		return nil
