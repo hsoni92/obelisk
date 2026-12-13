@@ -1,479 +1,557 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { PageHeader } from "@/components/layout/page-header";
+import { ConnectCard } from "@/components/sandboxes/connect-card";
+import { SandboxEnableHero } from "@/components/sandboxes/enable-hero";
+import { GuardrailsDialog } from "@/components/sandboxes/guardrails-dialog";
+import { LaunchDialog } from "@/components/sandboxes/launch-dialog";
+import { LogsSheet } from "@/components/sandboxes/logs-sheet";
+import {
+  type Guardrails,
+  type SandboxItem,
+  type SandboxesResponse,
+  apiError,
+  formatTTL,
+} from "@/components/sandboxes/types";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CardHeading, StatTile } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import { StateStatus } from "@/components/ui/status-dot";
-
-type Guardrails = {
-  max_concurrent: number;
-  default_ttl_minutes: number;
-  max_ttl_minutes: number;
-  pool_cpu_limit: string;
-  pool_memory_limit: string;
-  per_sandbox_cpu_limit: string;
-  per_sandbox_memory_limit: string;
-};
-
-type SandboxItem = {
-  id: string;
-  image: string;
-  status: string;
-  created_at: string;
-  ttl_minutes: number;
-  ttl_left_seconds: number;
-  cpu: string;
-  memory: string;
-};
-
-type SandboxesResponse = {
-  enabled: boolean;
-  endpoint: string;
-  api_key: string;
-  guardrails: Guardrails;
-  pool: {
-    active_count: number;
-    max_concurrent: number;
-  };
-  sandboxes: SandboxItem[];
-};
-
-const PRESET_IMAGES = [
-  { label: "Python 3.12", value: "python:3.12-slim" },
-  { label: "Node 22", value: "node:22-slim" },
-  { label: "Ubuntu 24.04", value: "ubuntu:24.04" },
-];
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { toast } from "@/lib/toast";
+import {
+  Boxes,
+  MoreHorizontal,
+  Plus,
+  Power,
+  ScrollText,
+  SlidersHorizontal,
+  Trash2,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export default function SandboxesPage() {
   const [data, setData] = useState<SandboxesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [enabling, setEnabling] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [sdkTab, setSdkTab] = useState<"cli" | "python" | "ts">("cli");
-  const [showLaunch, setShowLaunch] = useState(false);
-  const [launchImage, setLaunchImage] = useState("python:3.12-slim");
-  const [launchTTL, setLaunchTTL] = useState(10);
+  const [disabling, setDisabling] = useState(false);
+  const [launchOpen, setLaunchOpen] = useState(false);
   const [launching, setLaunching] = useState(false);
-  const [logsFor, setLogsFor] = useState<{ id: string; text: string } | null>(null);
-  const [showSettings, setShowSettings] = useState(false);
-  const [guardrailsDraft, setGuardrailsDraft] = useState<Guardrails | null>(null);
+  const [guardrailsOpen, setGuardrailsOpen] = useState(false);
+  const [savingGuardrails, setSavingGuardrails] = useState(false);
+  const [logsFor, setLogsFor] = useState<{ id: string; text: string } | null>(
+    null,
+  );
+  const [killTarget, setKillTarget] = useState<SandboxItem | null>(null);
+  const [disableOpen, setDisableOpen] = useState(false);
+  const loadFailing = useRef(false);
 
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/v1/sandboxes", { cache: "no-store" });
-      if (!res.ok) throw new Error(await res.text());
-      const json: SandboxesResponse = await res.json();
-      setData(json);
-      setError(null);
+      if (!res.ok) throw new Error(await apiError(res, "Request failed"));
+      setData((await res.json()) as SandboxesResponse);
+      loadFailing.current = false;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load sandboxes");
+      // Toast once per failure streak so the 5s poll doesn't spam.
+      if (!loadFailing.current) {
+        toast.error(
+          "Could not load sandboxes",
+          e instanceof Error ? e.message : undefined,
+        );
+      }
+      loadFailing.current = true;
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    load();
-    const id = setInterval(load, 5000);
+    void load();
+    const id = setInterval(() => void load(), 5000);
     return () => clearInterval(id);
   }, [load]);
 
-  async function handleLaunch(e: React.FormEvent) {
-    e.preventDefault();
-    setLaunching(true);
-    try {
-      const res = await fetch("/api/v1/sandboxes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: launchImage, ttl_minutes: launchTTL }),
-      });
-      if (!res.ok) throw new Error(await res.text());
-      setShowLaunch(false);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Launch failed");
-    } finally {
-      setLaunching(false);
-    }
-  }
-
-  async function handleKill(id: string) {
-    try {
-      const res = await fetch(`/api/v1/sandboxes/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) throw new Error(await res.text());
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Kill failed");
-    }
-  }
-
-  async function handleViewLogs(id: string) {
-    try {
-      const res = await fetch(`/api/v1/sandboxes/${encodeURIComponent(id)}/logs`);
-      if (!res.ok) throw new Error(await res.text());
-      const json = await res.json();
-      setLogsFor({ id, text: json.logs || "(no output yet)" });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch logs");
-    }
-  }
-
-  async function handleSaveGuardrails(e: React.FormEvent) {
-    e.preventDefault();
-    if (!guardrailsDraft) return;
-    try {
-      const res = await fetch("/api/v1/sandboxes/guardrails", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(guardrailsDraft),
-      });
-      if (!res.ok) throw new Error(await res.text());
-      setShowSettings(false);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save guardrails");
-    }
+  async function post(
+    url: string,
+    method: string,
+    body?: unknown,
+    failure = "Request failed",
+  ) {
+    const res = await fetch(url, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) throw new Error(await apiError(res, failure));
+    return res;
   }
 
   async function enableOpenSandbox() {
     setEnabling(true);
     try {
-      const res = await fetch("/api/v1/sandboxes/enable", { method: "POST" });
-      if (!res.ok) throw new Error(await res.text());
+      await post(
+        "/api/v1/sandboxes/enable",
+        "POST",
+        undefined,
+        "Failed to enable OpenSandbox",
+      );
+      toast.success("OpenSandbox enabled", "The server is starting on k3s.");
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to enable OpenSandbox");
+      toast.error(
+        "Could not enable OpenSandbox",
+        e instanceof Error ? e.message : undefined,
+      );
     } finally {
       setEnabling(false);
     }
   }
 
+  async function disableOpenSandbox() {
+    setDisabling(true);
+    try {
+      await post(
+        "/api/v1/sandboxes/disable",
+        "POST",
+        undefined,
+        "Failed to disable OpenSandbox",
+      );
+      toast.success(
+        "OpenSandbox disabled",
+        "Running sandboxes were removed and the server scaled to zero.",
+      );
+      setDisableOpen(false);
+      await load();
+    } catch (e) {
+      toast.error(
+        "Could not disable OpenSandbox",
+        e instanceof Error ? e.message : undefined,
+      );
+    } finally {
+      setDisabling(false);
+    }
+  }
+
+  async function launch(image: string, ttl: number) {
+    setLaunching(true);
+    try {
+      await post(
+        "/api/v1/sandboxes",
+        "POST",
+        { image, ttl_minutes: ttl },
+        "Launch failed",
+      );
+      toast.success("Sandbox launching", `${image} · ${ttl}m TTL`);
+      setLaunchOpen(false);
+      await load();
+    } catch (e) {
+      toast.error("Launch failed", e instanceof Error ? e.message : undefined);
+    } finally {
+      setLaunching(false);
+    }
+  }
+
+  async function kill(sb: SandboxItem) {
+    try {
+      await post(
+        `/api/v1/sandboxes/${encodeURIComponent(sb.id)}`,
+        "DELETE",
+        undefined,
+        "Kill failed",
+      );
+      toast.success("Sandbox killed", sb.id);
+      setKillTarget(null);
+      await load();
+    } catch (e) {
+      toast.error(
+        "Could not kill sandbox",
+        e instanceof Error ? e.message : undefined,
+      );
+    }
+  }
+
+  async function viewLogs(id: string) {
+    try {
+      const res = await fetch(
+        `/api/v1/sandboxes/${encodeURIComponent(id)}/logs`,
+      );
+      if (!res.ok) throw new Error(await apiError(res, "Failed to fetch logs"));
+      const json = (await res.json()) as { logs: string };
+      setLogsFor({ id, text: json.logs });
+    } catch (e) {
+      toast.error(
+        "Could not fetch logs",
+        e instanceof Error ? e.message : undefined,
+      );
+    }
+  }
+
+  async function saveGuardrails(g: Guardrails) {
+    setSavingGuardrails(true);
+    try {
+      await post(
+        "/api/v1/sandboxes/guardrails",
+        "PATCH",
+        g,
+        "Failed to save guardrails",
+      );
+      toast.success("Guardrails saved");
+      setGuardrailsOpen(false);
+      await load();
+    } catch (e) {
+      toast.error(
+        "Could not save guardrails",
+        e instanceof Error ? e.message : undefined,
+      );
+    } finally {
+      setSavingGuardrails(false);
+    }
+  }
+
   if (loading && !data) {
-    return <div className="p-6 text-sm text-muted-foreground">Loading sandboxes...</div>;
+    return (
+      <>
+        <PageHeader section="sandboxes" />
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-20 rounded-xl" />
+            ))}
+          </div>
+          <Skeleton className="h-64 rounded-2xl" />
+        </div>
+      </>
+    );
   }
 
   if (data && !data.enabled) {
     return (
-      <div className="p-6 max-w-2xl space-y-4">
-        {error && (
-          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-2 text-sm text-destructive">
-            {error}
-          </div>
-        )}
-        <div className="rounded-lg border p-6 space-y-4">
-          <div className="space-y-1.5">
-            <h2 className="text-lg font-semibold">OpenSandbox is disabled</h2>
-            <p className="text-sm text-muted-foreground">
-              Enable OpenSandbox to deploy <code className="font-mono">opensandbox-server</code> on k3s and run ephemeral container workloads and agent CLIs.
-            </p>
-          </div>
-          <Button onClick={enableOpenSandbox} disabled={enabling}>
-            {enabling ? "Enabling OpenSandbox..." : "Enable OpenSandbox"}
-          </Button>
-        </div>
-      </div>
+      <>
+        <PageHeader section="sandboxes" />
+        <SandboxEnableHero enabling={enabling} onEnable={enableOpenSandbox} />
+      </>
     );
   }
 
-  const endpoint = data?.endpoint || "http://localhost:8080";
-  const apiKey = data?.api_key || "<api-key>";
+  const g = data?.guardrails;
+  const active = data?.pool.active_count ?? 0;
+  const max = data?.pool.max_concurrent ?? 5;
+  const poolFull = active >= max;
+  const sandboxes = data?.sandboxes ?? [];
 
   return (
-    <div className="p-6 space-y-6">
-      {error && (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+    <TooltipProvider>
+      <PageHeader
+        section="sandboxes"
+        action={
+          <>
+            <Button variant="outline" onClick={() => setGuardrailsOpen(true)}>
+              <SlidersHorizontal className="size-4" aria-hidden />
+              Guardrails
+            </Button>
+            <Button onClick={() => setLaunchOpen(true)} disabled={poolFull}>
+              <Plus className="size-4" aria-hidden />
+              Launch sandbox
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" aria-label="More actions">
+                  <MoreHorizontal className="size-4" aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuItem
+                  onSelect={() => setDisableOpen(true)}
+                  className="text-destructive"
+                >
+                  <Power className="size-3.5" aria-hidden />
+                  Disable OpenSandbox
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        }
+      />
 
-      {/* Pool Vitals Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border p-4">
-        <div className="flex flex-wrap items-center gap-6 text-sm">
-          <div>
-            <span className="text-muted-foreground">Active Pool: </span>
-            <span className="font-semibold">
-              {data?.pool.active_count ?? 0} / {data?.pool.max_concurrent ?? 5}
-            </span>
-          </div>
-          <div>
-            <span className="text-muted-foreground">Pool Cap: </span>
-            <span className="font-mono">
-              {data?.guardrails.pool_cpu_limit} vCPU · {data?.guardrails.pool_memory_limit}
-            </span>
-          </div>
-          <div>
-            <span className="text-muted-foreground">Default TTL: </span>
-            <span className="font-mono">{data?.guardrails.default_ttl_minutes}m</span>
-          </div>
+      <div className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <StatTile>
+            <div className="text-metadata text-muted-foreground">
+              Active pool
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-xl font-semibold tabular-nums">
+                {active} <span className="text-muted-foreground">/ {max}</span>
+              </span>
+              {poolFull ? <Badge variant="warning">Full</Badge> : null}
+            </div>
+            <Progress
+              className="mt-2"
+              value={max ? Math.min(100, (active / max) * 100) : 0}
+            />
+          </StatTile>
+          <StatTile>
+            <div className="text-metadata text-muted-foreground">Pool cap</div>
+            <div className="mt-1 text-xl font-semibold">
+              {g?.pool_cpu_limit}{" "}
+              <span className="text-sm font-normal text-muted-foreground">
+                vCPU
+              </span>
+            </div>
+            <div className="text-metadata text-muted-foreground">
+              {g?.pool_memory_limit} memory
+            </div>
+          </StatTile>
+          <StatTile>
+            <div className="text-metadata text-muted-foreground">
+              Per sandbox
+            </div>
+            <div className="mt-1 text-xl font-semibold">
+              {g?.per_sandbox_cpu_limit}{" "}
+              <span className="text-sm font-normal text-muted-foreground">
+                vCPU
+              </span>
+            </div>
+            <div className="text-metadata text-muted-foreground">
+              {g?.per_sandbox_memory_limit} memory
+            </div>
+          </StatTile>
+          <StatTile>
+            <div className="text-metadata text-muted-foreground">
+              Default TTL
+            </div>
+            <div className="mt-1 text-xl font-semibold tabular-nums">
+              {g?.default_ttl_minutes}{" "}
+              <span className="text-sm font-normal text-muted-foreground">
+                min
+              </span>
+            </div>
+            <div className="text-metadata text-muted-foreground">
+              up to {g?.max_ttl_minutes} min
+            </div>
+          </StatTile>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              if (data) setGuardrailsDraft(data.guardrails);
-              setShowSettings(true);
-            }}
-            className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
-          >
-            Guardrails
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowLaunch(true)}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:opacity-90"
-          >
-            + Launch Sandbox
-          </button>
-        </div>
-      </div>
 
-      {/* Active Sandboxes Table */}
-      <div className="rounded-lg border bg-card">
-        <div className="flex items-center justify-between border-b px-4 py-3">
-          <span className="text-sm font-medium">Sandboxes</span>
-          <span className="text-xs text-muted-foreground">
-            {data?.sandboxes?.length ?? 0} active
-          </span>
-        </div>
-        {!data?.sandboxes?.length ? (
-          <div className="p-6 text-sm text-muted-foreground">
-            No active sandboxes. Launch one above or connect via <code className="font-mono">osb</code> CLI / SDK.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="border-b bg-muted/40 text-left text-xs font-medium text-muted-foreground">
-                  <th className="px-4 py-2.5">Instance</th>
-                  <th className="px-4 py-2.5">Image</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5">TTL Left</th>
-                  <th className="px-4 py-2.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {data.sandboxes.map((sb) => (
-                  <tr key={sb.id} className="hover:bg-muted/30 transition-colors">
-                    <td className="px-4 py-2.5 font-mono text-xs font-medium">{sb.id}</td>
-                    <td className="px-4 py-2.5">
-                      <Badge variant="outline" className="font-mono text-xs">
-                        {sb.image}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <StateStatus
-                        state={sb.status.toLowerCase() === "running" ? "running" : "pending"}
-                      />
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
-                      {Math.floor(sb.ttl_left_seconds / 60)}m {sb.ttl_left_seconds % 60}s
-                    </td>
-                    <td className="px-4 py-2.5 text-right space-x-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleViewLogs(sb.id)}
-                      >
-                        Logs
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => handleKill(sb.id)}
-                      >
-                        Kill
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Connection & SDK Card */}
-      <div className="rounded-lg border p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-sm font-medium">Connection &amp; SDK</div>
-          <div className="flex gap-1 text-xs">
-            {(["cli", "python", "ts"] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setSdkTab(tab)}
-                className={`rounded px-2.5 py-1 border ${
-                  sdkTab === tab ? "bg-muted font-medium" : "text-muted-foreground"
-                }`}
-              >
-                {tab === "cli" ? "osb CLI" : tab === "python" ? "Python SDK" : "TypeScript SDK"}
-              </button>
-            ))}
-          </div>
-        </div>
-        <pre className="overflow-x-auto rounded bg-muted/50 p-3 text-xs font-mono">
-          {sdkTab === "cli" &&
-            `osb config set connection.domain ${endpoint}\nosb config set connection.api_key ${apiKey}\nosb sandbox create --image python:3.12-slim --timeout 10m`}
-          {sdkTab === "python" &&
-            `from opensandbox import Sandbox\nfrom opensandbox.config import ConnectionConfig\n\nsandbox = await Sandbox.create(\n    "python:3.12-slim",\n    connection_config=ConnectionConfig(domain="${endpoint}", api_key="${apiKey}"),\n)`}
-          {sdkTab === "ts" &&
-            `import { Sandbox } from "@opensandbox/sdk";\n\nconst sandbox = await Sandbox.create("python:3.12-slim", {\n  domain: "${endpoint}",\n  apiKey: "${apiKey}",\n});`}
-        </pre>
-      </div>
-
-      {/* Launch Modal */}
-      {showLaunch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <form onSubmit={handleLaunch} className="w-full max-w-md rounded-lg border bg-background p-6 space-y-4">
-            <h3 className="text-base font-semibold">Launch Ephemeral Sandbox</h3>
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Image</label>
-              <input
-                value={launchImage}
-                onChange={(e) => setLaunchImage(e.target.value)}
-                className="w-full rounded border bg-background px-3 py-1.5 text-sm font-mono"
-                required
-              />
-              <div className="flex flex-wrap gap-1 pt-1">
-                {PRESET_IMAGES.map((p) => (
-                  <button
-                    key={p.value}
-                    type="button"
-                    onClick={() => setLaunchImage(p.value)}
-                    className="rounded border px-2 py-0.5 text-xs hover:bg-muted"
-                  >
-                    {p.label}
-                  </button>
-                ))}
+        <section className="overflow-clip rounded-2xl bg-card shadow-rb-2">
+          <CardHeading
+            icon={Boxes}
+            tone="green"
+            title="Sandboxes"
+            description="Live ephemeral containers · refreshes every 5s"
+            badge={
+              <Badge variant={sandboxes.length ? "success" : "outline"}>
+                {sandboxes.length} active
+              </Badge>
+            }
+          />
+          {sandboxes.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
+              <span className="flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+                <Boxes className="size-6" aria-hidden />
+              </span>
+              <div>
+                <p className="text-sm font-medium">No sandboxes running</p>
+                <p className="text-metadata text-muted-foreground">
+                  Launch one here, or create them from the{" "}
+                  <span className="font-mono">osb</span> CLI or an SDK below.
+                </p>
               </div>
+              <Button size="sm" onClick={() => setLaunchOpen(true)}>
+                <Plus className="size-4" aria-hidden />
+                Launch sandbox
+              </Button>
             </div>
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">TTL (minutes)</label>
-              <input
-                type="number"
-                min={1}
-                max={data?.guardrails.max_ttl_minutes ?? 60}
-                value={launchTTL}
-                onChange={(e) => setLaunchTTL(Number(e.target.value))}
-                className="w-full rounded border bg-background px-3 py-1.5 text-sm"
-              />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-border/60 bg-muted/40 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <th className="px-4 py-2.5">Sandbox</th>
+                    <th className="px-4 py-2.5">Image</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5">Time left</th>
+                    <th className="px-4 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {sandboxes.map((sb) => {
+                    const total = Math.max(1, sb.ttl_minutes * 60);
+                    const pct = Math.min(
+                      100,
+                      (sb.ttl_left_seconds / total) * 100,
+                    );
+                    return (
+                      <tr
+                        key={sb.id}
+                        className="transition-colors hover:bg-muted/30"
+                      >
+                        <td className="px-4 py-3 font-mono text-[12px] font-medium">
+                          {sb.id}
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge variant="outline" className="font-mono">
+                            {sb.image}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3">
+                          <StateStatus
+                            state={
+                              sb.status.toLowerCase() === "running"
+                                ? "running"
+                                : "pending"
+                            }
+                          />
+                        </td>
+                        <td className="min-w-40 px-4 py-3">
+                          <div className="font-mono text-[12px] tabular-nums text-muted-foreground">
+                            {formatTTL(sb.ttl_left_seconds)}
+                          </div>
+                          <Progress className="mt-1.5 h-1" value={pct} />
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="icon"
+                                  size="icon"
+                                  className="size-8 bg-card shadow-none ring-1 ring-border hover:bg-muted"
+                                  aria-label={`Logs for ${sb.id}`}
+                                  onClick={() => void viewLogs(sb.id)}
+                                >
+                                  <ScrollText className="size-4" aria-hidden />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>View logs</TooltipContent>
+                            </Tooltip>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="icon"
+                                  size="icon"
+                                  className="size-8 bg-card text-destructive shadow-none ring-1 ring-border hover:bg-destructive/10"
+                                  aria-label={`Kill ${sb.id}`}
+                                  onClick={() => setKillTarget(sb)}
+                                >
+                                  <Trash2 className="size-4" aria-hidden />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>Kill sandbox</TooltipContent>
+                            </Tooltip>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowLaunch(false)}
-                className="rounded border px-3 py-1.5 text-sm"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={launching}
-                className="rounded bg-primary px-3 py-1.5 text-sm text-primary-foreground"
-              >
-                {launching ? "Launching..." : "Launch"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          )}
+        </section>
 
-      {/* Logs Drawer */}
-      {logsFor && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/50">
-          <div className="w-full max-w-xl bg-background border-l p-6 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-mono text-sm font-semibold">Logs: {logsFor.id}</h3>
-              <button
-                type="button"
-                onClick={() => setLogsFor(null)}
-                className="rounded border px-2 py-1 text-xs"
-              >
-                Close
-              </button>
-            </div>
-            <pre className="flex-1 overflow-auto rounded bg-muted/50 p-3 text-xs font-mono whitespace-pre-wrap">
-              {logsFor.text}
-            </pre>
-          </div>
-        </div>
-      )}
+        <ConnectCard
+          endpoint={data?.endpoint || "http://localhost:8080"}
+          apiKey={data?.api_key ?? ""}
+        />
+      </div>
 
-      {/* Guardrails Settings Modal */}
-      {showSettings && guardrailsDraft && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <form onSubmit={handleSaveGuardrails} className="w-full max-w-md rounded-lg border bg-background p-6 space-y-4">
-            <h3 className="text-base font-semibold">Sandbox Guardrails</h3>
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <label className="space-y-1">
-                <span className="text-xs text-muted-foreground">Max Concurrent</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={guardrailsDraft.max_concurrent}
-                  onChange={(e) =>
-                    setGuardrailsDraft({ ...guardrailsDraft, max_concurrent: Number(e.target.value) })
-                  }
-                  className="w-full rounded border bg-background px-2 py-1"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs text-muted-foreground">Default TTL (min)</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={guardrailsDraft.default_ttl_minutes}
-                  onChange={(e) =>
-                    setGuardrailsDraft({ ...guardrailsDraft, default_ttl_minutes: Number(e.target.value) })
-                  }
-                  className="w-full rounded border bg-background px-2 py-1"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs text-muted-foreground">Max TTL (min)</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={guardrailsDraft.max_ttl_minutes}
-                  onChange={(e) =>
-                    setGuardrailsDraft({ ...guardrailsDraft, max_ttl_minutes: Number(e.target.value) })
-                  }
-                  className="w-full rounded border bg-background px-2 py-1"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs text-muted-foreground">Pool Memory Cap</span>
-                <input
-                  value={guardrailsDraft.pool_memory_limit}
-                  onChange={(e) =>
-                    setGuardrailsDraft({ ...guardrailsDraft, pool_memory_limit: e.target.value })
-                  }
-                  className="w-full rounded border bg-background px-2 py-1 font-mono"
-                />
-              </label>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowSettings(false)}
-                className="rounded border px-3 py-1.5 text-sm"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="rounded bg-primary px-3 py-1.5 text-sm text-primary-foreground"
-              >
-                Save
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-    </div>
+      {g ? (
+        <>
+          <LaunchDialog
+            open={launchOpen}
+            onOpenChange={setLaunchOpen}
+            guardrails={g}
+            busy={launching}
+            onLaunch={(image, ttl) => void launch(image, ttl)}
+          />
+          <GuardrailsDialog
+            open={guardrailsOpen}
+            onOpenChange={setGuardrailsOpen}
+            value={g}
+            busy={savingGuardrails}
+            onSave={(next) => void saveGuardrails(next)}
+          />
+        </>
+      ) : null}
+
+      <LogsSheet target={logsFor} onClose={() => setLogsFor(null)} />
+
+      <AlertDialog
+        open={killTarget !== null}
+        onOpenChange={(o) => !o && setKillTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Kill sandbox?</AlertDialogTitle>
+            <AlertDialogDescription>
+              <span className="font-mono">{killTarget?.id}</span> is stopped
+              immediately and anything inside it is lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => killTarget && void kill(killTarget)}
+            >
+              Kill sandbox
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={disableOpen}
+        onOpenChange={(o) => !disabling && setDisableOpen(o)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Disable OpenSandbox?</AlertDialogTitle>
+            <AlertDialogDescription>
+              All running sandboxes are killed and the server is scaled to zero.
+              Your API key and guardrails are kept, so you can enable it again
+              any time.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={disabling}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={disabling}
+              onClick={(e) => {
+                e.preventDefault();
+                void disableOpenSandbox();
+              }}
+            >
+              {disabling ? "Disabling…" : "Disable"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </TooltipProvider>
   );
 }

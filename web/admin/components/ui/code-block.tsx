@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { Check, Copy } from "lucide-react";
 import * as React from "react";
 
-export type CodeLanguage = "bash" | "json" | "env" | "url" | "text";
+export type CodeLanguage = "bash" | "json" | "env" | "url" | "text" | "python" | "typescript";
 
 type Rule = [source: string, className: string];
 
@@ -19,10 +19,19 @@ const C = {
   url: "text-sky-700 dark:text-sky-300",
   command: "font-semibold text-foreground",
   punct: "text-muted-foreground",
+  keyword: "text-violet-700 dark:text-violet-300",
+  fn: "text-sky-700 dark:text-sky-300",
+  type: "text-amber-700 dark:text-amber-300",
 };
 
 const STRING = `"(?:[^"\\\\]|\\\\.)*"|'[^']*'`;
 const URL_RE = `https?://[^\\s"'\\\\]+`;
+
+const PY_KEYWORDS =
+  "and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield";
+const TS_KEYWORDS =
+  "as|async|await|break|case|catch|class|const|continue|default|else|export|extends|finally|for|from|function|if|implements|import|in|instanceof|interface|let|new|of|return|switch|throw|try|type|typeof|var|void|while|yield";
+const NUMBER = "\\b\\d+(?:\\.\\d+)?\\b";
 
 const RULES: Record<CodeLanguage, Rule[]> = {
   bash: [
@@ -44,6 +53,26 @@ const RULES: Record<CodeLanguage, Rule[]> = {
     ["^\\s*(?:export\\s+)?[A-Za-z_][\\w.-]*(?==)", C.key],
     ["=", C.punct],
     [STRING, C.string],
+  ],
+  python: [
+    ["#.*$", C.comment],
+    [`[fFrRbB]?(?:"""[\\s\\S]*?"""|${STRING})`, C.string],
+    [`\\b(?:${PY_KEYWORDS})\\b`, C.keyword],
+    ["\\b(?:True|False|None|self)\\b", C.number],
+    [NUMBER, C.number],
+    ["\\b[A-Z][A-Za-z0-9_]*\\b", C.type],
+    ["\\b[A-Za-z_]\\w*(?=\\()", C.fn],
+    ["[()\\[\\]{},.:=]", C.punct],
+  ],
+  typescript: [
+    ["//.*$", C.comment],
+    [`${STRING}|\`(?:[^\`\\\\]|\\\\.)*\``, C.string],
+    [`\\b(?:${TS_KEYWORDS})\\b`, C.keyword],
+    ["\\b(?:true|false|null|undefined|this)\\b", C.number],
+    [NUMBER, C.number],
+    ["\\b[A-Z][A-Za-z0-9_]*\\b", C.type],
+    ["\\b[A-Za-z_$][\\w$]*(?=\\()", C.fn],
+    ["[()\\[\\]{},.:;=<>]", C.punct],
   ],
   url: [[URL_RE, C.url]],
   text: [[URL_RE, C.url]],
