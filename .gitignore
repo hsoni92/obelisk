@@ -36,6 +36,8 @@ __debug_bin*
 /dev/gateway.alive
 /dev/credentials/
 /dev/*.credentials.json
+/dev/deployments.json
+/dev/vault/
 
 # Environment and secrets
 .env
