@@ -1,5 +1,5 @@
 /* Obelisk Admin — minimal service worker for installability and faster repeat visits. */
-const CACHE = "obelisk-admin-shell-v1";
+const CACHE = "obelisk-admin-shell-v2";
 const PRECACHE = ["/", "/overview"];
 
 self.addEventListener("install", (event) => {
@@ -25,10 +25,13 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // Only handle page navigations; let the browser/Next.js manage assets, RSC and API calls.
+  if (request.mode !== "navigate") return;
+
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: "no-store" })
       .then((response) => {
-        if (response.ok && request.destination === "document") {
+        if (response.ok) {
           const copy = response.clone();
           void caches.open(CACHE).then((cache) => cache.put(request, copy));
         }
