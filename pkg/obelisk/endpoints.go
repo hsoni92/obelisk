@@ -46,6 +46,7 @@ type InstanceConnection struct {
 	Databases          []DatabaseConnection `json:"databases,omitempty"`
 	VictoriaLogsHTTP   string               `json:"victorialogs_http,omitempty"`
 	MempalaceMCPHTTP   string               `json:"mempalace_mcp_http,omitempty"`
+	OpenSandboxHTTP    string               `json:"opensandbox_http,omitempty"`
 	MempalaceHealthHTTP string              `json:"mempalace_health_http,omitempty"`
 	McpServersConfig   string               `json:"mcp_servers_config,omitempty"`
 	McpClaudeCode      string               `json:"mcp_claude_code,omitempty"`
@@ -207,6 +208,12 @@ func BuildConnections(spec Spec, states map[string]string) Connections {
 				ic.BrowserlessHTTP = fmt.Sprintf("http://%s:3000", inst.ReleaseName())
 				ic.BrowserlessWS = fmt.Sprintf("ws://%s:3000", inst.ReleaseName())
 			}
+		case "opensandbox":
+			if vpsEdge && AdminUIEdgeEnabled(inst) {
+				ic.OpenSandboxHTTP = PublicHTTPEdgeURL(inst)
+			} else {
+				ic.OpenSandboxHTTP = fmt.Sprintf("http://%s:8080", inst.ReleaseName())
+			}
 		case "bunqueue":
 			queueHost := host
 			healthHost := host
@@ -351,6 +358,17 @@ func instanceUse(spec Spec, inst ServiceInstance, ic InstanceConnection) string 
 		}
 		if tok := strings.TrimSpace(inst.Credentials.AccessKey); tok != "" {
 			lines = append(lines, fmt.Sprintf("BROWSERLESS_TOKEN=%s", tok))
+		}
+		return strings.Join(lines, "\n")
+	case "opensandbox":
+		if ic.OpenSandboxHTTP == "" {
+			return ""
+		}
+		lines := []string{
+			fmt.Sprintf("OPENSANDBOX_URL=%s", ic.OpenSandboxHTTP),
+		}
+		if tok := strings.TrimSpace(inst.Credentials.AccessKey); tok != "" {
+			lines = append(lines, fmt.Sprintf("OPENSANDBOX_API_KEY=%s", tok))
 		}
 		return strings.Join(lines, "\n")
 	case "forgejo":

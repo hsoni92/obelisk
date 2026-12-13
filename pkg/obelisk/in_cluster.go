@@ -53,6 +53,7 @@ type ConnectionBlock struct {
 	Databases          []DatabaseConnection `json:"databases,omitempty"`
 	VictoriaLogsHTTP   string               `json:"victorialogs_http,omitempty"`
 	MempalaceMCPHTTP   string               `json:"mempalace_mcp_http,omitempty"`
+	OpenSandboxHTTP    string               `json:"opensandbox_http,omitempty"`
 	MempalaceHealthHTTP string              `json:"mempalace_health_http,omitempty"`
 	McpServersConfig   string               `json:"mcp_servers_config,omitempty"`
 	McpClaudeCode      string               `json:"mcp_claude_code,omitempty"`
@@ -151,6 +152,8 @@ func buildInClusterBlock(spec Spec, inst ServiceInstance, namespace string) Conn
 	case "browserless":
 		b.BrowserlessHTTP = fmt.Sprintf("http://%s:3000", host)
 		b.BrowserlessWS = fmt.Sprintf("ws://%s:3000", host)
+	case "opensandbox":
+		b.OpenSandboxHTTP = fmt.Sprintf("http://%s:8080", host)
 	case "forgejo":
 		b.ForgejoHTTP = fmt.Sprintf("http://%s:3000", host)
 	case "silverbullet":

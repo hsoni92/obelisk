@@ -1,6 +1,7 @@
 export type NavId =
   | "overview"
   | "services"
+  | "sandboxes"
   | "deployments"
   | "projects"
   | "vault"
@@ -12,6 +13,7 @@ export type NavId =
 export const NAV_ROUTES: Record<NavId, string> = {
   overview: "/overview",
   services: "/services",
+  sandboxes: "/sandboxes",
   deployments: "/deployments",
   projects: "/projects",
   vault: "/vault",
@@ -34,6 +36,11 @@ export const PAGE_TITLES: Record<
     title: "Services",
     subtitle:
       "Manage instances in one table — sort, filter, copy connection strings per row.",
+  },
+  sandboxes: {
+    title: "Sandboxes",
+    subtitle:
+      "Ephemeral container workloads and agent CLIs powered by OpenSandbox on k3s.",
   },
   deployments: {
     title: "Deployments",

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: obelisk-opensandbox
+type: application
+version: 0.1.0
+description: OpenSandbox ephemeral container & agent CLI runtime on k3s

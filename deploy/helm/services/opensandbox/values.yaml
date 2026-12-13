@@ -1,0 +1,20 @@
+replicas: 1
+image: ghcr.io/alibaba/opensandbox-server:latest
+credentials:
+  apiKey: ""
+sandboxNamespace: obelisk-sandboxes
+guardrails:
+  maxConcurrent: 5
+  defaultTtlMinutes: 10
+  maxTtlMinutes: 60
+  poolCpuLimit: "2"
+  poolMemoryLimit: "3Gi"
+  perSandboxCpuLimit: "1"
+  perSandboxMemoryLimit: "1Gi"
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: "500m"
+    memory: 512Mi

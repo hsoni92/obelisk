@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ .Release.Name }}
+    obelisk.io/service: opensandbox
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+        obelisk.io/service: opensandbox
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      containers:
+        - name: opensandbox
+          image: {{ .Values.image | quote }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: OPENSANDBOX_RUNTIME
+              value: "kubernetes"
+            - name: OPENSANDBOX_K8S_NAMESPACE
+              value: {{ .Values.sandboxNamespace | quote }}
+            - name: OPENSANDBOX_API_KEY
+              value: {{ .Values.credentials.apiKey | quote }}
+            - name: OPENSANDBOX_DEFAULT_TTL_MINUTES
+              value: {{ .Values.guardrails.defaultTtlMinutes | quote }}
+            - name: OPENSANDBOX_MAX_TTL_MINUTES
+              value: {{ .Values.guardrails.maxTtlMinutes | quote }}
+            - name: OPENSANDBOX_MAX_CONCURRENT
+              value: {{ .Values.guardrails.maxConcurrent | quote }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
