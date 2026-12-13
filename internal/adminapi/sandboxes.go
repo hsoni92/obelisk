@@ -168,6 +168,21 @@ func (s *Server) handleEnableSandbox(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"enabled": true, "id": inst.ID})
 }
 
+func ensureSandboxNamespace(ctx context.Context) error {
+	if err := exec.CommandContext(ctx, "kubectl", "get", "namespace", sandboxNamespace).Run(); err == nil {
+		return nil
+	}
+	out, err := exec.CommandContext(ctx, "kubectl", "create", "namespace", sandboxNamespace).CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if strings.Contains(msg, "AlreadyExists") {
+			return nil
+		}
+		return fmt.Errorf("%s", msg)
+	}
+	return nil
+}
+
 func (s *Server) handleCreateSandbox(w http.ResponseWriter, r *http.Request) {
 	spec, err := config.Load(config.EnsureReadablePath(s.ConfigPath))
 	if err != nil {
@@ -223,6 +238,13 @@ func (s *Server) handleCreateSandbox(w http.ResponseWriter, r *http.Request) {
 		args = append(args, req.Command...)
 	} else {
 		args = append(args, "--", "sleep", strconv.Itoa(ttl*60))
+	}
+
+	if err := ensureSandboxNamespace(r.Context()); err != nil {
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{
+			"error": fmt.Sprintf("failed to ensure sandbox namespace: %v", err),
+		})
+		return
 	}
 
 	out, err := exec.CommandContext(r.Context(), "kubectl", args...).CombinedOutput()
