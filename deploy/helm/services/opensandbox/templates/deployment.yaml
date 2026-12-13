@@ -27,6 +27,10 @@ spec:
               containerPort: 8080
               protocol: TCP
           env:
+            - name: SANDBOX_CONFIG_PATH
+              value: "/etc/opensandbox/config.toml"
+            - name: OPENSANDBOX_INSECURE_SERVER
+              value: "YES"
             - name: OPENSANDBOX_RUNTIME
               value: "kubernetes"
             - name: OPENSANDBOX_K8S_NAMESPACE
@@ -51,5 +55,14 @@ spec:
               port: 8080
             initialDelaySeconds: 15
             periodSeconds: 20
+          volumeMounts:
+            - name: config
+              mountPath: /etc/opensandbox/config.toml
+              subPath: config.toml
+              readOnly: true
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Release.Name }}-config
