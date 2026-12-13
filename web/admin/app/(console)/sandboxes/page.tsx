@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { StateStatus } from "@/components/ui/status-dot";
 
 type Guardrails = {
   max_concurrent: number;
@@ -44,6 +47,7 @@ const PRESET_IMAGES = [
 export default function SandboxesPage() {
   const [data, setData] = useState<SandboxesResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [enabling, setEnabling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sdkTab, setSdkTab] = useState<"cli" | "python" | "ts">("cli");
   const [showLaunch, setShowLaunch] = useState(false);
@@ -133,6 +137,19 @@ export default function SandboxesPage() {
     }
   }
 
+  async function enableOpenSandbox() {
+    setEnabling(true);
+    try {
+      const res = await fetch("/api/v1/sandboxes/enable", { method: "POST" });
+      if (!res.ok) throw new Error(await res.text());
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to enable OpenSandbox");
+    } finally {
+      setEnabling(false);
+    }
+  }
+
   if (loading && !data) {
     return <div className="p-6 text-sm text-muted-foreground">Loading sandboxes...</div>;
   }
@@ -140,15 +157,21 @@ export default function SandboxesPage() {
   if (data && !data.enabled) {
     return (
       <div className="p-6 max-w-2xl space-y-4">
-        <div className="rounded-lg border p-6 space-y-2">
-          <h2 className="text-lg font-semibold">OpenSandbox is disabled</h2>
-          <p className="text-sm text-muted-foreground">
-            Enable an <code className="font-mono">opensandbox</code> instance in{" "}
-            <a href="/services" className="underline">
-              Services
-            </a>{" "}
-            to run ephemeral container workloads and agent CLIs on k3s.
-          </p>
+        {error && (
+          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+            {error}
+          </div>
+        )}
+        <div className="rounded-lg border p-6 space-y-4">
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-semibold">OpenSandbox is disabled</h2>
+            <p className="text-sm text-muted-foreground">
+              Enable OpenSandbox to deploy <code className="font-mono">opensandbox-server</code> on k3s and run ephemeral container workloads and agent CLIs.
+            </p>
+          </div>
+          <Button onClick={enableOpenSandbox} disabled={enabling}>
+            {enabling ? "Enabling OpenSandbox..." : "Enable OpenSandbox"}
+          </Button>
         </div>
       </div>
     );
@@ -207,48 +230,63 @@ export default function SandboxesPage() {
       </div>
 
       {/* Active Sandboxes Table */}
-      <div className="rounded-lg border">
-        <div className="border-b px-4 py-3 font-medium text-sm">Active Sandboxes</div>
+      <div className="rounded-lg border bg-card">
+        <div className="flex items-center justify-between border-b px-4 py-3">
+          <span className="text-sm font-medium">Sandboxes</span>
+          <span className="text-xs text-muted-foreground">
+            {data?.sandboxes?.length ?? 0} active
+          </span>
+        </div>
         {!data?.sandboxes?.length ? (
           <div className="p-6 text-sm text-muted-foreground">
             No active sandboxes. Launch one above or connect via <code className="font-mono">osb</code> CLI / SDK.
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-2">ID</th>
-                  <th className="px-4 py-2">Image</th>
-                  <th className="px-4 py-2">Status</th>
-                  <th className="px-4 py-2">TTL Left</th>
-                  <th className="px-4 py-2 text-right">Actions</th>
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b bg-muted/40 text-left text-xs font-medium text-muted-foreground">
+                  <th className="px-4 py-2.5">Instance</th>
+                  <th className="px-4 py-2.5">Image</th>
+                  <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5">TTL Left</th>
+                  <th className="px-4 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y">
                 {data.sandboxes.map((sb) => (
-                  <tr key={sb.id} className="border-b last:border-0">
-                    <td className="px-4 py-2 font-mono">{sb.id}</td>
-                    <td className="px-4 py-2 font-mono text-xs">{sb.image}</td>
-                    <td className="px-4 py-2">{sb.status}</td>
-                    <td className="px-4 py-2 font-mono">
+                  <tr key={sb.id} className="hover:bg-muted/30 transition-colors">
+                    <td className="px-4 py-2.5 font-mono text-xs font-medium">{sb.id}</td>
+                    <td className="px-4 py-2.5">
+                      <Badge variant="outline" className="font-mono text-xs">
+                        {sb.image}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <StateStatus
+                        state={sb.status.toLowerCase() === "running" ? "running" : "pending"}
+                      />
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
                       {Math.floor(sb.ttl_left_seconds / 60)}m {sb.ttl_left_seconds % 60}s
                     </td>
-                    <td className="px-4 py-2 text-right space-x-2">
-                      <button
+                    <td className="px-4 py-2.5 text-right space-x-2">
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={() => handleViewLogs(sb.id)}
-                        className="rounded border px-2 py-1 text-xs hover:bg-muted"
                       >
                         Logs
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
+                        variant="destructive"
+                        size="sm"
                         onClick={() => handleKill(sb.id)}
-                        className="rounded border border-destructive/40 px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
                       >
                         Kill
-                      </button>
+                      </Button>
                     </td>
                   </tr>
                 ))}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/controller"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
@@ -110,6 +111,61 @@ func (s *Server) handleListSandboxes(w http.ResponseWriter, r *http.Request) {
 		},
 		Sandboxes: items,
 	})
+}
+
+func (s *Server) handleEnableSandbox(w http.ResponseWriter, r *http.Request) {
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	s.mu.Lock()
+	spec, err := config.Load(cfg)
+	if err != nil {
+		s.mu.Unlock()
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	var inst obelisk.ServiceInstance
+	found := false
+	for i := range spec.Instances {
+		if spec.Instances[i].Type == "opensandbox" {
+			found = true
+			if spec.Instances[i].Enabled {
+				inst = spec.Instances[i]
+				s.mu.Unlock()
+				writeJSON(w, map[string]any{"enabled": true, "id": inst.ID})
+				return
+			}
+			spec.Instances[i].Enabled = true
+			inst = spec.Instances[i]
+			break
+		}
+	}
+	if !found {
+		id := obelisk.AllocateInstanceID(&spec)
+		inst, err = obelisk.NewServiceInstance("opensandbox", id, "OpenSandbox")
+		if err != nil {
+			s.mu.Unlock()
+			writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		spec.Instances = append(spec.Instances, inst)
+	}
+
+	obelisk.SyncLegacyServiceFlags(&spec)
+	if err := config.Save(cfg, spec); err != nil {
+		s.mu.Unlock()
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.mu.Unlock()
+
+	s.recordAudit("Sandbox", "enabled", inst.ID)
+	if eng := controller.GlobalEngine(); eng != nil {
+		eng.TriggerInstance(inst.StateKey())
+	} else {
+		controller.ReconcileAsync(s.reconciler(cfg))
+	}
+
+	writeJSON(w, map[string]any{"enabled": true, "id": inst.ID})
 }
 
 func (s *Server) handleCreateSandbox(w http.ResponseWriter, r *http.Request) {
