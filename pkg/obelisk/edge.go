@@ -99,6 +99,7 @@ var HTTPEdgeTypes = map[string]int{
 	"silverbullet": 3000,
 	"victorialogs": 9428,
 	"mempalace":    8765,
+	"opensandbox":  8080,
 }
 
 func nativeEdgePort(typ string) (int, bool) {

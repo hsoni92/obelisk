@@ -21,7 +21,7 @@ type InstanceCredentials struct {
 type ServiceInstance struct {
 	// ID is the immutable route slug (e.g. calm-otter) used in edge hostnames and Helm release names.
 	ID          string                 `yaml:"id" json:"id"`
-	Type        string                 `yaml:"type" json:"type"` // postgres | mysql | mongodb | redis | rustfs | qdrant | searxng | redpanda | unimeter | bunqueue | browserless | forgejo | silverbullet | victorialogs | mempalace
+	Type        string                 `yaml:"type" json:"type"` // postgres | mysql | mongodb | redis | rustfs | qdrant | searxng | redpanda | unimeter | bunqueue | browserless | forgejo | silverbullet | victorialogs | mempalace | opensandbox
 	DisplayName string                 `yaml:"display_name,omitempty" json:"display_name,omitempty"`
 	Enabled     bool                   `yaml:"enabled" json:"enabled"`
 	// Locked blocks termination until unlocked (independent of project membership).
@@ -74,7 +74,7 @@ func DefaultCredentialsForType(typ string) InstanceCredentials {
 		return InstanceCredentials{
 			SecretKey: randomDevSecret(32),
 		}
-	case "browserless":
+	case "browserless", "opensandbox":
 		return InstanceCredentials{
 			AccessKey: randomDevSecret(32),
 		}
@@ -145,7 +145,7 @@ func InstanceCredentialsStashable(typ string, c InstanceCredentials) bool {
 		return strings.TrimSpace(c.Password) != ""
 	case "rustfs":
 		return strings.TrimSpace(c.AccessKey) != "" && strings.TrimSpace(c.SecretKey) != ""
-	case "qdrant", "browserless", "mempalace":
+	case "qdrant", "browserless", "mempalace", "opensandbox":
 		return strings.TrimSpace(c.AccessKey) != ""
 	default:
 		return strings.TrimSpace(c.Password) != "" ||
@@ -176,10 +176,10 @@ func SlugID(s string) string {
 
 func ValidateServiceType(typ string) error {
 	switch typ {
-	case "postgres", "mysql", "mongodb", "redis", "rustfs", "qdrant", "searxng", "redpanda", "unimeter", "bunqueue", "browserless", "forgejo", "silverbullet", "victorialogs", "mempalace":
+	case "postgres", "mysql", "mongodb", "redis", "rustfs", "qdrant", "searxng", "redpanda", "unimeter", "bunqueue", "browserless", "forgejo", "silverbullet", "victorialogs", "mempalace", "opensandbox":
 		return nil
 	default:
-		return fmt.Errorf("type must be postgres, mysql, mongodb, redis, rustfs, qdrant, searxng, redpanda, unimeter, bunqueue, browserless, forgejo, silverbullet, victorialogs, or mempalace")
+		return fmt.Errorf("type must be postgres, mysql, mongodb, redis, rustfs, qdrant, searxng, redpanda, unimeter, bunqueue, browserless, forgejo, silverbullet, victorialogs, mempalace, or opensandbox")
 	}
 }
 
@@ -266,6 +266,9 @@ func NormalizeInstances(spec *Spec) {
 		}
 		if spec.Services.Browserless.Enabled {
 			spec.Instances = append(spec.Instances, legacyInstance("browserless", "default", spec))
+		}
+		if spec.Services.OpenSandbox.Enabled {
+			spec.Instances = append(spec.Instances, legacyInstance("opensandbox", "default", spec))
 		}
 		if spec.Services.Forgejo.Enabled {
 			spec.Instances = append(spec.Instances, legacyInstance("forgejo", "default", spec))
@@ -380,6 +383,8 @@ func legacyInstance(typ, id string, spec *Spec) ServiceInstance {
 		enabled = spec.Services.VictoriaLogs.Enabled
 	case "mempalace":
 		enabled = spec.Services.Mempalace.Enabled
+	case "opensandbox":
+		enabled = spec.Services.OpenSandbox.Enabled
 	}
 	return ServiceInstance{
 		ID:          id,
@@ -408,6 +413,7 @@ func SyncLegacyServiceFlags(spec *Spec) {
 	spec.Services.Silverbullet.Enabled = anyInstanceEnabled(spec, "silverbullet")
 	spec.Services.VictoriaLogs.Enabled = anyInstanceEnabled(spec, "victorialogs")
 	spec.Services.Mempalace.Enabled = anyInstanceEnabled(spec, "mempalace")
+	spec.Services.OpenSandbox.Enabled = anyInstanceEnabled(spec, "opensandbox")
 }
 
 func anyInstanceEnabled(spec *Spec, typ string) bool {
