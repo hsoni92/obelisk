@@ -97,6 +97,14 @@ func main() {
 	go func() {
 		_ = tunnelHub.ListenAndServe(ctx, tunnelAddr, nil)
 	}()
+	if gwTunnelAddr := strings.TrimSpace(os.Getenv("OBELISK_TUNNEL_GATEWAY_ADDR")); gwTunnelAddr != "" {
+		peerID := strings.TrimSpace(os.Getenv("OBELISK_PEER_ID"))
+		token := strings.TrimSpace(os.Getenv("OBELISK_TUNNEL_TOKEN"))
+		if peerID != "" && token != "" {
+			tc := peer.NewTunnelClient(peerID, token, gwTunnelAddr, nil)
+			go tc.Run(ctx)
+		}
+	}
 	api := &adminapi.Server{
 		ConfigPath:            cfgFile,
 		HelmRoot:              *helmRoot,

@@ -94,7 +94,7 @@ function PeerRow({
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{peer.id}</p>
           <p className="truncate font-mono text-[11px] text-muted-foreground">
-            {peer.tailnet_host || "no tailnet address"}
+            {peer.tunnel_connected ? "yamux tunnel connected" : "tunnel disconnected"}
             {peer.machine_id ? ` · ${peer.machine_id}` : ""}
           </p>
         </div>

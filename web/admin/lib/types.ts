@@ -231,6 +231,7 @@ export type FederationPeerRecord = {
   id: string;
   machine_id?: string;
   tailnet_host?: string;
+  tunnel_connected?: boolean;
   admitted: boolean;
   last_seen?: string;
   reachable?: boolean;
@@ -254,6 +255,7 @@ export type FederationResponse = {
   is_gateway: boolean;
   advertise_url?: string;
   tailnet_host?: string;
+  tunnel_connected?: boolean;
   auto_admit?: boolean;
   gateway_advertise_endpoint?: string;
   gateway_advertise_endpoint_tailnet?: string;
@@ -836,6 +838,7 @@ export type ConnectivityPeer = {
   id: string;
   machine_id?: string;
   tailnet_host?: string;
+  tunnel_connected?: boolean;
   duplicate_machine_id: boolean;
   last_seen?: string;
   heartbeat_fresh: boolean;

@@ -65,7 +65,6 @@ func cmdGatewayEnable(args []string) {
 		}
 	}
 	spec.Deployment.Role = obelisk.DeploymentRoleGateway
-	spec.Deployment.Tailscale.Enabled = true
 	obelisk.NormalizeDeployment(&spec)
 	obelisk.NormalizePeerGateway(&spec)
 
@@ -78,9 +77,8 @@ func cmdGatewayEnable(args []string) {
 		os.Exit(1)
 	}
 	wrote := config.WriteConfigPath(*cfg)
-	fmt.Printf("gateway enabled: profile=%s role=%s tailscale=true (wrote %s)\n",
+	fmt.Printf("gateway enabled: profile=%s role=%s (wrote %s)\n",
 		spec.Deployment.Profile, spec.Deployment.Role, wrote)
-	fmt.Println("on the host run: sudo obelisk tailscale install   then join from Platform → Tailscale or: tailscale up")
 
 	if ph := strings.TrimSpace(*publicHost); ph != "" {
 		if err := setControllerPublicHost(ph, *namespace); err != nil {

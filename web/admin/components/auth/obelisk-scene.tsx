@@ -20,7 +20,7 @@ const NODES = [
   { label: "PostgreSQL", ring: 0, dur: 34, phase: 0.0 },
   { label: "Kong", ring: 0, dur: 34, phase: 0.52 },
   { label: "Redis", ring: 1, dur: 27, phase: 0.18 },
-  { label: "Tailscale", ring: 1, dur: 27, phase: 0.68 },
+  { label: "Yamux", ring: 1, dur: 27, phase: 0.68 },
   { label: "Qdrant", ring: 2, dur: 21, phase: 0.36 },
   { label: "RustFS", ring: 2, dur: 21, phase: 0.86 },
 ] as const;
