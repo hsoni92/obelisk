@@ -267,6 +267,8 @@ export type FederationResponse = {
 export type StatusResponse = {
   profile?: string;
   role?: string;
+  deployment_role?: string;
+  gateway_advertise_endpoint?: string;
   tailscale?: boolean;
   reconcileMode?: "off" | "cluster";
   serviceStates?: Record<string, string>;

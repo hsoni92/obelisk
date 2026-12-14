@@ -121,9 +121,6 @@ func (s *Server) handlePatchDeployment(w http.ResponseWriter, r *http.Request) {
 	if req.TailscaleEnabled != nil {
 		spec.Deployment.Tailscale.Enabled = *req.TailscaleEnabled
 	}
-	if spec.Deployment.Role == obelisk.DeploymentRoleGateway {
-		spec.Deployment.Tailscale.Enabled = true
-	}
 	if spec.Deployment.Profile == "vps" && spec.Deployment.Role == obelisk.DeploymentRoleLocal {
 		spec.Deployment.Tailscale.Enabled = false
 	}

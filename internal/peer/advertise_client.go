@@ -13,22 +13,19 @@ import (
 
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/credentials"
-	"github.com/hsoni92/obelisk/internal/tailscale"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
-// ResolveTailnetHost is the dial address peers publish for mesh proxying.
-// OBELISK_TAILNET_HOST wins; otherwise tailscaled status (Tailscale IP or MagicDNS).
+// ResolveTailnetHost returns the host identifier peers publish when advertising.
+// OBELISK_TAILNET_HOST wins; otherwise os.Hostname() (or "local").
 func ResolveTailnetHost() string {
 	if h := strings.TrimSpace(os.Getenv("OBELISK_TAILNET_HOST")); h != "" {
 		return h
 	}
-	st := tailscale.GetStatus(context.Background())
-	if len(st.IPs) > 0 {
-		return strings.TrimSpace(st.IPs[0])
+	if h, err := os.Hostname(); err == nil && strings.TrimSpace(h) != "" {
+		return strings.TrimSpace(h)
 	}
-	dns := strings.TrimSuffix(strings.TrimSpace(st.DNSName), ".")
-	return dns
+	return "local"
 }
 
 // BuildAdvertiseRequest constructs a catalog snapshot from local spec (incl. credentials for gateway URLs).
