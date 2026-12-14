@@ -7,18 +7,18 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import {
   rtkErrorMessage,
-  useGetTailscaleStatusQuery,
+  useGetStatusQuery,
   usePatchDeploymentMutation,
 } from "@/lib/store/obelisk-api";
 
 export function GatewayPeeringPanel() {
-  const { data: tailscale, isLoading, error } = useGetTailscaleStatusQuery();
+  const { data: status, isLoading, error } = useGetStatusQuery();
   const [patchDeployment, patchState] = usePatchDeploymentMutation();
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const role = tailscale?.deployment_role;
+  const role = status?.deployment_role ?? status?.role;
   const isGateway = role === "gateway";
-  const advertiseEndpoint = tailscale?.gateway_advertise_endpoint?.trim() || undefined;
+  const advertiseEndpoint = status?.gateway_advertise_endpoint?.trim() || undefined;
 
   async function toggleGatewayRole(checked: boolean) {
     setActionError(null);

@@ -224,16 +224,18 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	instances := listInstanceViews(cfg, spec, states)
 	bt := s.buildBackupTarget(cfg, spec)
-	writeJSON(w, map[string]any{
-		"machineId":     spec.BackupBucketName(),
-		"profile":       spec.Deployment.Profile,
-		"role":          spec.Deployment.Role,
-		"tailscale":     spec.Deployment.Tailscale.Enabled,
-		"configPath":    cfg,
-		"reconcileMode": reconcileMode,
-		"serviceStates": states,
-		"instances":     instances,
-		"messages":      []string{},
+	pubAdvertise, _ := gatewayAdvertiseEndpoints(spec)
+	statusPayload := map[string]any{
+		"machineId":       spec.BackupBucketName(),
+		"profile":         spec.Deployment.Profile,
+		"role":            spec.Deployment.Role,
+		"deployment_role": spec.Deployment.Role,
+		"tailscale":       spec.Deployment.Tailscale.Enabled,
+		"configPath":      cfg,
+		"reconcileMode":   reconcileMode,
+		"serviceStates":   states,
+		"instances":       instances,
+		"messages":        []string{},
 		"backup": map[string]any{
 			"ready":                  bt.BackupReady,
 			"credentials_configured": bt.CredentialsConfigured,
@@ -243,7 +245,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			"config_prefix":          bt.Layout.ConfigPrefix,
 			"data_prefix":            bt.Layout.DataPrefix,
 		},
-	})
+	}
+	if spec.Deployment.Role == obelisk.DeploymentRoleGateway && pubAdvertise != "" {
+		statusPayload["gateway_advertise_endpoint"] = pubAdvertise
+	}
+	writeJSON(w, statusPayload)
 }
 
 func desiredServiceStates(spec obelisk.Spec) map[string]string {
