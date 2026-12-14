@@ -71,6 +71,10 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 		if loc := resp.Header.Get("Location"); strings.HasPrefix(loc, "/") && !strings.HasPrefix(loc, prefix) {
 			resp.Header.Set("Location", prefix+loc)
 		}
+		ce := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
+		if ce != "" && ce != "identity" {
+			return nil
+		}
 		ct := strings.ToLower(resp.Header.Get("Content-Type"))
 		if !strings.Contains(ct, "text/html") &&
 			!strings.Contains(ct, "javascript") &&
@@ -86,6 +90,7 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 		resp.Body = io.NopCloser(bytes.NewReader(rewritten))
 		resp.ContentLength = int64(len(rewritten))
 		resp.Header.Set("Content-Length", strconv.Itoa(len(rewritten)))
+		resp.Header.Del("Content-Encoding")
 		return nil
 	}
 	proxy.ServeHTTP(w, r)
