@@ -148,6 +148,7 @@ func (s *Server) handleEnableSandbox(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			spec.Instances[i].Enabled = true
+			spec.Instances[i].Locked = true
 			inst = spec.Instances[i]
 			break
 		}
@@ -160,6 +161,7 @@ func (s *Server) handleEnableSandbox(w http.ResponseWriter, r *http.Request) {
 			writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		inst.Locked = true
 		spec.Instances = append(spec.Instances, inst)
 	}
 
