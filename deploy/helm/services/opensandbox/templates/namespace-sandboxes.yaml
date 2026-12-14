@@ -1,3 +1,4 @@
+{{- if not (lookup "v1" "Namespace" "" .Values.sandboxNamespace) }}
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -6,6 +7,7 @@ metadata:
     app.kubernetes.io/managed-by: obelisk
     obelisk.io/sandbox-pool: "true"
 ---
+{{- end }}
 apiVersion: v1
 kind: ResourceQuota
 metadata:
