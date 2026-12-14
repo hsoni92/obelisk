@@ -66,14 +66,28 @@ preflight_host_edge() {
   done
 }
 
+ensure_k3s_resolv_conf() {
+  if [[ -f /etc/resolv.conf ]] && grep -qE '^\s*nameserver\s+127\.0\.0\.53\b' /etc/resolv.conf && [[ -f /run/systemd/resolve/resolv.conf ]]; then
+    local cfg=/etc/rancher/k3s/config.yaml
+    if [[ ! -f "$cfg" ]] || ! grep -qE '^\s*resolv-conf:' "$cfg"; then
+      mkdir -p /etc/rancher/k3s
+      echo "resolv-conf: /run/systemd/resolve/resolv.conf" >> "$cfg"
+      log "configured k3s resolv-conf for systemd-resolved; restarting k3s"
+      systemctl restart k3s || true
+    fi
+  fi
+}
+
 install_k3s() {
   if command -v k3s >/dev/null; then
     log "k3s already installed"
+    ensure_k3s_resolv_conf
     return
   fi
   # shellcheck source=/dev/null
   curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--disable=traefik" sh -
   export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+  ensure_k3s_resolv_conf
   log "k3s installed"
 }
 
