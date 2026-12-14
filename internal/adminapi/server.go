@@ -33,6 +33,7 @@ type Server struct {
 	MailGatewayListenAddr string
 	MCPGateway            *mcpgateway.Server
 	MCPGatewayListenAddr  string
+	TunnelHub             *peer.TunnelHub
 	Vault                 *vault.Store
 	VaultHTTP             *vault.Server
 	VaultListenAddr       string
@@ -82,6 +83,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/peers", s.handleListPeers)
 	mux.HandleFunc("POST /api/v1/peers/{id}/admit", s.handleAdmitPeer)
 	mux.HandleFunc("DELETE /api/v1/peers/{id}", s.handleDeletePeer)
+	mux.HandleFunc("/api/v1/peers/{id}/ui", s.handlePeerAdminProxy)
+	mux.HandleFunc("/api/v1/peers/{id}/ui/", s.handlePeerAdminProxy)
+	mux.HandleFunc("/api/v1/peers/{id}/ui/{rest...}", s.handlePeerAdminProxy)
 	mux.HandleFunc("GET /api/v1/federation", s.handleGetFederation)
 	mux.HandleFunc("PATCH /api/v1/federation", s.handlePatchFederation)
 	mux.HandleFunc("POST /api/v1/federation/advertise", s.handleFederationAdvertiseNow)

@@ -182,5 +182,11 @@ func (s *Server) handleListPeers(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]any{"peers": reg.ListPeers()})
+	peers := reg.ListPeers()
+	if s.TunnelHub != nil {
+		for i := range peers {
+			peers[i].TunnelConnected = s.TunnelHub.IsConnected(peers[i].ID)
+		}
+	}
+	writeJSON(w, map[string]any{"peers": peers})
 }

@@ -55,5 +55,6 @@ type PeerRecord struct {
 	TokenHash          string                        `json:"token_hash,omitempty"`
 	LastSeen           time.Time                     `json:"last_seen"`
 	Reachable          bool                          `json:"reachable"`
+	TunnelConnected    bool                          `json:"tunnel_connected,omitempty"`
 	Instances          map[string]AdvertisedInstance `json:"instances,omitempty"`
 }

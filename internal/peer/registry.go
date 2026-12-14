@@ -343,6 +343,21 @@ func (r *Registry) RemovePeerWithToken(peerID, bearer string) error {
 	return r.save()
 }
 
+// ValidateTunnelToken reports whether peerID is admitted and token matches its stored hash.
+func (r *Registry) ValidateTunnelToken(peerID, token string) bool {
+	peerID = strings.TrimSpace(peerID)
+	if peerID == "" {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rec, ok := r.data.Peers[peerID]
+	if !ok || !rec.Admitted {
+		return false
+	}
+	return rec.TokenHash == "" || subtleCompareBearer(token, rec.TokenHash)
+}
+
 // AdmitPeer manually admits a pending peer and returns a new bearer token (OQ2 manual path).
 func (r *Registry) AdmitPeer(peerID string) (string, error) {
 	peerID = strings.TrimSpace(peerID)

@@ -107,6 +107,20 @@ function PeerRow({
             type="button"
             variant="outline"
             size="sm"
+            asChild
+          >
+            <a
+              href={`/api/v1/peers/${encodeURIComponent(peer.id)}/ui/`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open Admin UI
+            </a>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             className="text-destructive border-destructive/30 hover:bg-destructive/10"
             disabled={removing}
             onClick={() => onRemove(peer.id)}
