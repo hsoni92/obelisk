@@ -43,7 +43,10 @@ import {
 } from "@/components/ui/tooltip";
 import { toast } from "@/lib/toast";
 import {
+  AlertTriangle,
   Boxes,
+  CheckCircle2,
+  Loader2,
   MoreHorizontal,
   Plus,
   Power,
@@ -306,14 +309,60 @@ export default function SandboxesPage() {
 
       <div className="space-y-4">
         {data?.enabled && !ready ? (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/40 px-4 py-4 text-sm">
-            <div className="flex items-center gap-3">
-              <StateStatus state={serviceState} />
-              <span className="text-muted-foreground">
+          <div className="rounded-2xl border border-border/70 bg-card/60 p-8 sm:p-10">
+            <div className="mx-auto flex max-w-lg flex-col items-center text-center">
+              <div className="mb-4 flex size-12 items-center justify-center rounded-2xl border border-border/70 bg-muted/50">
+                {serviceState === "degraded" ? (
+                  <AlertTriangle
+                    className="size-5 text-destructive"
+                    aria-hidden
+                  />
+                ) : (
+                  <Loader2
+                    className="size-5 animate-spin text-muted-foreground"
+                    aria-hidden
+                  />
+                )}
+              </div>
+              <div className="mb-2 flex items-center gap-2">
+                <StateStatus state={serviceState} />
+              </div>
+              <h2 className="text-lg font-semibold tracking-tight">
                 {serviceState === "degraded"
-                  ? "OpenSandbox is degraded on k3s. Check controller logs or service status."
-                  : "OpenSandbox is starting on k3s. Connection details and sandboxes will be available once the service is healthy and running."}
-              </span>
+                  ? "OpenSandbox is degraded"
+                  : "Provisioning OpenSandbox on k3s"}
+              </h2>
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                {serviceState === "degraded"
+                  ? "The OpenSandbox server or controller failed to become healthy. Check controller logs or disable and re-enable."
+                  : "Installing CRDs, starting the controller, and waiting for health checks. Connection details and sandbox launching will unlock automatically."}
+              </p>
+
+              <div className="mt-6 grid w-full gap-2 rounded-xl border border-border/60 bg-muted/30 p-4 text-left text-xs text-muted-foreground">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="size-3.5 text-emerald-500" aria-hidden />
+                  <span>Blueprint &amp; service instance enabled</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {serviceState === "degraded" ? (
+                    <AlertTriangle className="size-3.5 text-destructive" aria-hidden />
+                  ) : (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                  )}
+                  <span>Waiting for server &amp; controller pods to report ready</span>
+                </div>
+              </div>
+
+              {serviceState === "degraded" && (
+                <Button
+                  variant="outline"
+                  className="mt-5 text-destructive hover:text-destructive"
+                  onClick={() => setDisableOpen(true)}
+                >
+                  <Power className="size-4" aria-hidden />
+                  Disable OpenSandbox
+                </Button>
+              )}
             </div>
           </div>
         ) : (
