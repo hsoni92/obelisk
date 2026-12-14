@@ -28,7 +28,13 @@ func ResolveTailnetHost() string {
 		return strings.TrimSpace(st.IPs[0])
 	}
 	dns := strings.TrimSuffix(strings.TrimSpace(st.DNSName), ".")
-	return dns
+	if dns != "" {
+		return dns
+	}
+	if h, err := os.Hostname(); err == nil && strings.TrimSpace(h) != "" {
+		return strings.TrimSpace(h)
+	}
+	return "local"
 }
 
 // BuildAdvertiseRequest constructs a catalog snapshot from local spec (incl. credentials for gateway URLs).

@@ -153,8 +153,9 @@ func (r *Registry) ApplyAdvertisement(req AdvertiseRequest, bearer string, autoA
 	if peerID == "" {
 		return AdvertiseResponse{}, fmt.Errorf("peer_id required")
 	}
-	if strings.TrimSpace(req.TailnetHost) == "" {
-		return AdvertiseResponse{}, fmt.Errorf("tailnet_host required")
+	tailnetHost := strings.TrimSpace(req.TailnetHost)
+	if tailnetHost == "" {
+		tailnetHost = peerID
 	}
 
 	r.mu.Lock()
