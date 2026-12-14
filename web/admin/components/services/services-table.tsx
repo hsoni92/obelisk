@@ -213,6 +213,12 @@ export function ServicesTable({
 
   const [detailsKey, setDetailsKey] = React.useState<string | null>(null);
   const [backupsKey, setBackupsKey] = React.useState<string | null>(null);
+  const callbacksRef = React.useRef({
+    onConfigure,
+    onLock,
+    onUnlock,
+  });
+  callbacksRef.current = { onConfigure, onLock, onUnlock };
   const detailsRow = rows.find((r) => r.rowKey === detailsKey) ?? null;
   const backupsRow = rows.find((r) => r.rowKey === backupsKey) ?? null;
 
@@ -450,19 +456,19 @@ export function ServicesTable({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48">
                   <DropdownMenuItem
-                    onSelect={() => onConfigure(inst)}
+                    onSelect={() => callbacksRef.current.onConfigure(inst)}
                   >
                     <SlidersHorizontal className="size-3.5" aria-hidden />
                     Configure
                   </DropdownMenuItem>
                   {canLock ? (
-                    <DropdownMenuItem onSelect={() => onLock(inst)}>
+                    <DropdownMenuItem onSelect={() => callbacksRef.current.onLock(inst)}>
                       <LockKeyhole className="size-3.5" aria-hidden />
                       Lock against terminate
                     </DropdownMenuItem>
                   ) : null}
                   {canUnlock ? (
-                    <DropdownMenuItem onSelect={() => onUnlock(inst)}>
+                    <DropdownMenuItem onSelect={() => callbacksRef.current.onUnlock(inst)}>
                       <LockOpen className="size-3.5" aria-hidden />
                       Unlock
                     </DropdownMenuItem>
@@ -487,9 +493,6 @@ export function ServicesTable({
     ],
     [
       busyKey,
-      onConfigure,
-      onLock,
-      onUnlock,
       onSelectedChange,
       selected,
       selectionLocked,
