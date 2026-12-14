@@ -83,6 +83,20 @@ func main() {
 	vitalsStore := vitals.NewStore()
 	connHistory := history.Shared(config.HistoryPath(cfgFile))
 	peerMonitor := peer.StartMonitor(ctx, cfgFile, connHistory)
+	tunnelHub := peer.NewTunnelHub(func(peerID, token string) bool {
+		reg, err := peer.LoadRegistry(cfgFile)
+		if err != nil {
+			return false
+		}
+		return reg.ValidateTunnelToken(peerID, token)
+	})
+	tunnelAddr := strings.TrimSpace(os.Getenv("OBELISK_TUNNEL_ADDR"))
+	if tunnelAddr == "" {
+		tunnelAddr = ":7443"
+	}
+	go func() {
+		_ = tunnelHub.ListenAndServe(ctx, tunnelAddr, nil)
+	}()
 	api := &adminapi.Server{
 		ConfigPath:            cfgFile,
 		HelmRoot:              *helmRoot,
@@ -99,6 +113,7 @@ func main() {
 		Restore:               restore.New(),
 		Vitals:                vitalsStore,
 		Connectivity:          peerMonitor,
+		TunnelHub:             tunnelHub,
 	}
 	vitals.StartSamplerLogged(ctx, vitalsStore, vitals.SamplerConfig{
 		ConfigPath: cfgFile,
