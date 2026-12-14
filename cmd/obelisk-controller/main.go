@@ -90,6 +90,7 @@ func main() {
 		}
 		return reg.ValidateTunnelToken(peerID, token)
 	})
+	peerMonitor.SetTunnelHub(tunnelHub)
 	tunnelAddr := strings.TrimSpace(os.Getenv("OBELISK_TUNNEL_ADDR"))
 	if tunnelAddr == "" {
 		tunnelAddr = ":7443"

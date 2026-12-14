@@ -87,6 +87,7 @@ type Monitor struct {
 	sem        chan struct{}
 
 	mu          sync.Mutex
+	tunnel      *TunnelHub
 	probes      map[string]*probeState
 	states      map[string]string
 	lastAlive   time.Time
@@ -107,6 +108,14 @@ func NewMonitor(configPath string, hist *history.Store) *Monitor {
 		probes:     map[string]*probeState{},
 		states:     map[string]string{},
 	}
+}
+
+// SetTunnelHub attaches the gateway's yamux tunnel hub so peers with an
+// active outbound tunnel are treated as reachable without probing tailnet_host.
+func (m *Monitor) SetTunnelHub(hub *TunnelHub) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tunnel = hub
 }
 
 // StartMonitor runs a monitor in the background until ctx is done.
@@ -204,7 +213,13 @@ func (m *Monitor) evaluate(ctx context.Context, now time.Time, peers []PeerRecor
 			m.probes[id] = ps
 		}
 		fresh := heartbeatFresh(p.LastSeen, now, HeartbeatStaleAfter)
-		if fresh && !ps.inFlight && !now.Before(ps.nextProbe) {
+		if m.tunnel != nil && m.tunnel.IsConnected(id) {
+			ps.reachable = true
+			ps.failStreak = 0
+			ps.okStreak = 0
+			ps.lastErr = ""
+			ps.checkedAt = now
+		} else if fresh && !ps.inFlight && !now.Before(ps.nextProbe) {
 			ps.inFlight = true
 			ps.nextProbe = now.Add(ProbeInterval + time.Duration(rand.Int64N(int64(ProbeJitter))))
 			go m.runProbe(ctx, id, probeHost(p), probePort(p))
