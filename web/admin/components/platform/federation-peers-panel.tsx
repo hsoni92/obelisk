@@ -245,7 +245,7 @@ export function FederationPeersPanel({
         </p>
       ) : (
         <p className="text-sm text-amber-700 dark:text-amber-400">
-          Connect Tailscale first so the gateway can reach this box.
+          Register this local Obelisk with a gateway so it can connect over the yamux tunnel.
         </p>
       )}
 

@@ -64,12 +64,12 @@ export const PAGE_TITLES: Record<
   },
   exposure: {
     title: "Exposure",
-    subtitle: "Kong HTTP routes and optional Tailscale Funnel.",
+    subtitle: "Kong HTTP routes and public edge exposure.",
   },
   connectivity: {
     title: "Connectivity",
     subtitle:
-      "Tailscale join, gateway role, and whether your home Obelisks are reaching this gateway.",
+      "Gateway role, yamux peer tunnels, and whether your local Obelisks are reaching this gateway.",
   },
   platform: {
     title: "Platform",

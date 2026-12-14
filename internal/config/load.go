@@ -175,20 +175,11 @@ func Validate(spec *obelisk.Spec) error {
 	default:
 		return fmt.Errorf("deployment.profile must be vps or local")
 	}
-	if spec.Deployment.Profile == "vps" && spec.Deployment.Tailscale.Enabled && !obelisk.IsGateway(*spec) {
-		return fmt.Errorf("tailscale cannot be enabled when deployment.profile is vps and role is local (use deployment.role: gateway on the VPS, or deployment.profile: local for a home appliance)")
-	}
-	if obelisk.IsGateway(*spec) && !spec.Deployment.Tailscale.Enabled {
-		return fmt.Errorf("deployment.role gateway requires tailscale.enabled")
-	}
 	if obelisk.IsGateway(*spec) {
 		mode := obelisk.PeerGatewayTLSMode(*spec)
 		if mode != obelisk.PeerGatewayTLSPassthrough {
 			return fmt.Errorf("peer_gateway.tls_mode must be %q in v1", obelisk.PeerGatewayTLSPassthrough)
 		}
-	}
-	if spec.Deployment.Profile == "local" && spec.Exposure.Funnel.RustFSS3.Enabled && !spec.Deployment.Tailscale.Enabled {
-		return fmt.Errorf("funnel requires tailscale.enabled on local profile")
 	}
 	switch spec.Hardware.Tier {
 	case "floor", "comfort", "":

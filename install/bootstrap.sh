@@ -72,8 +72,9 @@ ensure_k3s_resolv_conf() {
     if [[ ! -f "$cfg" ]] || ! grep -qE '^\s*resolv-conf:' "$cfg"; then
       mkdir -p /etc/rancher/k3s
       echo "resolv-conf: /run/systemd/resolve/resolv.conf" >> "$cfg"
-      log "configured k3s resolv-conf for systemd-resolved; restarting k3s"
+      log "configured k3s resolv-conf for systemd-resolved; restarting k3s and coredns"
       systemctl restart k3s || true
+      k3s kubectl rollout restart -n kube-system deploy/coredns >/dev/null 2>&1 || true
     fi
   fi
 }
