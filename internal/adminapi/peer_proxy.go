@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	peerAdminUITarget  = "127.0.0.1:3000"
+	peerAdminUITarget  = "obelisk-admin-ui:3000"
 	peerAdminAPITarget = "127.0.0.1:8080"
 )
 
