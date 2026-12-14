@@ -6,21 +6,19 @@ import { GatewayAdvertiseUrlCopy } from "@/components/platform/gateway-advertise
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import {
-  useGetStatusQuery,
+  rtkErrorMessage,
+  useGetTailscaleStatusQuery,
   usePatchDeploymentMutation,
 } from "@/lib/store/obelisk-api";
 
 export function GatewayPeeringPanel() {
-  const { data: status, isLoading, error } = useGetStatusQuery();
+  const { data: tailscale, isLoading, error } = useGetTailscaleStatusQuery();
   const [patchDeployment, patchState] = usePatchDeploymentMutation();
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const role = (status as { deployment_role?: string } | undefined)?.deployment_role;
+  const role = tailscale?.deployment_role;
   const isGateway = role === "gateway";
-  const publicHost = (status as { public_host?: string } | undefined)?.public_host?.trim();
-  const advertiseEndpoint = publicHost
-    ? `https://${publicHost}/api/v1/peers/advertise`
-    : undefined;
+  const advertiseEndpoint = tailscale?.gateway_advertise_endpoint?.trim() || undefined;
 
   async function toggleGatewayRole(checked: boolean) {
     setActionError(null);
@@ -29,7 +27,7 @@ export function GatewayPeeringPanel() {
         role: checked ? "gateway" : "local",
       }).unwrap();
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : "Failed to update role");
+      setActionError(rtkErrorMessage(e));
     }
   }
 
