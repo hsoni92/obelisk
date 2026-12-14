@@ -45,6 +45,8 @@ type sandboxPoolVitals struct {
 
 type sandboxesResponse struct {
 	Enabled    bool              `json:"enabled"`
+	State      string            `json:"state,omitempty"`
+	Ready      bool              `json:"ready"`
 	Endpoint   string            `json:"endpoint"`
 	APIKey     string            `json:"api_key"`
 	Guardrails sandboxGuardrails `json:"guardrails"`
@@ -85,16 +87,25 @@ func (s *Server) handleListSandboxes(w http.ResponseWriter, r *http.Request) {
 	g := currentSandboxGuardrails
 	endpoint := ""
 	apiKey := ""
+	state := ""
+	ready := false
 	if enabled {
 		endpoint = obelisk.PublicHTTPEdgeURL(inst)
 		if endpoint == "" {
 			endpoint = fmt.Sprintf("http://%s:8080", inst.ReleaseName())
 		}
 		apiKey = inst.Credentials.AccessKey
+		rec := s.reconciler(config.EnsureReadablePath(s.ConfigPath))
+		states := rec.ObserveServiceStates(r.Context(), spec)
+		state = states[inst.StateKey()]
+		if state == "" {
+			state = "starting"
+		}
+		ready = state == "running"
 	}
 
 	items := []sandboxItem{}
-	if enabled {
+	if ready {
 		if listed, err := listSandboxPods(r.Context(), g.DefaultTTLMinutes); err == nil {
 			items = listed
 		}
@@ -102,6 +113,8 @@ func (s *Server) handleListSandboxes(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, sandboxesResponse{
 		Enabled:    enabled,
+		State:      state,
+		Ready:      ready,
 		Endpoint:   endpoint,
 		APIKey:     apiKey,
 		Guardrails: g,
@@ -135,6 +148,7 @@ func (s *Server) handleEnableSandbox(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			spec.Instances[i].Enabled = true
+			spec.Instances[i].Locked = true
 			inst = spec.Instances[i]
 			break
 		}
@@ -147,6 +161,7 @@ func (s *Server) handleEnableSandbox(w http.ResponseWriter, r *http.Request) {
 			writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		inst.Locked = true
 		spec.Instances = append(spec.Instances, inst)
 	}
 
