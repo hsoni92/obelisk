@@ -21,6 +21,8 @@ export type SandboxItem = {
 
 export type SandboxesResponse = {
   enabled: boolean;
+  state?: string;
+  ready?: boolean;
   endpoint: string;
   api_key: string;
   guardrails: Guardrails;

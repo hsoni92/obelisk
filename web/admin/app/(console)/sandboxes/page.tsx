@@ -261,6 +261,8 @@ export default function SandboxesPage() {
   const active = data?.pool.active_count ?? 0;
   const max = data?.pool.max_concurrent ?? 5;
   const poolFull = active >= max;
+  const ready = data?.ready ?? false;
+  const serviceState = data?.state ?? "starting";
   const sandboxes = data?.sandboxes ?? [];
 
   return (
@@ -273,7 +275,7 @@ export default function SandboxesPage() {
               <SlidersHorizontal className="size-4" aria-hidden />
               Guardrails
             </Button>
-            <Button onClick={() => setLaunchOpen(true)} disabled={poolFull}>
+            <Button onClick={() => setLaunchOpen(true)} disabled={!ready || poolFull}>
               <Plus className="size-4" aria-hidden />
               Launch sandbox
             </Button>
@@ -298,6 +300,18 @@ export default function SandboxesPage() {
       />
 
       <div className="space-y-4">
+        {data?.enabled && !ready && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-sm">
+            <div className="flex items-center gap-3">
+              <StateStatus state={serviceState} />
+              <span className="text-muted-foreground">
+                {serviceState === "degraded"
+                  ? "OpenSandbox is degraded on k3s. Check controller logs or service status."
+                  : "OpenSandbox is starting on k3s. Launching sandboxes will be available once ready."}
+              </span>
+            </div>
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StatTile>
             <div className="text-metadata text-muted-foreground">
