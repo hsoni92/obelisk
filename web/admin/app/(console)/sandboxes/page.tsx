@@ -271,7 +271,12 @@ export default function SandboxesPage() {
         section="sandboxes"
         action={
           <>
-            <Button variant="outline" onClick={() => setGuardrailsOpen(true)}>
+            <StateStatus state={serviceState} />
+            <Button
+              variant="outline"
+              onClick={() => setGuardrailsOpen(true)}
+              disabled={!ready}
+            >
               <SlidersHorizontal className="size-4" aria-hidden />
               Guardrails
             </Button>
@@ -300,18 +305,19 @@ export default function SandboxesPage() {
       />
 
       <div className="space-y-4">
-        {data?.enabled && !ready && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-sm">
+        {data?.enabled && !ready ? (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/40 px-4 py-4 text-sm">
             <div className="flex items-center gap-3">
               <StateStatus state={serviceState} />
               <span className="text-muted-foreground">
                 {serviceState === "degraded"
                   ? "OpenSandbox is degraded on k3s. Check controller logs or service status."
-                  : "OpenSandbox is starting on k3s. Launching sandboxes will be available once ready."}
+                  : "OpenSandbox is starting on k3s. Connection details and sandboxes will be available once the service is healthy and running."}
               </span>
             </div>
           </div>
-        )}
+        ) : (
+          <>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StatTile>
             <div className="text-metadata text-muted-foreground">
@@ -493,6 +499,8 @@ export default function SandboxesPage() {
           endpoint={data?.endpoint || "http://localhost:8080"}
           apiKey={data?.api_key ?? ""}
         />
+          </>
+        )}
       </div>
 
       {g ? (
