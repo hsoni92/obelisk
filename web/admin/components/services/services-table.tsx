@@ -462,13 +462,13 @@ export function ServicesTable({
                     Configure
                   </DropdownMenuItem>
                   {canLock ? (
-                    <DropdownMenuItem onSelect={() => callbacksRef.current.onLock(inst)}>
+                    <DropdownMenuItem onSelect={() => callbacksRef.current.onLock?.(inst)}>
                       <LockKeyhole className="size-3.5" aria-hidden />
                       Lock against terminate
                     </DropdownMenuItem>
                   ) : null}
                   {canUnlock ? (
-                    <DropdownMenuItem onSelect={() => callbacksRef.current.onUnlock(inst)}>
+                    <DropdownMenuItem onSelect={() => callbacksRef.current.onUnlock?.(inst)}>
                       <LockOpen className="size-3.5" aria-hidden />
                       Unlock
                     </DropdownMenuItem>
