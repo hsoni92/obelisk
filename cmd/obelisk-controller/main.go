@@ -171,6 +171,7 @@ func main() {
 	engine := controller.NewEngine(rec)
 	controller.SetGlobalEngine(engine)
 	engine.Start(ctx, *reconcileEvery)
+	peer.BindTunnelLifetime(ctx)
 	go peer.StartAdvertiser(ctx, cfgFile, *reconcileEvery)
 
 	go func() {

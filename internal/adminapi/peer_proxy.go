@@ -124,7 +124,7 @@ func (s *Server) peerAdminProxyRoundTripper(peerID, trimmed string) (http.RoundT
 	}
 	host := strings.TrimSpace(rec.TailnetHost)
 	if host == "" {
-		return nil, "", fmt.Errorf("peer %q has no tailnet address; reconnect Tailscale or set OBELISK_TAILNET_HOST on the peer", peerID)
+		return nil, "", fmt.Errorf("peer %q has no tailnet address and yamux tunnel is down; ensure the peer is advertising to this gateway", peerID)
 	}
 	port := rec.HTTPBackhaulPort
 	if port <= 0 {

@@ -7,15 +7,23 @@ import (
 )
 
 var tunnelRunner struct {
-	mu     sync.Mutex
-	cancel context.CancelFunc
-	peerID string
-	token  string
-	addr   string
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	lifetime context.Context
+	peerID  string
+	token   string
+	addr    string
+}
+
+// BindTunnelLifetime ties the outbound tunnel client to the controller process lifetime.
+func BindTunnelLifetime(ctx context.Context) {
+	tunnelRunner.mu.Lock()
+	tunnelRunner.lifetime = ctx
+	tunnelRunner.mu.Unlock()
 }
 
 // SyncTunnelClient keeps one outbound yamux session to the gateway after a successful advertise.
-func SyncTunnelClient(parent context.Context, peerID, token, gatewayAddr string) {
+func SyncTunnelClient(_ context.Context, peerID, token, gatewayAddr string) {
 	peerID = strings.TrimSpace(peerID)
 	token = strings.TrimSpace(token)
 	gatewayAddr = strings.TrimSpace(gatewayAddr)
@@ -36,6 +44,10 @@ func SyncTunnelClient(parent context.Context, peerID, token, gatewayAddr string)
 		tunnelRunner.cancel()
 	}
 
+	parent := tunnelRunner.lifetime
+	if parent == nil {
+		parent = context.Background()
+	}
 	ctx, cancel := context.WithCancel(parent)
 	tunnelRunner.cancel = cancel
 	tunnelRunner.peerID = peerID
