@@ -3,6 +3,7 @@ package adminapi
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -10,6 +11,11 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/peer"
+	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
 const (
@@ -17,19 +23,13 @@ const (
 	peerAdminAPITarget = "127.0.0.1:8080"
 )
 
-// handlePeerAdminProxy reverse-proxies requests to a connected peer's local Admin UI over yamux.
+// handlePeerAdminProxy reverse-proxies the peer's Admin UI. It prefers an active
+// yamux tunnel (in-cluster service names on the peer). When the tunnel is down it
+// falls back to the peer's advertised tailnet host and HTTP backhaul port (Kong).
 func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
-	if s.TunnelHub == nil {
-		http.Error(w, "peer tunnel hub not enabled", http.StatusServiceUnavailable)
-		return
-	}
 	peerID := strings.TrimSpace(r.PathValue("id"))
 	if peerID == "" {
 		http.Error(w, "peer id required", http.StatusBadRequest)
-		return
-	}
-	if !s.TunnelHub.IsConnected(peerID) {
-		http.Error(w, "peer tunnel not connected", http.StatusBadGateway)
 		return
 	}
 
@@ -47,24 +47,25 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 	if trimmed == "" {
 		trimmed = "/"
 	}
-	dialTarget := peerAdminUITarget
-	if strings.HasPrefix(trimmed, "/api/") || trimmed == "/api" {
-		dialTarget = peerAdminAPITarget
+
+	rt, upstreamHost, err := s.peerAdminProxyRoundTripper(peerID, trimmed)
+	if err != nil {
+		code := http.StatusBadGateway
+		if strings.Contains(err.Error(), "not found") {
+			code = http.StatusNotFound
+		}
+		http.Error(w, err.Error(), code)
+		return
 	}
 
-	targetURL := &url.URL{Scheme: "http", Host: "peer-" + peerID}
+	targetURL := &url.URL{Scheme: "http", Host: upstreamHost}
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
-	proxy.Transport = &http.Transport{
-		DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
-			return s.TunnelHub.OpenStream(peerID, dialTarget)
-		},
-	}
+	proxy.Transport = rt
 	origDirector := proxy.Director
 	proxy.Director = func(req *http.Request) {
 		origDirector(req)
 		req.URL.Path = trimmed
 		req.URL.RawPath = ""
-		// Request uncompressed responses so ModifyResponse can rewrite root-relative paths.
 		req.Header.Del("Accept-Encoding")
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
@@ -93,7 +94,53 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 		resp.Header.Del("Content-Encoding")
 		return nil
 	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		http.Error(w, "peer admin UI unreachable: "+err.Error(), http.StatusBadGateway)
+	}
 	proxy.ServeHTTP(w, r)
+}
+
+func (s *Server) peerAdminProxyRoundTripper(peerID, trimmed string) (http.RoundTripper, string, error) {
+	if s.TunnelHub != nil && s.TunnelHub.IsConnected(peerID) {
+		dialTarget := peerAdminUITarget
+		if strings.HasPrefix(trimmed, "/api/") || trimmed == "/api" {
+			dialTarget = peerAdminAPITarget
+		}
+		return &http.Transport{
+			DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
+				return s.TunnelHub.OpenStream(peerID, dialTarget)
+			},
+		}, "peer-" + peerID, nil
+	}
+
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	reg, err := peer.LoadRegistry(cfg)
+	if err != nil {
+		return nil, "", err
+	}
+	rec, ok := reg.Peer(peerID)
+	if !ok || !rec.Admitted {
+		return nil, "", fmt.Errorf("peer %q not found", peerID)
+	}
+	host := strings.TrimSpace(rec.TailnetHost)
+	if host == "" {
+		return nil, "", fmt.Errorf("peer %q has no tailnet address; reconnect Tailscale or set OBELISK_TAILNET_HOST on the peer", peerID)
+	}
+	port := rec.HTTPBackhaulPort
+	if port <= 0 {
+		port = obelisk.AdminHTTPPort()
+	}
+	hostPort := net.JoinHostPort(host, strconv.Itoa(port))
+	return &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			d := &net.Dialer{Timeout: 10 * time.Second}
+			return d.DialContext(ctx, "tcp", hostPort)
+		},
+		ForceAttemptHTTP2:     false,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+	}, hostPort, nil
 }
 
 func rewritePeerUIPaths(body []byte, prefix string) []byte {

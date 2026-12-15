@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -13,14 +14,28 @@ import (
 
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/credentials"
+	"github.com/hsoni92/obelisk/internal/tailscale"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
 // ResolveTailnetHost returns the host identifier peers publish when advertising.
-// OBELISK_TAILNET_HOST wins; otherwise os.Hostname() (or "local").
+// OBELISK_TAILNET_HOST wins; otherwise a Tailscale IP or MagicDNS name when
+// tailscaled is up; finally os.Hostname() (often a Kubernetes pod name).
 func ResolveTailnetHost() string {
 	if h := strings.TrimSpace(os.Getenv("OBELISK_TAILNET_HOST")); h != "" {
 		return h
+	}
+	st := tailscale.GetStatus(context.Background())
+	if st.Connected {
+		for _, ip := range st.IPs {
+			ip = strings.TrimSpace(ip)
+			if p := net.ParseIP(ip); p != nil && p.To4() != nil {
+				return ip
+			}
+		}
+		if dn := strings.TrimSuffix(strings.TrimSpace(st.DNSName), "."); dn != "" {
+			return dn
+		}
 	}
 	if h, err := os.Hostname(); err == nil && strings.TrimSpace(h) != "" {
 		return strings.TrimSpace(h)

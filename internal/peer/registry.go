@@ -226,6 +226,14 @@ func subtleCompareBearer(bearer, hash string) bool {
 	return hashToken(bearer) == hash
 }
 
+// Peer returns one admitted catalog entry by id.
+func (r *Registry) Peer(peerID string) (PeerRecord, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	p, ok := r.data.Peers[peerID]
+	return p, ok
+}
+
 // ListPeers returns all peer records (newest last_seen first, then id).
 func (r *Registry) ListPeers() []PeerRecord {
 	r.mu.RLock()
