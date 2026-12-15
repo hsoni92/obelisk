@@ -332,6 +332,7 @@ func (h *TunnelHub) Close() {
 		_ = fw.ln.Close()
 		delete(h.forwarders, k)
 	}
+	h.peerPorts = map[string]forwarderPortPair{}
 }
 
 // TunnelClient runs on a local Obelisk and maintains an outbound yamux session to the gateway.
