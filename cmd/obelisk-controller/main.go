@@ -91,6 +91,30 @@ func main() {
 		return reg.ValidateTunnelToken(peerID, token)
 	})
 	peerMonitor.SetTunnelHub(tunnelHub)
+	peer.SetDefaultTunnelHub(tunnelHub)
+	reconcilePeerExposure := func(peerID string) {
+		peerID = strings.TrimSpace(peerID)
+		if peerID == "" {
+			return
+		}
+		if tunnelHub.IsConnected(peerID) {
+			reg, err := peer.LoadRegistry(cfgFile)
+			if err == nil {
+				if rec, ok := reg.Peer(peerID); ok {
+					_ = tunnelHub.EnsurePeerBackhaulForwarders(rec)
+				}
+			}
+		}
+		exposureRec := controller.Reconciler{
+			ConfigPath: cfgFile,
+			HelmRoot:   *helmRoot,
+			Namespace:  ns,
+		}
+		cctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		_ = exposureRec.ReconcileExposurePeers(cctx, cfgFile)
+	}
+	tunnelHub.SetPeerCallbacks(reconcilePeerExposure, reconcilePeerExposure)
 	tunnelAddr := strings.TrimSpace(os.Getenv("OBELISK_TUNNEL_ADDR"))
 	if tunnelAddr == "" {
 		tunnelAddr = ":7443"

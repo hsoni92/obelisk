@@ -45,6 +45,8 @@ spec:
             {{- if .Values.obelisk.publicHost }}
             - name: OBELISK_PUBLIC_HOST
               value: {{ .Values.obelisk.publicHost | quote }}
+            - name: OBELISK_TUNNEL_PUBLIC_ADDR
+              value: {{ printf "%s:7443" .Values.obelisk.publicHost | quote }}
             {{- end }}
             - name: OBELISK_CREDENTIALS_DIR
               value: /var/lib/obelisk/credentials
@@ -136,6 +138,11 @@ spec:
     - port: 8083
       targetPort: mcp
       name: mcp
+{{- range $i := until 100 }}
+    - port: {{ add 29000 $i }}
+      targetPort: {{ add 29000 $i }}
+      name: fw-{{ $i }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service

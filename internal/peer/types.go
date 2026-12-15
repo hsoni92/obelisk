@@ -14,6 +14,8 @@ type AdvertiseRequest struct {
 	DeploymentRole     string               `json:"deployment_role,omitempty"`
 	NativeBackhaulPort int                  `json:"native_backhaul_port,omitempty"`
 	HTTPBackhaulPort   int                  `json:"http_backhaul_port,omitempty"`
+	HTTPBackhaulDial   string               `json:"http_backhaul_dial,omitempty"`
+	NativeBackhaulDial string               `json:"native_backhaul_dial,omitempty"`
 	Instances          []AdvertisedInstance `json:"instances"`
 }
 
@@ -31,7 +33,8 @@ type AdvertiseResponse struct {
 	Accepted       bool   `json:"accepted"`
 	Token          string `json:"token,omitempty"`
 	Message        string `json:"message,omitempty"`
-	EdgeBaseDomain string `json:"edge_base_domain,omitempty"`
+	EdgeBaseDomain  string `json:"edge_base_domain,omitempty"`
+	TunnelGateway   string `json:"tunnel_gateway,omitempty"`
 }
 
 // FederatedTarget is an exposure upstream for a peer-owned instance.
@@ -51,6 +54,8 @@ type PeerRecord struct {
 	TailnetHost        string                        `json:"tailnet_host,omitempty"`
 	NativeBackhaulPort int                           `json:"native_backhaul_port,omitempty"`
 	HTTPBackhaulPort   int                           `json:"http_backhaul_port,omitempty"`
+	HTTPBackhaulDial   string                        `json:"http_backhaul_dial,omitempty"`
+	NativeBackhaulDial string                        `json:"native_backhaul_dial,omitempty"`
 	Admitted           bool                          `json:"admitted"`
 	TokenHash          string                        `json:"token_hash,omitempty"`
 	LastSeen           time.Time                     `json:"last_seen"`

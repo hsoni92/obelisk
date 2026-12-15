@@ -102,6 +102,12 @@ func (s *Server) handlePeerAdvertise(w http.ResponseWriter, r *http.Request) {
 	}
 	if resp.Accepted {
 		resp.EdgeBaseDomain = obelisk.PublicEdgeBaseDomain()
+		resp.TunnelGateway = peer.GatewayTunnelDialAddr()
+		if s.TunnelHub != nil && s.TunnelHub.IsConnected(strings.TrimSpace(req.PeerID)) {
+			if rec, ok := reg.Peer(strings.TrimSpace(req.PeerID)); ok {
+				_ = s.TunnelHub.EnsurePeerBackhaulForwarders(rec)
+			}
+		}
 		rec := s.reconciler(cfg)
 		_ = rec.ReconcileExposurePeers(r.Context(), cfg)
 	}

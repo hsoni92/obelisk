@@ -17,6 +17,14 @@ import (
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
+func federationNamespace() string {
+	ns := strings.TrimSpace(os.Getenv("OBELISK_NAMESPACE"))
+	if ns == "" {
+		return "obelisk"
+	}
+	return ns
+}
+
 const registryFile = "peer.registry.json"
 
 const (
@@ -197,6 +205,12 @@ func (r *Registry) ApplyAdvertisement(req AdvertiseRequest, bearer string, autoA
 	if req.HTTPBackhaulPort > 0 {
 		rec.HTTPBackhaulPort = req.HTTPBackhaulPort
 	}
+	if d := strings.TrimSpace(req.HTTPBackhaulDial); d != "" {
+		rec.HTTPBackhaulDial = d
+	}
+	if d := strings.TrimSpace(req.NativeBackhaulDial); d != "" {
+		rec.NativeBackhaulDial = d
+	}
 	rec.LastSeen = time.Now().UTC()
 	rec.Reachable = true
 	if rec.Instances == nil {
@@ -262,6 +276,8 @@ func (r *Registry) FederatedTargets(spec obelisk.Spec, staleAfter time.Duration)
 		staleAfter = HeartbeatStaleAfter
 	}
 	now := time.Now().UTC()
+	hub := DefaultTunnelHub()
+	ns := federationNamespace()
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	var out []FederatedTarget
@@ -269,9 +285,12 @@ func (r *Registry) FederatedTargets(spec obelisk.Spec, staleAfter time.Duration)
 		if !rec.Admitted {
 			continue
 		}
-		reachable := heartbeatFresh(rec.LastSeen, now, staleAfter)
+		tunnelUp := hub != nil && hub.IsConnected(peerID)
+		reachable := heartbeatFresh(rec.LastSeen, now, staleAfter) || tunnelUp
 		host := strings.TrimSpace(rec.TailnetHost)
-		if host == "" {
+		if tunnelUp {
+			host = ControllerServiceHost(ns)
+		} else if host == "" {
 			continue
 		}
 		for _, ad := range rec.Instances {
@@ -299,6 +318,14 @@ func (r *Registry) FederatedTargets(spec obelisk.Spec, staleAfter time.Duration)
 			httpPort := rec.HTTPBackhaulPort
 			if httpPort <= 0 {
 				httpPort = obelisk.AdminHTTPPort()
+			}
+			if tunnelUp {
+				if p, ok := hub.HTTPForwarderPort(peerID); ok {
+					httpPort = p
+				}
+				if p, ok := hub.NativeForwarderPort(peerID); ok {
+					nativePort = p
+				}
 			}
 			ft := FederatedTarget{
 				PeerID:       peerID,
