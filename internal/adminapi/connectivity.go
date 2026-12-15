@@ -15,6 +15,7 @@ type connectivityPeer struct {
 	ID                 string     `json:"id"`
 	MachineID          string     `json:"machine_id,omitempty"`
 	TailnetHost        string     `json:"tailnet_host,omitempty"`
+	TunnelConnected    bool       `json:"tunnel_connected,omitempty"`
 	DuplicateMachineID bool       `json:"duplicate_machine_id"`
 	LastSeen           *time.Time `json:"last_seen,omitempty"`
 	HeartbeatFresh     bool       `json:"heartbeat_fresh"`
@@ -115,6 +116,7 @@ func (s *Server) handleConnectivity(w http.ResponseWriter, r *http.Request) {
 			ID:                 p.ID,
 			MachineID:          strings.TrimSpace(p.MachineID),
 			TailnetHost:        strings.TrimSpace(p.TailnetHost),
+			TunnelConnected:    s.TunnelHub != nil && s.TunnelHub.IsConnected(p.ID),
 			DuplicateMachineID: strings.TrimSpace(p.MachineID) != "" && machineCount[strings.TrimSpace(p.MachineID)] > 1,
 			HeartbeatFresh:     p.Reachable,
 			ProbeKnown:         probe.Known,

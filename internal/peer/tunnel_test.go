@@ -76,3 +76,17 @@ func TestTunnelHubAndClient_ForwarderAndAuth(t *testing.T) {
 		t.Fatalf("unexpected body: %q", string(body))
 	}
 }
+
+func TestTunnelHubCloseClearsForwarderPorts(t *testing.T) {
+	hub := NewTunnelHub(nil)
+	hub.mu.Lock()
+	hub.peerPorts["p1"] = forwarderPortPair{httpPort: 29000, nativePort: 29001}
+	hub.mu.Unlock()
+	hub.Close()
+	if _, ok := hub.HTTPForwarderPort("p1"); ok {
+		t.Fatal("HTTPForwarderPort should be empty after Close")
+	}
+	if _, ok := hub.NativeForwarderPort("p1"); ok {
+		t.Fatal("NativeForwarderPort should be empty after Close")
+	}
+}

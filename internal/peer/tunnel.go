@@ -33,18 +33,32 @@ type tunnelStreamHeader struct {
 	Target string `json:"target"`
 }
 
+// TunnelPeerCallback runs when a peer yamux session is established or torn down.
+type TunnelPeerCallback func(peerID string)
+
 // TunnelHub runs on the gateway and manages active yamux sessions from local peers.
 type TunnelHub struct {
 	auth TunnelAuthFunc
 
-	mu         sync.RWMutex
-	sessions   map[string]*yamux.Session
-	forwarders map[string]*tunnelForwarder
+	onConnect    TunnelPeerCallback
+	onDisconnect TunnelPeerCallback
+
+	mu          sync.RWMutex
+	sessions    map[string]*yamux.Session
+	forwarders  map[string]*tunnelForwarder
+	peerPorts   map[string]forwarderPortPair
+}
+
+type forwarderPortPair struct {
+	httpPort   int
+	nativePort int
 }
 
 type tunnelForwarder struct {
-	ln   net.Listener
-	port int
+	peerID string
+	target string
+	ln     net.Listener
+	port   int
 }
 
 // NewTunnelHub creates a gateway-side yamux tunnel hub.
@@ -53,7 +67,16 @@ func NewTunnelHub(auth TunnelAuthFunc) *TunnelHub {
 		auth:       auth,
 		sessions:   make(map[string]*yamux.Session),
 		forwarders: make(map[string]*tunnelForwarder),
+		peerPorts:  make(map[string]forwarderPortPair),
 	}
+}
+
+// SetPeerCallbacks registers hooks used to refresh federation when tunnel sessions change.
+func (h *TunnelHub) SetPeerCallbacks(onConnect, onDisconnect TunnelPeerCallback) {
+	h.mu.Lock()
+	h.onConnect = onConnect
+	h.onDisconnect = onDisconnect
+	h.mu.Unlock()
 }
 
 // ListenAndServe accepts incoming peer tunnel connections (TLS if tlsCfg != nil).
@@ -127,16 +150,26 @@ func (h *TunnelHub) ServeConn(conn net.Conn) {
 	if old, ok := h.sessions[req.PeerID]; ok && old != nil {
 		_ = old.Close()
 	}
-	h.sessions[req.PeerID] = sess
+	peerID := req.PeerID
+	h.sessions[peerID] = sess
+	onConnect := h.onConnect
 	h.mu.Unlock()
+	if onConnect != nil {
+		onConnect(peerID)
+	}
 
 	<-sess.CloseChan()
 
 	h.mu.Lock()
-	if cur, ok := h.sessions[req.PeerID]; ok && cur == sess {
-		delete(h.sessions, req.PeerID)
+	if cur, ok := h.sessions[peerID]; ok && cur == sess {
+		delete(h.sessions, peerID)
 	}
+	onDisconnect := h.onDisconnect
 	h.mu.Unlock()
+	h.RemovePeerForwarders(peerID)
+	if onDisconnect != nil {
+		onDisconnect(peerID)
+	}
 }
 
 // IsConnected reports whether a peer currently has an active yamux session.
@@ -168,40 +201,121 @@ func (h *TunnelHub) OpenStream(peerID, target string) (net.Conn, error) {
 
 // EnsureForwarder binds a local loopback port on the gateway that forwards to (peerID, target).
 func (h *TunnelHub) EnsureForwarder(peerID, target string) (int, error) {
+	return h.EnsureForwarderOn(peerID, target, 0, "127.0.0.1")
+}
+
+// EnsureForwarderOn binds listenAddr:port (port 0 = ephemeral) and proxies to target via yamux.
+func (h *TunnelHub) EnsureForwarderOn(peerID, target string, port int, listenAddr string) (int, error) {
+	peerID = strings.TrimSpace(peerID)
+	target = strings.TrimSpace(target)
+	if peerID == "" || target == "" {
+		return 0, fmt.Errorf("peer id and target required")
+	}
+	if listenAddr == "" {
+		listenAddr = "0.0.0.0"
+	}
 	key := peerID + "|" + target
 	h.mu.Lock()
 	if fw, ok := h.forwarders[key]; ok {
 		h.mu.Unlock()
 		return fw.port, nil
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		h.mu.Unlock()
-		return 0, err
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	h.forwarders[key] = &tunnelForwarder{ln: ln, port: port}
 	h.mu.Unlock()
 
-	go func() {
-		for {
-			c, err := ln.Accept()
+	ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", listenAddr, port))
+	if err != nil {
+		return 0, err
+	}
+	gotPort := ln.Addr().(*net.TCPAddr).Port
+
+	h.mu.Lock()
+	h.forwarders[key] = &tunnelForwarder{peerID: peerID, target: target, ln: ln, port: gotPort}
+	h.mu.Unlock()
+
+	go h.serveForwarder(ln, peerID, target)
+	return gotPort, nil
+}
+
+func (h *TunnelHub) serveForwarder(ln net.Listener, peerID, target string) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go func(client net.Conn) {
+			defer client.Close()
+			stream, err := h.OpenStream(peerID, target)
 			if err != nil {
 				return
 			}
-			go func(client net.Conn) {
-				defer client.Close()
-				stream, err := h.OpenStream(peerID, target)
-				if err != nil {
-					return
-				}
-				defer stream.Close()
-				bridgeConns(client, stream)
-			}(c)
-		}
-	}()
+			defer stream.Close()
+			bridgeConns(client, stream)
+		}(c)
+	}
+}
 
-	return port, nil
+// EnsurePeerBackhaulForwarders opens stable HTTP and native forwarders for a connected peer.
+func (h *TunnelHub) EnsurePeerBackhaulForwarders(rec PeerRecord) error {
+	if h == nil || !h.IsConnected(rec.ID) {
+		return fmt.Errorf("peer %q tunnel not connected", rec.ID)
+	}
+	httpPort, nativePort := ForwarderPorts(rec.ID)
+	httpTarget := strings.TrimSpace(rec.HTTPBackhaulDial)
+	if httpTarget == "" {
+		httpTarget = HTTPBackhaulDialTarget("", rec.HTTPBackhaulPort)
+	}
+	nativeTarget := strings.TrimSpace(rec.NativeBackhaulDial)
+	if nativeTarget == "" {
+		nativeTarget = NativeBackhaulDialTarget("")
+	}
+	if _, err := h.EnsureForwarderOn(rec.ID, httpTarget, httpPort, "0.0.0.0"); err != nil {
+		return err
+	}
+	if _, err := h.EnsureForwarderOn(rec.ID, nativeTarget, nativePort, "0.0.0.0"); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	h.peerPorts[rec.ID] = forwarderPortPair{httpPort: httpPort, nativePort: nativePort}
+	h.mu.Unlock()
+	return nil
+}
+
+// HTTPForwarderPort reports the gateway listener port proxying peer HTTP backhaul.
+func (h *TunnelHub) HTTPForwarderPort(peerID string) (int, bool) {
+	if h == nil {
+		return 0, false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	p, ok := h.peerPorts[peerID]
+	return p.httpPort, ok && p.httpPort > 0
+}
+
+// NativeForwarderPort reports the gateway listener port proxying peer native-edge backhaul.
+func (h *TunnelHub) NativeForwarderPort(peerID string) (int, bool) {
+	if h == nil {
+		return 0, false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	p, ok := h.peerPorts[peerID]
+	return p.nativePort, ok && p.nativePort > 0
+}
+
+// RemovePeerForwarders closes forwarders owned by peerID.
+func (h *TunnelHub) RemovePeerForwarders(peerID string) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for key, fw := range h.forwarders {
+		if fw.peerID == peerID {
+			_ = fw.ln.Close()
+			delete(h.forwarders, key)
+		}
+	}
+	delete(h.peerPorts, peerID)
 }
 
 // Close closes all active sessions and forwarders.
@@ -218,6 +332,7 @@ func (h *TunnelHub) Close() {
 		_ = fw.ln.Close()
 		delete(h.forwarders, k)
 	}
+	h.peerPorts = map[string]forwarderPortPair{}
 }
 
 // TunnelClient runs on a local Obelisk and maintains an outbound yamux session to the gateway.

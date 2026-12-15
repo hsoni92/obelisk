@@ -235,8 +235,8 @@ export function GatewayPeerView() {
         {peers.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
             Waiting for a local appliance. Copy the gateway advertise URL from the
-            Tailscale card above, then on the home box: Connectivity → Register
-            with gateway.
+            Gateway &amp; Yamux panel above, then on the home box: Connectivity →
+            Register with gateway.
           </p>
         ) : (
           <>

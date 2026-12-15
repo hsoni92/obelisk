@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -13,14 +14,28 @@ import (
 
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/credentials"
+	"github.com/hsoni92/obelisk/internal/tailscale"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
 // ResolveTailnetHost returns the host identifier peers publish when advertising.
-// OBELISK_TAILNET_HOST wins; otherwise os.Hostname() (or "local").
+// OBELISK_TAILNET_HOST wins; otherwise a Tailscale IP or MagicDNS name when
+// tailscaled is up; finally os.Hostname() (often a Kubernetes pod name).
 func ResolveTailnetHost() string {
 	if h := strings.TrimSpace(os.Getenv("OBELISK_TAILNET_HOST")); h != "" {
 		return h
+	}
+	st := tailscale.GetStatus(context.Background())
+	if st.Connected {
+		for _, ip := range st.IPs {
+			ip = strings.TrimSpace(ip)
+			if p := net.ParseIP(ip); p != nil && p.To4() != nil {
+				return ip
+			}
+		}
+		if dn := strings.TrimSuffix(strings.TrimSpace(st.DNSName), "."); dn != "" {
+			return dn
+		}
 	}
 	if h, err := os.Hostname(); err == nil && strings.TrimSpace(h) != "" {
 		return strings.TrimSpace(h)
@@ -41,13 +56,16 @@ func BuildAdvertiseRequest(ctx context.Context, spec obelisk.Spec) AdvertiseRequ
 	if ns == "" {
 		ns = "obelisk"
 	}
+	httpPort := obelisk.AdminHTTPPort()
 	req := AdvertiseRequest{
 		PeerID:             peerID,
 		MachineID:          strings.TrimSpace(spec.Machine.ID),
 		TailnetHost:        ResolveTailnetHost(),
 		DeploymentRole:     strings.TrimSpace(spec.Deployment.Role),
 		NativeBackhaulPort: obelisk.NativeEdgeTLSPortNumber(),
-		HTTPBackhaulPort:   obelisk.AdminHTTPPort(),
+		HTTPBackhaulPort:   httpPort,
+		HTTPBackhaulDial:   HTTPBackhaulDialTarget(ns, httpPort),
+		NativeBackhaulDial: NativeBackhaulDialTarget(ns),
 	}
 	for _, inst := range spec.Instances {
 		if !inst.Enabled {
@@ -99,10 +117,8 @@ func PostAdvertise(ctx context.Context, configPath string, spec obelisk.Spec) er
 
 func postAdvertiseOnce(ctx context.Context, configPath string, spec obelisk.Spec, url string) error {
 	reqBody := BuildAdvertiseRequest(ctx, spec)
-	if reqBody.TailnetHost == "" {
-		err := fmt.Errorf("tailnet host unknown (join Tailscale or set OBELISK_TAILNET_HOST)")
-		RecordAdvertiseAttempt(err)
-		return err
+	if strings.TrimSpace(reqBody.TailnetHost) == "" {
+		reqBody.TailnetHost = reqBody.PeerID
 	}
 	data, err := json.Marshal(reqBody)
 	if err != nil {
@@ -143,6 +159,10 @@ func postAdvertiseOnce(ctx context.Context, configPath string, spec obelisk.Spec
 		}
 		if strings.TrimSpace(ar.EdgeBaseDomain) != "" {
 			_ = WriteGatewayEdgeDomain(configPath, ar.EdgeBaseDomain)
+		}
+		tok := ReadLocalToken(configPath)
+		if tok != "" && strings.TrimSpace(ar.TunnelGateway) != "" {
+			SyncTunnelClient(ctx, reqBody.PeerID, tok, ar.TunnelGateway)
 		}
 	}
 	RecordAdvertiseAttempt(nil)

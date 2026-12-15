@@ -213,7 +213,14 @@ func (m *Monitor) evaluate(ctx context.Context, now time.Time, peers []PeerRecor
 			m.probes[id] = ps
 		}
 		fresh := heartbeatFresh(p.LastSeen, now, HeartbeatStaleAfter)
+		host := probeHost(p)
 		if m.tunnel != nil && m.tunnel.IsConnected(id) {
+			ps.reachable = true
+			ps.failStreak = 0
+			ps.okStreak = 0
+			ps.lastErr = ""
+			ps.checkedAt = now
+		} else if fresh && !GatewayCanProbeHost(host) {
 			ps.reachable = true
 			ps.failStreak = 0
 			ps.okStreak = 0
@@ -222,7 +229,7 @@ func (m *Monitor) evaluate(ctx context.Context, now time.Time, peers []PeerRecor
 		} else if fresh && !ps.inFlight && !now.Before(ps.nextProbe) {
 			ps.inFlight = true
 			ps.nextProbe = now.Add(ProbeInterval + time.Duration(rand.Int64N(int64(ProbeJitter))))
-			go m.runProbe(ctx, id, probeHost(p), probePort(p))
+			go m.runProbe(ctx, id, host, probePort(p))
 		}
 		state := CombinedState(p.LastSeen, now, ps.reachable)
 		if state != m.states[id] {
