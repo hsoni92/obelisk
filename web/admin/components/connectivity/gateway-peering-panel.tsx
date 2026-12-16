@@ -18,7 +18,10 @@ export function GatewayPeeringPanel() {
 
   const role = status?.deployment_role ?? status?.role;
   const isGateway = role === "gateway";
-  const advertiseEndpoint = status?.gateway_advertise_endpoint?.trim() || undefined;
+  // A local-profile appliance can only pair with a gateway, never be one.
+  const canBeGateway = status?.profile !== "local";
+  const advertiseEndpoint =
+    status?.gateway_advertise_endpoint?.trim() || undefined;
 
   async function toggleGatewayRole(checked: boolean) {
     setActionError(null);
@@ -36,11 +39,12 @@ export function GatewayPeeringPanel() {
       <div className="flex items-center justify-between">
         <div>
           <h2 id="peering-heading" className="text-page-title">
-            Gateway &amp; Yamux Peering
+            Peering
           </h2>
           <p className="text-metadata text-muted-foreground">
-            Configure this Obelisk as a gateway hub or pair it as a local peer
-            over the yamux tunnel.
+            {canBeGateway
+              ? "Connect this Obelisk to a gateway, or make it one."
+              : "Connect this Obelisk to a gateway."}
           </p>
         </div>
         {role ? (
@@ -58,31 +62,34 @@ export function GatewayPeeringPanel() {
         </p>
       ) : (
         <div className="space-y-4 rounded-lg border border-border bg-card p-4">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <div className="text-sm font-medium">Gateway Role</div>
-              <p className="text-metadata text-muted-foreground">
-                Accept inbound yamux peer tunnels on port 7443 and proxy remote
-                Admin UIs.
-              </p>
-            </div>
-            <Switch
-              checked={isGateway}
-              disabled={patchState.isLoading}
-              onCheckedChange={toggleGatewayRole}
-              aria-label="Toggle gateway role"
-            />
-          </div>
+          {canBeGateway ? (
+            <>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-sm font-medium">Gateway Role</div>
+                  <p className="text-metadata text-muted-foreground">
+                    Let other Obelisks connect to this one.
+                  </p>
+                </div>
+                <Switch
+                  checked={isGateway}
+                  disabled={patchState.isLoading}
+                  onCheckedChange={toggleGatewayRole}
+                  aria-label="Toggle gateway role"
+                />
+              </div>
 
-          {actionError ? (
-            <p className="text-metadata text-destructive">{actionError}</p>
+              {actionError ? (
+                <p className="text-metadata text-destructive">{actionError}</p>
+              ) : null}
+            </>
           ) : null}
 
-          {isGateway ? (
+          {canBeGateway && isGateway ? (
             <GatewayAdvertiseUrlCopy endpoint={advertiseEndpoint} />
           ) : null}
 
-          <FederationPeersPanel isGateway={isGateway} />
+          {isGateway ? null : <FederationPeersPanel />}
         </div>
       )}
     </section>

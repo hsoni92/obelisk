@@ -241,8 +241,35 @@ export type FederationPeerRecord = {
   >;
 };
 
+/** What an appliance reports about itself when it asks to pair with a gateway. */
+export type PeerIdentity = {
+  hostname?: string;
+  os?: string;
+  kernel?: string;
+  platform?: string;
+  cpus?: number;
+  memory_mb?: number;
+  profile?: string;
+  ips?: string[];
+  public_host?: string;
+  started_at?: string;
+};
+
+export type PairingRequest = {
+  id: string;
+  machine_id?: string;
+  tailnet_host?: string;
+  remote_addr?: string;
+  requested_at?: string;
+  last_seen?: string;
+  denied: boolean;
+  identity?: PeerIdentity;
+};
+
 export type FederationAdvertiseStatus = {
   ok: boolean;
+  pairing?: "pending" | "approved" | "denied";
+  pairing_message?: string;
   last_ok_at?: string;
   last_attempt_at?: string;
   last_error?: string;
@@ -262,6 +289,8 @@ export type FederationResponse = {
   peers?: FederationPeerRecord[];
   advertise_status?: FederationAdvertiseStatus;
   advertise_configured?: boolean;
+  /** This appliance's identity as the gateway sees it (local role). */
+  identity?: PeerIdentity;
 };
 
 export type StatusResponse = {
@@ -853,6 +882,9 @@ export type ConnectivityPeer = {
   state_since_capped: boolean;
   observed_seconds: number;
   strip: ConnectivityState[];
+  identity?: PeerIdentity;
+  approved_at?: string;
+  remote_addr?: string;
 };
 
 export type ConnectivityResponse = {
@@ -868,6 +900,7 @@ export type ConnectivityResponse = {
   probe_interval_seconds: number;
   counts: Partial<Record<ConnectivityState, number>>;
   peers: ConnectivityPeer[];
+  pairing_requests: PairingRequest[];
 };
 
 export type UpdateStatus = {

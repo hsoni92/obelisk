@@ -17,6 +17,10 @@ import { PeerFlowScene } from "@/components/connectivity/peer-flow-scene";
 import { availability } from "@/components/connectivity/peer-stats";
 import { PeerStrip } from "@/components/connectivity/peer-strip";
 import {
+  PeerIdentityGrid,
+  identitySummary,
+} from "@/components/connectivity/peer-identity";
+import {
   STATE_LABEL,
   formatSpan,
 } from "@/components/connectivity/connectivity-format";
@@ -24,12 +28,14 @@ import { relativeTime } from "@/lib/overview-series";
 import {
   connectivityPollOptions,
   rtkErrorMessage,
+  useApproveFederationPeerMutation,
   useDeleteFederationPeerMutation,
+  useDenyFederationPeerMutation,
   useGetConnectivityQuery,
 } from "@/lib/store/obelisk-api";
 import { toast } from "@/lib/toast";
-import type { ConnectivityPeer } from "@/lib/types";
-import { Network } from "lucide-react";
+import type { ConnectivityPeer, PairingRequest } from "@/lib/types";
+import { Network, ShieldQuestion, Unplug } from "lucide-react";
 import * as React from "react";
 
 /** One sentence per peer: how long it has been in its current state. */
@@ -94,8 +100,9 @@ function PeerRow({
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{peer.id}</p>
           <p className="truncate font-mono text-[11px] text-muted-foreground">
-            {peer.tunnel_connected ? "yamux tunnel connected" : "tunnel disconnected"}
-            {peer.machine_id ? ` · ${peer.machine_id}` : ""}
+            {identitySummary(peer.identity) ||
+              peer.machine_id ||
+              (peer.tunnel_connected ? "Tunnel connected" : "Tunnel disconnected")}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -142,6 +149,24 @@ function PeerRow({
         ) : null}
       </div>
 
+      <details className="group text-metadata">
+        <summary className="cursor-pointer select-none text-muted-foreground hover:text-foreground">
+          Machine details
+        </summary>
+        <div className="mt-2">
+          <PeerIdentityGrid
+            identity={peer.identity}
+            machineId={peer.machine_id}
+            remoteAddr={peer.remote_addr}
+          />
+          {peer.approved_at ? (
+            <p className="mt-2 text-muted-foreground">
+              Approved {relativeTime(peer.approved_at)}
+            </p>
+          ) : null}
+        </div>
+      </details>
+
       <PeerStrip
         peerId={peer.id}
         bins={peer.strip}
@@ -175,12 +200,81 @@ function StripLegend() {
   );
 }
 
+function PairingRequestCard({
+  request,
+  busy,
+  onApprove,
+  onDeny,
+  onForget,
+}: {
+  request: PairingRequest;
+  busy: boolean;
+  onApprove: (id: string) => void;
+  onDeny: (id: string) => void;
+  onForget: (id: string) => void;
+}) {
+  return (
+    <li className="space-y-3 bg-card px-4 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">
+            {request.identity?.hostname || request.id}
+          </p>
+          <p className="truncate font-mono text-[11px] text-muted-foreground">
+            Peer ID {request.id}
+            {request.requested_at ? ` · requested ${relativeTime(request.requested_at)}` : ""}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {request.denied ? (
+            <>
+              <Badge className="bg-destructive-tint text-destructive">Denied</Badge>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => onForget(request.id)}
+              >
+                Forget
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-destructive border-destructive/30 hover:bg-destructive/10"
+                disabled={busy}
+                onClick={() => onDeny(request.id)}
+              >
+                Deny
+              </Button>
+              <Button type="button" size="sm" disabled={busy} onClick={() => onApprove(request.id)}>
+                Approve
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+      <PeerIdentityGrid
+        identity={request.identity}
+        machineId={request.machine_id}
+        remoteAddr={request.remote_addr}
+      />
+    </li>
+  );
+}
+
 export function GatewayPeerView() {
   const { data, error } = useGetConnectivityQuery(
     undefined,
     connectivityPollOptions,
   );
   const [deletePeer, deleteState] = useDeleteFederationPeerMutation();
+  const [approvePeer, approveState] = useApproveFederationPeerMutation();
+  const [denyPeer, denyState] = useDenyFederationPeerMutation();
   const [peerToRemove, setPeerToRemove] = React.useState<string | null>(null);
 
   async function onConfirmRemove() {
@@ -190,6 +284,32 @@ export function GatewayPeerView() {
       await deletePeer(id).unwrap();
       toast.success(`Removed peer ${id}`);
       setPeerToRemove(null);
+    } catch (e) {
+      toast.error(rtkErrorMessage(e));
+    }
+  }
+
+  async function onApprove(id: string) {
+    try {
+      await approvePeer(id).unwrap();
+      toast.success(`Approved ${id}. It connects on its next check-in.`);
+    } catch (e) {
+      toast.error(rtkErrorMessage(e));
+    }
+  }
+
+  async function onDeny(id: string) {
+    try {
+      await denyPeer(id).unwrap();
+      toast.success(`Denied ${id}`);
+    } catch (e) {
+      toast.error(rtkErrorMessage(e));
+    }
+  }
+
+  async function onForget(id: string) {
+    try {
+      await deletePeer(id).unwrap();
     } catch (e) {
       toast.error(rtkErrorMessage(e));
     }
@@ -209,8 +329,38 @@ export function GatewayPeerView() {
   const peers = data.peers;
   const avail = availability(peers);
   const counts = data.counts;
+  const requests = data.pairing_requests ?? [];
+  const requestBusy = approveState.isLoading || denyState.isLoading || deleteState.isLoading;
   return (
-    <section aria-labelledby="peers-heading">
+    <section aria-labelledby="peers-heading" className="space-y-6">
+      {requests.length > 0 ? (
+        <Card className="space-y-4 border-warning/40 p-6">
+          <div className="flex items-start gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-warning-tint text-warning">
+              <ShieldQuestion className="size-4" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-page-title">Pairing requests</h2>
+              <p className="mt-0.5 text-body text-muted-foreground">
+                Check that these details match a machine you expect before approving.
+                Approving shares this gateway&apos;s access with that machine.
+              </p>
+            </div>
+          </div>
+          <ul className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border">
+            {requests.map((r) => (
+              <PairingRequestCard
+                key={r.id}
+                request={r}
+                busy={requestBusy}
+                onApprove={(id) => void onApprove(id)}
+                onDeny={(id) => void onDeny(id)}
+                onForget={(id) => void onForget(id)}
+              />
+            ))}
+          </ul>
+        </Card>
+      ) : null}
       <Card className="space-y-5 p-6">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3">
@@ -221,10 +371,6 @@ export function GatewayPeerView() {
               <h2 id="peers-heading" className="text-page-title">
                 Peers
               </h2>
-              <p className="mt-0.5 text-body text-muted-foreground">
-                Home Obelisks that send heartbeats to this gateway, and that this
-                gateway can reach.
-              </p>
             </div>
           </div>
           <Badge variant={peers.length ? "success" : "outline"} className="shrink-0">
@@ -233,11 +379,18 @@ export function GatewayPeerView() {
         </div>
 
         {peers.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
-            Waiting for a local appliance. Copy the gateway advertise URL from the
-            Gateway &amp; Yamux panel above, then on the home box: Connectivity →
-            Register with gateway.
-          </p>
+          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center">
+            <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+              <Unplug className="size-5" aria-hidden />
+            </span>
+            <div className="space-y-1">
+              <p className="text-sm font-medium">No peers connected</p>
+              <p className="text-metadata text-muted-foreground">
+                Copy the advertise URL above and paste it into Connectivity on
+                another Obelisk. Its request will show up here to approve.
+              </p>
+            </div>
+          </div>
         ) : (
           <>
             <div className="grid items-center gap-x-6 gap-y-3 sm:grid-cols-[17.5rem_minmax(0,1fr)]">
@@ -298,23 +451,16 @@ export function GatewayPeerView() {
             </ul>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <StripLegend />
-              <p className="text-[11px] text-muted-foreground">
-                Last {data.window_hours} h in {data.bin_minutes}-minute bins
-              </p>
             </div>
           </>
         )}
 
-        <p className="border-t border-border/60 pt-4 text-[11px] leading-relaxed text-muted-foreground">
+        <p className="border-t border-border/60 pt-4 text-[11px] text-muted-foreground">
           {data.monitoring_since
             ? `Monitoring since ${new Date(data.monitoring_since).toLocaleString()}. `
             : "Not monitoring yet. "}
-          {data.gateway_alive_at
-            ? `Gateway last alive ${relativeTime(data.gateway_alive_at)}. `
-            : ""}
-          Uptime counts only while this gateway was running. Heartbeats arrive about
-          every 30 seconds; a peer is offline after {Math.round(data.heartbeat_stale_seconds / 60)} minutes
-          without one. Reachability is a TCP check every {data.probe_interval_seconds} seconds.
+          A peer is offline after {Math.round(data.heartbeat_stale_seconds / 60)} minutes
+          without a heartbeat.
         </p>
       </Card>
 

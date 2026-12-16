@@ -2,7 +2,6 @@
 
 import { CodeBlock } from "@/components/ui/code-block";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogBody,
@@ -43,6 +42,11 @@ import {
 } from "@/lib/victoria-logs-tenants";
 import type { ProjectView, ServiceInstance } from "@/lib/types";
 import { toast } from "@/lib/toast";
+import {
+  MemberPicker,
+  type PickerItem,
+  type PickerScope,
+} from "@/components/projects/member-picker";
 import { Disclosure } from "@/components/ui/disclosure";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -62,7 +66,6 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Sparkles,
   Terminal,
   Trash2,
   type LucideIcon,
@@ -157,6 +160,33 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
     [mail, openRouter],
   );
 
+  const pickerItems = useMemo<PickerItem[]>(
+    () => [
+      ...instances.map((i) => ({
+        ref: i.ref,
+        label: i.label,
+        type: i.type,
+        enabled: i.enabled,
+      })),
+      ...exposureMembers.map((ex) => ({
+        ref: ex.ref,
+        label: ex.label,
+        type: "gateway",
+        enabled: true,
+        note: !ex.enabled
+          ? { tone: "muted" as const, text: "Gateway disabled on Exposure" }
+          : !ex.configured
+            ? { tone: "warn" as const, text: "Enable gateway token on Exposure first" }
+            : undefined,
+      })),
+    ],
+    [instances, exposureMembers],
+  );
+  const typeByRef = useMemo(
+    () => new Map(pickerItems.map((i) => [i.ref, i.type])),
+    [pickerItems],
+  );
+
   function databaseSelectionForProject(
     p: ProjectView,
     instList: ServiceInstance[] | undefined,
@@ -203,28 +233,75 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
     if (!p) setTokenReveal(null);
   }
 
-  function toggleMember(ref: string, type: string, on: boolean) {
+  /** Add or remove many members at once, seeding default database/tenant scope. */
+  function setMembersBulk(refs: string[], on: boolean) {
     const next = new Set(members);
     const nextDb = { ...instanceDatabases };
     const nextTenants = { ...instanceLogTenants };
-    if (on) {
-      next.add(ref);
-      if (isRelationalInstanceType(type)) {
-        const names = relationalDatabaseNamesFromStatus(statusInstances, ref);
-        nextDb[ref] = new Set(names.length > 0 ? [names[0]!] : ["default"]);
+    for (const ref of refs) {
+      const type = typeByRef.get(ref) ?? "";
+      if (on) {
+        if (next.has(ref)) continue;
+        next.add(ref);
+        if (isRelationalInstanceType(type)) {
+          const names = relationalDatabaseNamesFromStatus(statusInstances, ref);
+          nextDb[ref] = new Set(names.length > 0 ? [names[0]!] : ["default"]);
+        }
+        if (isVictoriaLogsInstanceType(type)) {
+          const names = victoriaLogsTenantNamesFromStatus(statusInstances, ref);
+          nextTenants[ref] = new Set(names.length > 0 ? [names[0]!] : ["default"]);
+        }
+      } else {
+        next.delete(ref);
+        delete nextDb[ref];
+        delete nextTenants[ref];
       }
-      if (isVictoriaLogsInstanceType(type)) {
-        const names = victoriaLogsTenantNamesFromStatus(statusInstances, ref);
-        nextTenants[ref] = new Set(names.length > 0 ? [names[0]!] : ["default"]);
-      }
-    } else {
-      next.delete(ref);
-      delete nextDb[ref];
-      delete nextTenants[ref];
     }
     setMembers(next);
     setInstanceDatabases(nextDb);
     setInstanceLogTenants(nextTenants);
+  }
+
+  function scopeFor(ref: string): PickerScope | null {
+    const type = typeByRef.get(ref) ?? "";
+    if (isRelationalInstanceType(type)) {
+      const options = relationalDatabaseNamesFromStatus(statusInstances, ref);
+      if (options.length === 0) return null;
+      return {
+        noun: "databases",
+        icon: "database",
+        options,
+        selected: instanceDatabases[ref] ?? new Set(),
+      };
+    }
+    if (isVictoriaLogsInstanceType(type)) {
+      const options = victoriaLogsTenantNamesFromStatus(statusInstances, ref);
+      if (options.length === 0) return null;
+      return {
+        noun: "log tenants",
+        icon: "logs",
+        options,
+        selected: instanceLogTenants[ref] ?? new Set(),
+      };
+    }
+    return null;
+  }
+
+  function onScopeToggle(ref: string, value: string, on: boolean) {
+    const type = typeByRef.get(ref) ?? "";
+    if (isVictoriaLogsInstanceType(type)) toggleInstanceLogTenant(ref, value, on);
+    else toggleInstanceDatabase(ref, value, on);
+  }
+
+  function onScopeAll(ref: string, on: boolean) {
+    const scope = scopeFor(ref);
+    if (!scope) return;
+    const next = on ? new Set(scope.options) : new Set<string>();
+    if (isVictoriaLogsInstanceType(typeByRef.get(ref) ?? "")) {
+      setInstanceLogTenants({ ...instanceLogTenants, [ref]: next });
+    } else {
+      setInstanceDatabases({ ...instanceDatabases, [ref]: next });
+    }
   }
 
   function toggleInstanceDatabase(ref: string, db: string, on: boolean) {
@@ -395,7 +472,7 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
           </Button>
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {projects!.map((p) => (
             <ProjectCard
               key={p.id}
@@ -521,175 +598,52 @@ curl -sS \\
       </Dialog>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="h-[min(92dvh,760px)] max-w-5xl">
           <DialogHeader>
             <DialogTitle>{edit ? "Edit project" : "New project"}</DialogTitle>
+            <DialogDescription>
+              Choose which services and gateways this project can discover.
+            </DialogDescription>
           </DialogHeader>
-          <DialogBody className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="project-name">Name</Label>
-              <Input
-                id="project-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. vercel-webapp"
-              />
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="project-discovery">Enable discovery URL</Label>
-              <Switch
-                id="project-discovery"
-                checked={discovery}
-                onCheckedChange={setDiscovery}
-              />
-            </div>
-            <fieldset className="space-y-2">
-              <legend className="px-0 text-sm font-medium">
-                Data service instances
-              </legend>
-              <p className="text-xs text-muted-foreground">
-                For PostgreSQL, MySQL, and MongoDB, choose which logical
-                databases discovery may expose (defaults to bootstrap only).
-                For VictoriaLogs, choose which org/project tenants to expose.
-              </p>
-              <div className="max-h-52 space-y-3 overflow-y-auto rounded-md border border-border p-3">
-                {instances.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    No instances yet — create them under Services.
-                  </p>
-                ) : (
-                  instances.map((inst) => {
-                    const member = members.has(inst.ref);
-                    const dbNames = relationalDatabaseNamesFromStatus(
-                      statusInstances,
-                      inst.ref,
-                    );
-                    const showDbPicker =
-                      member &&
-                      isRelationalInstanceType(inst.type) &&
-                      dbNames.length > 0;
-                    const tenantNames = victoriaLogsTenantNamesFromStatus(
-                      statusInstances,
-                      inst.ref,
-                    );
-                    const showTenantPicker =
-                      member &&
-                      isVictoriaLogsInstanceType(inst.type) &&
-                      tenantNames.length > 0;
-                    const selected = instanceDatabases[inst.ref];
-                    const selectedTenants = instanceLogTenants[inst.ref];
-                    return (
-                      <div key={inst.ref} className="space-y-1.5">
-                        <label className="flex cursor-pointer items-center gap-2 text-sm">
-                          <Checkbox
-                            checked={member}
-                            onCheckedChange={(on) =>
-                              toggleMember(inst.ref, inst.type, !!on)
-                            }
-                          />
-                          <span
-                            className={
-                              inst.enabled ? "" : "text-muted-foreground"
-                            }
-                          >
-                            {inst.label}
-                            {!inst.enabled ? " (disabled)" : ""}
-                          </span>
-                        </label>
-                        {showDbPicker ? (
-                          <div className="ml-6 space-y-1 border-l border-border/70 pl-3">
-                            <p className="text-[11px] text-muted-foreground">
-                              Logical databases
-                            </p>
-                            {dbNames.map((db) => (
-                              <label
-                                key={db}
-                                className="flex cursor-pointer items-center gap-2 text-xs"
-                              >
-                                <Checkbox
-                                  checked={selected?.has(db) ?? false}
-                                  onCheckedChange={(on) =>
-                                    toggleInstanceDatabase(inst.ref, db, !!on)
-                                  }
-                                />
-                                <code className="text-[11px]">{db}</code>
-                              </label>
-                            ))}
-                          </div>
-                        ) : null}
-                        {showTenantPicker ? (
-                          <div className="ml-6 space-y-1 border-l border-border/70 pl-3">
-                            <p className="text-[11px] text-muted-foreground">
-                              Log tenants
-                            </p>
-                            {tenantNames.map((tenant) => (
-                              <label
-                                key={tenant}
-                                className="flex cursor-pointer items-center gap-2 text-xs"
-                              >
-                                <Checkbox
-                                  checked={selectedTenants?.has(tenant) ?? false}
-                                  onCheckedChange={(on) =>
-                                    toggleInstanceLogTenant(inst.ref, tenant, !!on)
-                                  }
-                                />
-                                <code className="text-[11px]">{tenant}</code>
-                              </label>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })
-                )}
+          <DialogBody className="flex flex-col gap-5 space-y-0 overflow-y-auto lg:overflow-hidden">
+            <div className="grid shrink-0 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+              <div className="space-y-1.5">
+                <Label htmlFor="project-name">Name</Label>
+                <Input
+                  id="project-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. vercel-webapp"
+                />
               </div>
-            </fieldset>
-            <fieldset className="space-y-2">
-              <legend className="px-0 flex items-center gap-1.5 text-sm font-medium">
-                <Sparkles className="size-3.5" aria-hidden />
-                Exposure gateways
-              </legend>
-              <p className="text-xs text-muted-foreground">
-                Include Kong HTTP gateways configured under Exposure. Discovery
-                returns gateway URLs and bearer tokens when configured.
-              </p>
-              <div className="space-y-2 rounded-md border border-border p-3">
-                {exposureMembers.map((ex) => (
-                  <label
-                    key={ex.ref}
-                    className="flex cursor-pointer items-start gap-2 text-sm"
-                  >
-                    <Checkbox
-                      className="mt-0.5"
-                      checked={members.has(ex.ref)}
-                      onCheckedChange={(on) => {
-                        const next = new Set(members);
-                        if (on) next.add(ex.ref);
-                        else next.delete(ex.ref);
-                        setMembers(next);
-                      }}
-                    />
-                    <span>
-                      <span className="font-medium">{ex.label}</span>
-                      <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground">
-                        {ex.ref}
-                      </span>
-                      {!ex.enabled ? (
-                        <span className="text-xs text-muted-foreground">
-                          Gateway disabled on Exposure
-                        </span>
-                      ) : !ex.configured ? (
-                        <span className="text-xs text-amber-700 dark:text-amber-400">
-                          Enable gateway token on Exposure first
-                        </span>
-                      ) : null}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+              <label
+                htmlFor="project-discovery"
+                className="flex cursor-pointer items-center justify-between gap-3 self-end rounded-xl border border-border bg-muted/30 px-3.5 py-2.5"
+              >
+                <span>
+                  <span className="block text-sm font-medium">Discovery URL</span>
+                  <span className="block text-[11px] text-muted-foreground">
+                    Let clients fetch connection details
+                  </span>
+                </span>
+                <Switch
+                  id="project-discovery"
+                  checked={discovery}
+                  onCheckedChange={setDiscovery}
+                />
+              </label>
+            </div>
+
+            <MemberPicker
+              items={pickerItems}
+              selected={members}
+              onSetMany={setMembersBulk}
+              scopeFor={scopeFor}
+              onScopeToggle={onScopeToggle}
+              onScopeAll={onScopeAll}
+            />
             {tokenReveal && edit?.id === tokenReveal.projectId && (
-              <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
+              <div className="shrink-0 space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
                 <p className="text-xs font-medium">
                   Copy token now — it will not be shown again
                 </p>
@@ -698,6 +652,9 @@ curl -sS \\
             )}
           </DialogBody>
           <DialogFooter>
+            <span className="mr-auto text-xs text-muted-foreground">
+              {members.size} {members.size === 1 ? "member" : "members"} selected
+            </span>
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
@@ -712,61 +669,6 @@ curl -sS \\
 }
 
 const MAX_CHIPS = 4;
-
-/** Deterministic 32-bit hash so each project gets its own stable pattern. */
-function hashString(str: string) {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-/** Static geometric banner (no filters/animation) seeded from the project id. */
-function ProjectPattern({ seed, active }: { seed: string; active: boolean }) {
-  const h = hashString(seed);
-  const cell = 28;
-  const cols = 14;
-  const rows = 3;
-  const shapes: React.ReactNode[] = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const v = hashString(`${h}:${r}:${c}`) % 7;
-      const x = c * cell;
-      const y = r * cell;
-      const k = `${r}-${c}`;
-      if (v === 0) {
-        shapes.push(<path key={k} d={`M${x} ${y}h${cell}v${cell}z`} className="fill-current opacity-[0.18]" />);
-      } else if (v === 1) {
-        shapes.push(<path key={k} d={`M${x} ${y + cell}L${x + cell} ${y}v${cell}z`} className="fill-current opacity-[0.10]" />);
-      } else if (v === 2) {
-        shapes.push(<circle key={k} cx={x + cell / 2} cy={y + cell / 2} r={cell / 4} className="fill-current opacity-[0.22]" />);
-      } else if (v === 3) {
-        shapes.push(<path key={k} d={`M${x + cell / 2} ${y + 3}L${x + cell - 3} ${y + cell / 2}L${x + cell / 2} ${y + cell - 3}L${x + 3} ${y + cell / 2}z`} className="fill-none stroke-current opacity-30" strokeWidth={1} />);
-      } else if (v === 4) {
-        shapes.push(<path key={k} d={`M${x} ${y + cell}A${cell} ${cell} 0 0 1 ${x + cell} ${y}`} className="fill-none stroke-current opacity-25" strokeWidth={1} />);
-      }
-    }
-  }
-  return (
-    <svg
-      aria-hidden
-      viewBox={`0 0 ${cols * cell} ${rows * cell}`}
-      preserveAspectRatio="xMaxYMid slice"
-      className={cn(
-        "pointer-events-none absolute inset-0 size-full",
-        active ? "text-primary" : "text-muted-foreground",
-      )}
-      style={{
-        maskImage: "linear-gradient(to left, black 10%, transparent 85%)",
-        WebkitMaskImage: "linear-gradient(to left, black 10%, transparent 85%)",
-      }}
-    >
-      {shapes}
-    </svg>
-  );
-}
 
 function memberKind(ref: string): { label: string; icon: LucideIcon } {
   if (isExposureMemberRef(ref)) return { label: "gateway", icon: Globe };
@@ -805,77 +707,91 @@ function ProjectCard({
   const dbCount = Object.values(p.instance_databases ?? {}).reduce((a, d) => a + d.length, 0);
 
   return (
-    <article className="group relative flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm transition-[border-color,box-shadow] duration-150 hover:border-primary/50 hover:shadow-rb-2">
+    <article
+      className={cn(
+        "group relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-sm transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:shadow-rb-2",
+        hasDiscovery
+          ? "border-secondary/30 hover:border-secondary/60"
+          : "border-border/70 hover:border-border",
+      )}
+    >
+      {/* Accent rail */}
+      <span
+        aria-hidden
+        className={cn(
+          "absolute inset-x-0 top-0 h-1",
+          hasDiscovery
+            ? "bg-gradient-to-r from-secondary via-secondary/70 to-secondary/20"
+            : "bg-gradient-to-r from-border to-transparent",
+        )}
+      />
       <div
         className={cn(
-          "relative overflow-hidden border-b border-border/60 bg-gradient-to-br to-transparent px-4 pb-3.5 pt-4",
-          hasDiscovery ? "from-primary/15" : "from-muted",
+          "flex items-start gap-3.5 bg-gradient-to-b px-5 pb-4 pt-6 to-transparent",
+          hasDiscovery ? "from-secondary/10" : "from-muted/60",
         )}
       >
-        <ProjectPattern seed={p.id} active={hasDiscovery} />
-        <div className="relative flex items-start gap-3">
-          <span
-            className={cn(
-              "grid size-10 shrink-0 place-items-center rounded-xl ring-1",
-              hasDiscovery
-                ? "bg-primary/20 text-primary ring-primary/30"
-                : "bg-muted text-muted-foreground ring-border",
-            )}
+        <span
+          className={cn(
+            "grid size-11 shrink-0 place-items-center rounded-xl shadow-sm ring-1 ring-inset",
+            hasDiscovery
+              ? "bg-gradient-to-br from-secondary to-secondary/80 text-secondary-foreground ring-white/20"
+              : "bg-muted text-muted-foreground ring-border",
+          )}
+        >
+          <FolderKanban className="size-5" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onEdit}
+            className="block max-w-full truncate rounded-sm text-left text-[15px] font-semibold leading-tight tracking-tight outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-ring"
+            title="Edit project"
           >
-            <FolderKanban className="size-5" aria-hidden />
+            {p.name}
+          </button>
+          <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
+            {p.id}
           </span>
-          <div className="min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={onEdit}
-              className="block max-w-full truncate rounded-sm text-left text-base font-semibold leading-tight outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-              title="Edit project"
-            >
-              {p.name}
-            </button>
-            <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
-              {p.id}
-            </span>
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="icon"
-                size="icon"
-                className="size-7 shrink-0 shadow-none"
-                aria-label={`Actions for ${p.name}`}
-              >
-                <EllipsisVertical className="size-4" aria-hidden />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem onSelect={onEdit}>
-                <Pencil className="size-4" aria-hidden />
-                Edit members
-              </DropdownMenuItem>
-              {hasDiscovery ? (
-                <DropdownMenuItem onSelect={onAccess}>
-                  <KeyRound className="size-4" aria-hidden />
-                  Client access
-                </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={busy}
-                className="text-destructive focus:text-destructive"
-                onSelect={onDelete}
-              >
-                <Trash2 className="size-4" aria-hidden />
-                Delete…
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="icon"
+              size="icon"
+              className="-mr-1.5 -mt-1 size-8 shrink-0 shadow-none"
+              aria-label={`Actions for ${p.name}`}
+            >
+              <EllipsisVertical className="size-4" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuItem onSelect={onEdit}>
+              <Pencil className="size-4" aria-hidden />
+              Edit members
+            </DropdownMenuItem>
+            {hasDiscovery ? (
+              <DropdownMenuItem onSelect={onAccess}>
+                <KeyRound className="size-4" aria-hidden />
+                Client access
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              disabled={busy}
+              className="text-destructive focus:text-destructive"
+              onSelect={onDelete}
+            >
+              <Trash2 className="size-4" aria-hidden />
+              Delete…
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
-      <div className="flex flex-1 flex-col gap-3 p-4">
-        <div className="grid grid-cols-3 gap-2">
+      <div className="flex flex-1 flex-col gap-4 px-5 pb-5">
+        <div className="grid grid-cols-3 divide-x divide-secondary/15 rounded-xl border border-secondary/15 bg-secondary/[0.06] py-3">
           <Stat value={members.length} label={members.length === 1 ? "Member" : "Members"} />
           <Stat value={kinds.length} label={kinds.length === 1 ? "Type" : "Types"} />
           <Stat value={dbCount || "All"} label="Databases" />
@@ -886,9 +802,9 @@ function ProjectCard({
             {kinds.map(([label, { icon: Icon, n }]) => (
               <span
                 key={label}
-                className="inline-flex items-center gap-1 rounded-full bg-muted/70 px-2 py-0.5 text-[11px] font-medium text-foreground/80"
+                className="inline-flex items-center gap-1 rounded-full bg-secondary/10 px-2.5 py-0.5 text-[11px] font-medium text-foreground/85 ring-1 ring-inset ring-secondary/20"
               >
-                <Icon className="size-3 text-muted-foreground" aria-hidden />
+                <Icon className="size-3 text-secondary" aria-hidden />
                 {label}
                 <span className="text-muted-foreground">×{n}</span>
               </span>
@@ -904,7 +820,7 @@ function ProjectCard({
               {shown.map((m) => (
                 <span
                   key={m}
-                  className="max-w-full truncate rounded-md border border-border/60 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground/75"
+                  className="max-w-full truncate rounded-md bg-muted/70 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground/75"
                   title={formatMemberRef(m)}
                 >
                   {formatMemberRef(m)}
@@ -926,7 +842,7 @@ function ProjectCard({
                 "size-1.5 rounded-full",
                 hasDiscovery
                   ? p.discovery_configured
-                    ? "bg-emerald-500"
+                    ? "bg-secondary ring-4 ring-secondary/20"
                     : "bg-amber-500"
                   : "bg-muted-foreground/40",
               )}
@@ -943,7 +859,7 @@ function ProjectCard({
               type="button"
               variant="outline"
               size="sm"
-              className="h-7 gap-1.5 px-2.5 text-xs"
+              className="h-7 gap-1.5 border-secondary/40 px-2.5 text-xs text-secondary hover:bg-secondary/10 hover:text-secondary"
               onClick={onAccess}
             >
               <KeyRound className="size-3.5" aria-hidden />
@@ -958,9 +874,9 @@ function ProjectCard({
 
 function Stat({ value, label }: { value: number | string; label: string }) {
   return (
-    <div className="rounded-lg bg-muted/50 px-2.5 py-1.5">
-      <div className="text-base font-semibold leading-none tabular-nums">{value}</div>
-      <div className="mt-1 text-[10px] uppercase tracking-wide text-muted-foreground">{label}</div>
+    <div className="px-3 text-center">
+      <div className="text-xl font-semibold leading-none tabular-nums">{value}</div>
+      <div className="mt-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
     </div>
   );
 }

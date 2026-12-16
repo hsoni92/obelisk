@@ -30,6 +30,23 @@ type connectivityPeer struct {
 	StateSinceCapped bool     `json:"state_since_capped"`
 	ObservedSeconds  int64    `json:"observed_seconds"`
 	Strip            []string `json:"strip"`
+	// Identity is what the peer reported about itself; ApprovedAt and RemoteAddr
+	// come from the pairing step.
+	Identity   *peer.PeerIdentity `json:"identity,omitempty"`
+	ApprovedAt *time.Time         `json:"approved_at,omitempty"`
+	RemoteAddr string             `json:"remote_addr,omitempty"`
+}
+
+// pairingRequest is a peer waiting for (or denied) approval on the gateway.
+type pairingRequest struct {
+	ID          string             `json:"id"`
+	MachineID   string             `json:"machine_id,omitempty"`
+	TailnetHost string             `json:"tailnet_host,omitempty"`
+	RemoteAddr  string             `json:"remote_addr,omitempty"`
+	RequestedAt *time.Time         `json:"requested_at,omitempty"`
+	LastSeen    *time.Time         `json:"last_seen,omitempty"`
+	Denied      bool               `json:"denied"`
+	Identity    *peer.PeerIdentity `json:"identity,omitempty"`
 }
 
 type connectivityResponse struct {
@@ -45,6 +62,7 @@ type connectivityResponse struct {
 	ProbeIntervalSec  int                `json:"probe_interval_seconds"`
 	Counts            map[string]int     `json:"counts"`
 	Peers             []connectivityPeer `json:"peers"`
+	PairingRequests   []pairingRequest   `json:"pairing_requests"`
 }
 
 // handleConnectivity returns the gateway peer view: heartbeat and probe signals,
@@ -68,6 +86,7 @@ func (s *Server) handleConnectivity(w http.ResponseWriter, r *http.Request) {
 		ProbeIntervalSec:  int(peer.ProbeInterval / time.Second),
 		Counts:            map[string]int{},
 		Peers:             []connectivityPeer{},
+		PairingRequests:   []pairingRequest{},
 	}
 	if !isGateway {
 		writeJSON(w, resp)
@@ -126,6 +145,11 @@ func (s *Server) handleConnectivity(w http.ResponseWriter, r *http.Request) {
 			StateSince:         timePtr(since),
 			StateSinceCapped:   capped,
 			ObservedSeconds:    int64(peer.ObservedWithin(coverage, since, now) / time.Second),
+			Identity:           p.Identity,
+			RemoteAddr:         p.RemoteAddr,
+		}
+		if !p.ApprovedAt.IsZero() {
+			cp.ApprovedAt = timePtr(p.ApprovedAt)
 		}
 		if !p.LastSeen.IsZero() {
 			cp.LastSeen = timePtr(p.LastSeen)
@@ -137,6 +161,23 @@ func (s *Server) handleConnectivity(w http.ResponseWriter, r *http.Request) {
 		cp.Strip = peer.StripBins(segs, coverage, windowStart, peer.StripBinsNum, peer.StripBin)
 		resp.Counts[state]++
 		resp.Peers = append(resp.Peers, cp)
+	}
+	for _, p := range reg.ListPairingRequests() {
+		pr := pairingRequest{
+			ID:          p.ID,
+			MachineID:   strings.TrimSpace(p.MachineID),
+			TailnetHost: strings.TrimSpace(p.TailnetHost),
+			RemoteAddr:  p.RemoteAddr,
+			Denied:      p.Denied,
+			Identity:    p.Identity,
+		}
+		if !p.RequestedAt.IsZero() {
+			pr.RequestedAt = timePtr(p.RequestedAt)
+		}
+		if !p.LastSeen.IsZero() {
+			pr.LastSeen = timePtr(p.LastSeen)
+		}
+		resp.PairingRequests = append(resp.PairingRequests, pr)
 	}
 	writeJSON(w, resp)
 }

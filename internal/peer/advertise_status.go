@@ -11,6 +11,9 @@ type AdvertiseStatus struct {
 	LastOKAt      time.Time `json:"last_ok_at,omitempty"`
 	LastAttemptAt time.Time `json:"last_attempt_at,omitempty"`
 	LastError     string    `json:"last_error,omitempty"`
+	// Pairing is pending, approved or denied once the gateway has answered.
+	Pairing        string `json:"pairing,omitempty"`
+	PairingMessage string `json:"pairing_message,omitempty"`
 }
 
 var advertiseStatusMu sync.RWMutex
@@ -26,6 +29,8 @@ func RecordAdvertiseAttempt(err error) {
 		lastAdvertiseStatus.OK = true
 		lastAdvertiseStatus.LastOKAt = now
 		lastAdvertiseStatus.LastError = ""
+		lastAdvertiseStatus.Pairing = PairingApproved
+		lastAdvertiseStatus.PairingMessage = ""
 		return
 	}
 	lastAdvertiseStatus.OK = false
@@ -37,4 +42,23 @@ func GetAdvertiseStatus() AdvertiseStatus {
 	advertiseStatusMu.RLock()
 	defer advertiseStatusMu.RUnlock()
 	return lastAdvertiseStatus
+}
+
+// RecordPairing stores a pending or denied answer from the gateway. The push
+// itself reached the gateway, so this is not an error, but it is not OK either.
+func RecordPairing(status, message string) {
+	advertiseStatusMu.Lock()
+	defer advertiseStatusMu.Unlock()
+	lastAdvertiseStatus.LastAttemptAt = time.Now().UTC()
+	lastAdvertiseStatus.OK = false
+	lastAdvertiseStatus.LastError = ""
+	lastAdvertiseStatus.Pairing = status
+	lastAdvertiseStatus.PairingMessage = message
+}
+
+// ResetAdvertiseStatus clears state after unregistering.
+func ResetAdvertiseStatus() {
+	advertiseStatusMu.Lock()
+	defer advertiseStatusMu.Unlock()
+	lastAdvertiseStatus = AdvertiseStatus{}
 }

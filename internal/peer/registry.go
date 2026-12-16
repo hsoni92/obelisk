@@ -155,50 +155,86 @@ func hashToken(plain string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ApplyAdvertisement validates the peer token and merges catalog data.
+// ApplyAdvertisement is ApplyAdvertisementFrom without a source address.
 func (r *Registry) ApplyAdvertisement(req AdvertiseRequest, bearer string, autoAdmit bool) (AdvertiseResponse, error) {
+	return r.ApplyAdvertisementFrom(req, bearer, autoAdmit, "")
+}
+
+// ApplyAdvertisementFrom handles one advertise call.
+//
+// An unknown peer becomes a pending pairing request (unless autoAdmit) that a
+// gateway admin must approve. After approval the peer's next call claims its
+// token by presenting the pairing nonce it sent with the request.
+func (r *Registry) ApplyAdvertisementFrom(req AdvertiseRequest, bearer string, autoAdmit bool, remoteAddr string) (AdvertiseResponse, error) {
 	peerID := strings.TrimSpace(req.PeerID)
 	if peerID == "" {
 		return AdvertiseResponse{}, fmt.Errorf("peer_id required")
 	}
-	tailnetHost := strings.TrimSpace(req.TailnetHost)
-	if tailnetHost == "" {
-		tailnetHost = peerID
+	nonceHash := ""
+	if n := strings.TrimSpace(req.PairingNonce); n != "" {
+		nonceHash = hashToken(n)
 	}
+	now := time.Now().UTC()
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	rec, ok := r.data.Peers[peerID]
 	issuedToken := ""
+
+	if ok && rec.Denied {
+		return AdvertiseResponse{Status: PairingDenied, Message: "pairing request was denied by the gateway"}, nil
+	}
+
 	if !ok || !rec.Admitted {
 		if !autoAdmit {
-			return AdvertiseResponse{Accepted: false, Message: "peer not admitted"}, nil
+			if ok && rec.PairingNonceHash != "" && nonceHash != rec.PairingNonceHash {
+				return AdvertiseResponse{}, fmt.Errorf("a pairing request for this peer id is already pending from another appliance")
+			}
+			if !ok {
+				rec = PeerRecord{ID: peerID, RequestedAt: now}
+			}
+			rec.PairingNonceHash = nonceHash
+			rec.applyReported(req, remoteAddr)
+			rec.LastSeen = now
+			r.data.Peers[peerID] = rec
+			if err := r.save(); err != nil {
+				return AdvertiseResponse{}, err
+			}
+			return AdvertiseResponse{Status: PairingPending, Message: "waiting for approval on the gateway"}, nil
 		}
 		plain, h, err := newToken()
 		if err != nil {
 			return AdvertiseResponse{}, err
 		}
-		rec = PeerRecord{ID: peerID, Admitted: true, TokenHash: h}
+		rec = PeerRecord{ID: peerID, Admitted: true, TokenHash: h, RequestedAt: now, ApprovedAt: now}
+		issuedToken = plain
+	} else if rec.TokenHash == "" {
+		// Approved by an admin, token not yet claimed.
+		if rec.PairingNonceHash != "" && nonceHash != rec.PairingNonceHash {
+			return AdvertiseResponse{}, fmt.Errorf("invalid peer token")
+		}
+		plain, h, err := newToken()
+		if err != nil {
+			return AdvertiseResponse{}, err
+		}
+		rec.TokenHash = h
+		rec.PairingNonceHash = ""
+		issuedToken = plain
+	} else if !subtleCompareBearer(bearer, rec.TokenHash) {
+		if !autoAdmit {
+			return AdvertiseResponse{}, fmt.Errorf("invalid peer token")
+		}
+		// Local lost peer.local.json; re-issue under auto_admit (OQ2).
+		plain, h, err := newToken()
+		if err != nil {
+			return AdvertiseResponse{}, err
+		}
+		rec.TokenHash = h
 		issuedToken = plain
 	}
-	if rec.TokenHash != "" && issuedToken == "" {
-		if !subtleCompareBearer(bearer, rec.TokenHash) {
-			if !autoAdmit {
-				return AdvertiseResponse{}, fmt.Errorf("invalid peer token")
-			}
-			// Local lost peer.local.json; re-issue under auto_admit (OQ2).
-			plain, h, err := newToken()
-			if err != nil {
-				return AdvertiseResponse{}, err
-			}
-			rec.TokenHash = h
-			issuedToken = plain
-		}
-	}
 
-	rec.MachineID = strings.TrimSpace(req.MachineID)
-	rec.TailnetHost = strings.TrimSpace(req.TailnetHost)
+	rec.applyReported(req, remoteAddr)
 	if req.NativeBackhaulPort > 0 {
 		rec.NativeBackhaulPort = req.NativeBackhaulPort
 	}
@@ -211,7 +247,7 @@ func (r *Registry) ApplyAdvertisement(req AdvertiseRequest, bearer string, autoA
 	if d := strings.TrimSpace(req.NativeBackhaulDial); d != "" {
 		rec.NativeBackhaulDial = d
 	}
-	rec.LastSeen = time.Now().UTC()
+	rec.LastSeen = now
 	rec.Reachable = true
 	if rec.Instances == nil {
 		rec.Instances = map[string]AdvertisedInstance{}
@@ -224,12 +260,28 @@ func (r *Registry) ApplyAdvertisement(req AdvertiseRequest, bearer string, autoA
 	if err := r.save(); err != nil {
 		return AdvertiseResponse{}, err
 	}
-	resp := AdvertiseResponse{Accepted: true}
+	resp := AdvertiseResponse{Accepted: true, Status: PairingApproved}
 	if issuedToken != "" {
 		resp.Token = issuedToken
 		resp.Message = "peer admitted"
 	}
 	return resp, nil
+}
+
+// applyReported copies self-reported identity fields onto the record.
+func (rec *PeerRecord) applyReported(req AdvertiseRequest, remoteAddr string) {
+	rec.MachineID = strings.TrimSpace(req.MachineID)
+	rec.TailnetHost = strings.TrimSpace(req.TailnetHost)
+	if rec.TailnetHost == "" {
+		rec.TailnetHost = rec.ID
+	}
+	if remoteAddr != "" {
+		rec.RemoteAddr = remoteAddr
+	}
+	if req.Identity != nil {
+		id := *req.Identity
+		rec.Identity = &id
+	}
 }
 
 func subtleCompareBearer(bearer, hash string) bool {
@@ -248,17 +300,36 @@ func (r *Registry) Peer(peerID string) (PeerRecord, bool) {
 	return p, ok
 }
 
-// ListPeers returns all peer records (newest last_seen first, then id).
-func (r *Registry) ListPeers() []PeerRecord {
+// ListPeers returns admitted peers (newest last_seen first, then id).
+func (r *Registry) ListPeers() []PeerRecord { return r.list(true) }
+
+// ListPairingRequests returns peers waiting for approval, and denied ones
+// (newest request first).
+func (r *Registry) ListPairingRequests() []PeerRecord { return r.list(false) }
+
+func (r *Registry) list(admitted bool) []PeerRecord {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	now := time.Now().UTC()
 	out := make([]PeerRecord, 0, len(r.data.Peers))
 	for _, p := range r.data.Peers {
+		if p.Admitted != admitted {
+			continue
+		}
 		cp := p
+		cp.TokenHash, cp.PairingNonceHash = "", ""
 		// Heartbeat freshness is derived at read time, never persisted.
 		cp.Reachable = heartbeatFresh(cp.LastSeen, now, HeartbeatStaleAfter)
 		out = append(out, cp)
+	}
+	if !admitted {
+		sort.Slice(out, func(i, j int) bool {
+			if !out[i].RequestedAt.Equal(out[j].RequestedAt) {
+				return out[i].RequestedAt.After(out[j].RequestedAt)
+			}
+			return out[i].ID < out[j].ID
+		})
+		return out
 	}
 	sort.Slice(out, func(i, j int) bool {
 		ti, tj := out[i].LastSeen, out[j].LastSeen
@@ -394,29 +465,67 @@ func (r *Registry) ValidateTunnelToken(peerID, token string) bool {
 	return rec.TokenHash == "" || subtleCompareBearer(token, rec.TokenHash)
 }
 
-// AdmitPeer manually admits a pending peer and returns a new bearer token (OQ2 manual path).
-func (r *Registry) AdmitPeer(peerID string) (string, error) {
+// ApprovePeer accepts a pending pairing request. The peer claims its token on
+// its next advertise by presenting the pairing nonce it sent with the request.
+func (r *Registry) ApprovePeer(peerID string) error {
 	peerID = strings.TrimSpace(peerID)
 	if peerID == "" {
-		return "", fmt.Errorf("peer id required")
+		return fmt.Errorf("peer id required")
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	rec, ok := r.data.Peers[peerID]
 	if !ok {
-		rec = PeerRecord{ID: peerID}
+		return fmt.Errorf("peer not found")
 	}
-	plain, h, err := newToken()
-	if err != nil {
-		return "", err
+	if rec.Admitted {
+		return nil
 	}
 	rec.Admitted = true
-	rec.TokenHash = h
+	rec.Denied = false
+	rec.TokenHash = ""
+	rec.ApprovedAt = time.Now().UTC()
 	r.data.Peers[peerID] = rec
-	if err := r.save(); err != nil {
-		return "", err
+	return r.save()
+}
+
+// DenyPeer rejects a pending pairing request. The record stays so the peer is
+// told it was denied; RemovePeer forgets it and lets the peer ask again.
+func (r *Registry) DenyPeer(peerID string) error {
+	peerID = strings.TrimSpace(peerID)
+	if peerID == "" {
+		return fmt.Errorf("peer id required")
 	}
-	return plain, nil
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rec, ok := r.data.Peers[peerID]
+	if !ok {
+		return fmt.Errorf("peer not found")
+	}
+	if rec.Admitted {
+		return fmt.Errorf("peer already admitted; remove it instead")
+	}
+	rec.Denied = true
+	r.data.Peers[peerID] = rec
+	return r.save()
+}
+
+// RemovePending deletes a not-yet-admitted request when nonce matches the one
+// the requesting appliance sent, so a local can withdraw its own request.
+func (r *Registry) RemovePending(peerID, nonce string) error {
+	peerID = strings.TrimSpace(peerID)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rec, ok := r.data.Peers[peerID]
+	if !ok {
+		return fmt.Errorf("peer not found")
+	}
+	if rec.Admitted || rec.PairingNonceHash == "" || strings.TrimSpace(nonce) == "" ||
+		hashToken(nonce) != rec.PairingNonceHash {
+		return fmt.Errorf("invalid peer token")
+	}
+	delete(r.data.Peers, peerID)
+	return r.save()
 }
 
 // heartbeatFresh reports whether a peer has advertised within staleAfter.
