@@ -5,8 +5,8 @@ import "strings"
 // Federation TLS mode (OQ1): v1 is SNI L4 passthrough only — no termination at gateway.
 const PeerGatewayTLSPassthrough = "passthrough"
 
-// PeerGatewayAutoAdmit returns whether unknown peers may auto-register (OQ2).
-// Default true when role=gateway unless auto_admit is explicitly false.
+// PeerGatewayAutoAdmit returns whether unknown peers may register without an
+// admin approving the pairing request. Off unless auto_admit is explicitly true.
 func PeerGatewayAutoAdmit(spec Spec) bool {
 	if !IsGateway(spec) {
 		return false
@@ -14,7 +14,7 @@ func PeerGatewayAutoAdmit(spec Spec) bool {
 	if spec.PeerGateway.AutoAdmit != nil {
 		return *spec.PeerGateway.AutoAdmit
 	}
-	return true
+	return false
 }
 
 // PeerGatewayExposeNativePublic reports whether federated native TCP uses the gateway :9443 edge (OQ4).

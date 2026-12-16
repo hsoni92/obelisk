@@ -96,6 +96,7 @@ func (s *Server) handleGetFederation(w http.ResponseWriter, r *http.Request) {
 	} else {
 		st := peer.GetAdvertiseStatus()
 		out["advertise_status"] = st
+		out["identity"] = peer.CollectIdentity(spec)
 		if strings.TrimSpace(spec.PeerGateway.AdvertiseURL) == "" &&
 			strings.TrimSpace(os.Getenv("OBELISK_GATEWAY_ADVERTISE_URL")) == "" {
 			out["advertise_configured"] = false
@@ -200,7 +201,7 @@ func (s *Server) handleFederationUnregister(w http.ResponseWriter, r *http.Reque
 	bearer := peer.ReadLocalToken(cfg)
 	cctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	gwErr := peer.NotifyGatewayUnregister(cctx, advertiseURL, peerID, bearer)
+	gwErr := peer.NotifyGatewayUnregister(cctx, advertiseURL, peerID, bearer, peer.ReadPairingNonce(cfg))
 	peer.ClearLocalRegistration(cfg)
 
 	s.mu.Lock()

@@ -66,6 +66,7 @@ func BuildAdvertiseRequest(ctx context.Context, spec obelisk.Spec) AdvertiseRequ
 		HTTPBackhaulPort:   httpPort,
 		HTTPBackhaulDial:   HTTPBackhaulDialTarget(ns, httpPort),
 		NativeBackhaulDial: NativeBackhaulDialTarget(ns),
+		Identity:           CollectIdentity(spec),
 	}
 	for _, inst := range spec.Instances {
 		if !inst.Enabled {
@@ -120,6 +121,16 @@ func postAdvertiseOnce(ctx context.Context, configPath string, spec obelisk.Spec
 	if strings.TrimSpace(reqBody.TailnetHost) == "" {
 		reqBody.TailnetHost = reqBody.PeerID
 	}
+	// Until the gateway has issued a token, prove continuity of the pairing
+	// request with a secret only this appliance knows.
+	if ReadLocalToken(configPath) == "" {
+		n, nerr := EnsurePairingNonce(configPath)
+		if nerr != nil {
+			RecordAdvertiseAttempt(nerr)
+			return nerr
+		}
+		reqBody.PairingNonce = n
+	}
 	data, err := json.Marshal(reqBody)
 	if err != nil {
 		RecordAdvertiseAttempt(err)
@@ -150,6 +161,10 @@ func postAdvertiseOnce(ctx context.Context, configPath string, spec obelisk.Spec
 	}
 	var ar AdvertiseResponse
 	if json.Unmarshal(body, &ar) == nil {
+		if !ar.Accepted && (ar.Status == PairingPending || ar.Status == PairingDenied) {
+			RecordPairing(ar.Status, ar.Message)
+			return nil
+		}
 		if ar.Token != "" {
 			if werr := WriteLocalToken(configPath, ar.Token); werr != nil {
 				err := fmt.Errorf("save peer token: %w", werr)
@@ -159,6 +174,9 @@ func postAdvertiseOnce(ctx context.Context, configPath string, spec obelisk.Spec
 		}
 		if strings.TrimSpace(ar.EdgeBaseDomain) != "" {
 			_ = WriteGatewayEdgeDomain(configPath, ar.EdgeBaseDomain)
+		}
+		if ar.Token != "" {
+			ClearPairingNonce(configPath)
 		}
 		tok := ReadLocalToken(configPath)
 		if tok != "" && strings.TrimSpace(ar.TunnelGateway) != "" {

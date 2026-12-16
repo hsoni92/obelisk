@@ -6,13 +6,13 @@ func TestPeerGatewayAutoAdmitDefault(t *testing.T) {
 	spec := DefaultSpec("vps")
 	spec.Deployment.Role = DeploymentRoleGateway
 	spec.Deployment.Tailscale.Enabled = true
-	if !PeerGatewayAutoAdmit(spec) {
-		t.Fatal("expected auto admit default true on gateway")
-	}
-	f := false
-	spec.PeerGateway.AutoAdmit = &f
 	if PeerGatewayAutoAdmit(spec) {
-		t.Fatal("expected explicit false")
+		t.Fatal("expected pairing requests to need approval by default")
+	}
+	tr := true
+	spec.PeerGateway.AutoAdmit = &tr
+	if !PeerGatewayAutoAdmit(spec) {
+		t.Fatal("expected explicit true to auto admit")
 	}
 }
 

@@ -82,6 +82,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/peers/resign", s.handlePeerResign)
 	mux.HandleFunc("GET /api/v1/peers", s.handleListPeers)
 	mux.HandleFunc("POST /api/v1/peers/{id}/admit", s.handleAdmitPeer)
+	mux.HandleFunc("POST /api/v1/peers/{id}/deny", s.handleDenyPeer)
 	mux.HandleFunc("DELETE /api/v1/peers/{id}", s.handleDeletePeer)
 	mux.HandleFunc("/api/v1/peers/{id}/ui", s.handlePeerAdminProxy)
 	mux.HandleFunc("/api/v1/peers/{id}/ui/{rest...}", s.handlePeerAdminProxy)
