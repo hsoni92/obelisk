@@ -966,6 +966,20 @@ export const obeliskApi = createApi({
       }),
       invalidatesTags: ["Federation", "Instances", "Status", "Connections", "Overview"],
     }),
+    approveFederationPeer: builder.mutation<{ ok: boolean; peer_id: string }, string>({
+      query: (peerId) => ({
+        url: `/peers/${encodeURIComponent(peerId)}/admit`,
+        method: "POST",
+      }),
+      invalidatesTags: ["Federation", "Instances", "Status", "Connections", "Overview"],
+    }),
+    denyFederationPeer: builder.mutation<{ ok: boolean; peer_id: string }, string>({
+      query: (peerId) => ({
+        url: `/peers/${encodeURIComponent(peerId)}/deny`,
+        method: "POST",
+      }),
+      invalidatesTags: ["Federation"],
+    }),
     getBlueprintStatus: builder.query<BlueprintStatus, void>({
       query: () => "/blueprint/status",
       providesTags: ["Blueprint"],
@@ -1227,6 +1241,8 @@ export const {
   useFederationAdvertiseNowMutation,
   useFederationUnregisterMutation,
   useDeleteFederationPeerMutation,
+  useApproveFederationPeerMutation,
+  useDenyFederationPeerMutation,
 } = obeliskApi;
 
 export const tailscalePollOptions = { pollingInterval: 8000 } as const;
