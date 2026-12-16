@@ -254,6 +254,22 @@
   }
 }
 
+/* Component styles live below utilities so classes like pl-9 or h-8 can override them. */
+@layer components {
+  .field {
+    height: 40px;
+    padding: 0 16px;
+    font-size: 14px;
+    border-radius: 999px;
+    background: var(--muted);
+    outline: none;
+    box-shadow: none;
+  }
+  .field:focus {
+    box-shadow: 0 0 0 2px var(--ring);
+  }
+}
+
 @layer utilities {
   .text-display {
     font-size: 40px;
@@ -314,18 +330,6 @@
   }
   .shadow-rb-3 {
     box-shadow: var(--shadow-rb-3);
-  }
-  .field {
-    height: 40px;
-    padding: 0 16px;
-    font-size: 14px;
-    border-radius: 999px;
-    background: var(--muted);
-    outline: none;
-    box-shadow: none;
-  }
-  .field:focus {
-    box-shadow: 0 0 0 2px var(--ring);
   }
   .scroll-stable {
     scrollbar-gutter: stable;
