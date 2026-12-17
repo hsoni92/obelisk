@@ -28,4 +28,32 @@ func TestSelectorEmpty(t *testing.T) {
 	if _, ok := s.Next(); ok {
 		t.Fatal("expected empty")
 	}
+	if got := s.RotateList(); len(got) != 0 {
+		t.Fatalf("expected empty RotateList, got %v", got)
+	}
+}
+
+func TestSelectorRotateList(t *testing.T) {
+	s := NewSelector([]upstreamAccount{
+		{ID: "a", Key: "1"},
+		{ID: "b", Key: "2"},
+		{ID: "c", Key: "3"},
+	})
+	want := [][]string{
+		{"a", "b", "c"},
+		{"b", "c", "a"},
+		{"c", "a", "b"},
+		{"a", "b", "c"},
+	}
+	for step, w := range want {
+		got := s.RotateList()
+		if len(got) != len(w) {
+			t.Fatalf("step %d: len=%d want %d", step, len(got), len(w))
+		}
+		for i := range w {
+			if got[i].ID != w[i] {
+				t.Fatalf("step %d[%d]=%s want %s", step, i, got[i].ID, w[i])
+			}
+		}
+	}
 }

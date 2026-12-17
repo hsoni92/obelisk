@@ -32,6 +32,23 @@ func (s *Selector) Snapshot() []upstreamAccount {
 	return out
 }
 
+// RotateList returns accounts starting at the next round-robin cursor and advances it.
+func (s *Selector) RotateList() []upstreamAccount {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := len(s.accounts)
+	if n == 0 {
+		return nil
+	}
+	start := s.next % n
+	s.next++
+	out := make([]upstreamAccount, n)
+	for i := 0; i < n; i++ {
+		out[i] = s.accounts[(start+i)%n]
+	}
+	return out
+}
+
 func (s *Selector) Next() (upstreamAccount, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
