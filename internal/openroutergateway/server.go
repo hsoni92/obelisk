@@ -112,7 +112,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	enabled := s.enabled
 	keys := s.accessKeys
-	accounts := s.selector.Snapshot()
+	accounts := s.selector.RotateList()
 	s.mu.RUnlock()
 
 	if !enabled {
