@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -48,7 +49,7 @@ func restorePostgresLocal(ctx context.Context, inst obelisk.ServiceInstance, dum
 	}
 	run := func(u string) error {
 		cmd := exec.CommandContext(ctx, "psql",
-			"-h", host, "-p", port, "-U", u, "-d", db,
+			"-h", host, "-p", port, "-U", u, "-d", postgresRestoreDB(dump, db),
 			"-v", "ON_ERROR_STOP=1",
 			"-f", path,
 		)
@@ -66,6 +67,26 @@ func restorePostgresLocal(ctx context.Context, inst obelisk.ServiceInstance, dum
 	}
 }
 
+// postgresRestoreDB returns "postgres" for pg_dumpall cluster dumps (which issue
+// CREATE DATABASE / \connect) and falls back to defaultDB for legacy single-DB pg_dump files.
+func postgresRestoreDB(dump []byte, defaultDB string) string {
+	if bytes.Contains(dump, []byte("PostgreSQL database cluster dump")) ||
+		bytes.Contains(dump, []byte("\n\\connect ")) {
+		return "postgres"
+	}
+	return defaultDB
+}
+
+// mysqlRestoreDB returns "" for mysqldump --all-databases dumps (which issue
+// CREATE DATABASE / USE) and falls back to defaultDB for legacy single-DB dumps.
+func mysqlRestoreDB(dump []byte, defaultDB string) string {
+	if bytes.Contains(dump, []byte("Current Database:")) ||
+		bytes.Contains(dump, []byte("\nUSE `")) {
+		return ""
+	}
+	return defaultDB
+}
+
 func restoreMySQLLocal(ctx context.Context, inst obelisk.ServiceInstance, dump []byte) error {
 	if _, err := exec.LookPath("mysql"); err != nil {
 		return fmt.Errorf("mysql client not on PATH")
@@ -76,9 +97,11 @@ func restoreMySQLLocal(ctx context.Context, inst obelisk.ServiceInstance, dump [
 	}
 	port := envPort("OBELISK_MYSQL_PORT", 3306)
 	user, _, db := obelisk.ResolvedDBCreds(inst)
-	cmd := exec.CommandContext(ctx, "mysql",
-		"-h", host, "-P", port, "-u", user, db,
-	)
+	args := []string{"-h", host, "-P", port, "-u", user}
+	if targetDB := mysqlRestoreDB(dump, db); targetDB != "" {
+		args = append(args, targetDB)
+	}
+	cmd := exec.CommandContext(ctx, "mysql", args...)
 	cmd.Env = append(os.Environ(), "MYSQL_PWD="+inst.Credentials.Password)
 	cmd.Stdin = strings.NewReader(string(dump))
 	out, err := cmd.CombinedOutput()

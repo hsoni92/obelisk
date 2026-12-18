@@ -18,17 +18,21 @@ func restoreInstanceK8s(ctx context.Context, spec obelisk.Spec, inst obelisk.Ser
 	mongoEdgeTLS := MongoEdgeTLSEnabled(ctx, spec)
 	switch inst.Type {
 	case "postgres":
-		inner := fmt.Sprintf(`PGPASSWORD=%q psql -U %q -d %q -v ON_ERROR_STOP=1 -f -`, pass, user, db)
+		targetDB := postgresRestoreDB(dump, db)
+		inner := fmt.Sprintf(`PGPASSWORD=%q psql -U %q -d %q -v ON_ERROR_STOP=1 -f -`, pass, user, targetDB)
 		if err := kubectlStdin(ctx, bytes.NewReader(dump), "exec", "-i", "-n", ns, pod, "-c", "postgres", "--", "sh", "-ec", inner); err != nil {
 			if user != "postgres" && strings.Contains(err.Error(), "does not exist") {
-				inner = fmt.Sprintf(`PGPASSWORD=%q psql -U postgres -d %q -v ON_ERROR_STOP=1 -f -`, pass, db)
+				inner = fmt.Sprintf(`PGPASSWORD=%q psql -U postgres -d %q -v ON_ERROR_STOP=1 -f -`, pass, targetDB)
 				return kubectlStdin(ctx, bytes.NewReader(dump), "exec", "-i", "-n", ns, pod, "-c", "postgres", "--", "sh", "-ec", inner)
 			}
 			return err
 		}
 		return nil
 	case "mysql":
-		inner := fmt.Sprintf(`mysql -u%q -p%q %q`, user, pass, db)
+		inner := fmt.Sprintf(`mysql -u%q -p%q`, user, pass)
+		if targetDB := mysqlRestoreDB(dump, db); targetDB != "" {
+			inner = fmt.Sprintf(`mysql -u%q -p%q %q`, user, pass, targetDB)
+		}
 		return kubectlStdin(ctx, bytes.NewReader(dump), "exec", "-i", "-n", ns, pod, "-c", "mysql", "--", "sh", "-ec", inner)
 	case "mongodb":
 		inner := fmt.Sprintf(
