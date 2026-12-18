@@ -124,13 +124,13 @@ func dumpInstanceK8s(ctx context.Context, spec obelisk.Spec, inst obelisk.Servic
 	release := inst.ReleaseName()
 	pod := release + "-0"
 	ns := obeliskNamespace()
-	user, pass, db := obelisk.ResolvedDBCreds(inst)
+	user, pass, _ := obelisk.ResolvedDBCreds(inst)
 	mongoEdgeTLS := MongoEdgeTLSEnabled(ctx, spec)
 	switch inst.Type {
 	case "postgres":
-		return postgresDumpK8s(ctx, ns, pod, user, pass, db)
+		return postgresDumpK8s(ctx, ns, pod, user, pass)
 	case "mysql":
-		inner := fmt.Sprintf(`mysqldump -u%q -p%q %q`, user, pass, db)
+		inner := fmt.Sprintf(`mysqldump -u%q -p%q --all-databases`, user, pass)
 		return kubectlOutput(ctx, "exec", "-n", ns, pod, "-c", "mysql", "--", "sh", "-ec", inner)
 	case "mongodb":
 		inner := fmt.Sprintf(
@@ -160,16 +160,17 @@ func strOr(s, def string) string {
 	return def
 }
 
-// postgresDumpK8s uses desired-state credentials, then retries as role postgres when
-// the data volume was initialized before username/database were set on the instance.
-func postgresDumpK8s(ctx context.Context, ns, pod, user, pass, db string) ([]byte, error) {
-	inner := fmt.Sprintf(`PGPASSWORD=%q pg_dump -U %q -d %q --no-owner --no-acl`, pass, user, db)
+// postgresDumpK8s dumps all databases on the Postgres instance using pg_dumpall.
+// It uses desired-state credentials, then retries as role postgres when the data
+// volume was initialized before username/database were set on the instance.
+func postgresDumpK8s(ctx context.Context, ns, pod, user, pass string) ([]byte, error) {
+	inner := fmt.Sprintf(`PGPASSWORD=%q pg_dumpall -U %q --clean --if-exists --no-owner --no-acl`, pass, user)
 	out, err := kubectlOutput(ctx, "exec", "-n", ns, pod, "-c", "postgres", "--", "sh", "-ec", inner)
 	if err == nil {
 		return out, nil
 	}
 	if user != "postgres" && strings.Contains(err.Error(), "does not exist") {
-		inner = fmt.Sprintf(`PGPASSWORD=%q pg_dump -U postgres -d %q --no-owner --no-acl`, pass, db)
+		inner = fmt.Sprintf(`PGPASSWORD=%q pg_dumpall -U postgres --clean --if-exists --no-owner --no-acl`, pass)
 		return kubectlOutput(ctx, "exec", "-n", ns, pod, "-c", "postgres", "--", "sh", "-ec", inner)
 	}
 	return nil, err

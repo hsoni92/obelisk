@@ -18,13 +18,13 @@ func dumpInstanceLocal(ctx context.Context, inst obelisk.ServiceInstance) ([]byt
 	}
 	switch inst.Type {
 	case "postgres":
-		if _, err := exec.LookPath("pg_dump"); err != nil {
-			return nil, fmt.Errorf("pg_dump not on PATH (port-forward Postgres or use make dev)")
+		if _, err := exec.LookPath("pg_dumpall"); err != nil {
+			return nil, fmt.Errorf("pg_dumpall not on PATH (port-forward Postgres or use make dev)")
 		}
 		port := envPort("OBELISK_POSTGRES_PORT", 5432)
-		user, _, db := obelisk.ResolvedDBCreds(inst)
-		cmd := exec.CommandContext(ctx, "pg_dump",
-			"-h", host, "-p", port, "-U", user, "-d", db, "--no-owner", "--no-acl",
+		user, _, _ := obelisk.ResolvedDBCreds(inst)
+		cmd := exec.CommandContext(ctx, "pg_dumpall",
+			"-h", host, "-p", port, "-U", user, "--clean", "--if-exists", "--no-owner", "--no-acl",
 		)
 		cmd.Env = append(os.Environ(), "PGPASSWORD="+inst.Credentials.Password)
 		out, err := cmd.CombinedOutput()
@@ -37,9 +37,9 @@ func dumpInstanceLocal(ctx context.Context, inst obelisk.ServiceInstance) ([]byt
 			return nil, fmt.Errorf("mysqldump not on PATH")
 		}
 		port := envPort("OBELISK_MYSQL_PORT", 3306)
-		user, _, db := obelisk.ResolvedDBCreds(inst)
+		user, _, _ := obelisk.ResolvedDBCreds(inst)
 		cmd := exec.CommandContext(ctx, "mysqldump",
-			"-h", host, "-P", port, "-u", user, db,
+			"-h", host, "-P", port, "-u", user, "--all-databases",
 		)
 		cmd.Env = append(os.Environ(), "MYSQL_PWD="+inst.Credentials.Password)
 		out, err := cmd.CombinedOutput()
