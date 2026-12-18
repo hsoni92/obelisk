@@ -13,6 +13,10 @@ spec:
       labels:
         app: {{ .Release.Name }}
     spec:
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
       {{- if .Values.edgeTLS.enabled }}
       initContainers:
         - name: edge-tls-init
@@ -23,7 +27,6 @@ spec:
             - |
               cp /edge-src/tls.crt /edge-dst/tls.crt
               cp /edge-src/tls.key /edge-dst/tls.key
-              chown mysql:mysql /edge-dst/tls.crt /edge-dst/tls.key
               chmod 0644 /edge-dst/tls.crt
               chmod 0600 /edge-dst/tls.key
           volumeMounts:

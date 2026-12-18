@@ -13,8 +13,22 @@ spec:
       labels:
         app: {{ .Release.Name }}
     spec:
-      {{- if .Values.edgeTLS.enabled }}
+      securityContext:
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
       initContainers:
+        - name: stale-pid-cleanup
+          image: {{ .Values.image }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              rm -f /var/lib/postgresql/data/postmaster.pid
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+        {{- if .Values.edgeTLS.enabled }}
         - name: edge-tls-init
           image: {{ .Values.image }}
           command:
@@ -23,7 +37,6 @@ spec:
             - |
               cp /edge-src/tls.crt /edge-dst/tls.crt
               cp /edge-src/tls.key /edge-dst/tls.key
-              chown postgres:postgres /edge-dst/tls.crt /edge-dst/tls.key
               chmod 0644 /edge-dst/tls.crt
               chmod 0600 /edge-dst/tls.key
           volumeMounts:
@@ -32,10 +45,13 @@ spec:
               readOnly: true
             - name: edge-tls
               mountPath: /edge-dst
-      {{- end }}
+        {{- end }}
       containers:
         - name: postgres
           image: {{ .Values.image }}
+          securityContext:
+            appArmorProfile:
+              type: Unconfined
           {{- if .Values.edgeTLS.enabled }}
           command: ["docker-entrypoint.sh", "postgres"]
           args:
@@ -66,7 +82,7 @@ spec:
                   key: database
           readinessProbe:
             exec:
-              command: ["pg_isready", "-U", {{ .Values.credentials.username | default "obelisk" | quote }}]
+              command: ["/bin/sh", "-c", "pg_isready -U \"$POSTGRES_USER\""]
             initialDelaySeconds: 5
             periodSeconds: 5
           volumeMounts:
