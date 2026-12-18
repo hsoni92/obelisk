@@ -13,6 +13,10 @@ spec:
       labels:
         app: {{ .Release.Name }}
     spec:
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
       {{- if .Values.edgeTLS.enabled }}
       initContainers:
         - name: edge-tls-init
@@ -22,7 +26,6 @@ spec:
             - -ec
             - |
               cp /edge-src/tls.pem /edge-dst/tls.pem
-              chown mongodb:mongodb /edge-dst/tls.pem
               chmod 0600 /edge-dst/tls.pem
           volumeMounts:
             - name: edge-tls-src
