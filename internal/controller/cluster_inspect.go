@@ -108,6 +108,49 @@ func mergePodSummaries(parts ...PodSummary) PodSummary {
 	return out
 }
 
+// LatestWarningEvent returns the most recent Warning event message for pods
+// belonging to release, or "" if none is found (or reconcile is disabled).
+func (r *Reconciler) LatestWarningEvent(ctx context.Context, release string) string {
+	if r.reconcileDisabled() || release == "" {
+		return ""
+	}
+	ns := r.namespace()
+	raw, err := commandRunner(ctx, "kubectl", "get", "events",
+		"-n", ns,
+		"--field-selector", "type=Warning",
+		"--sort-by", ".lastTimestamp",
+		"-o", "json")
+	if err != nil {
+		return ""
+	}
+	var doc struct {
+		Items []struct {
+			InvolvedObject struct {
+				Kind string `json:"kind"`
+				Name string `json:"name"`
+			} `json:"involvedObject"`
+			Reason  string `json:"reason"`
+			Message string `json:"message"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return ""
+	}
+	for i := len(doc.Items) - 1; i >= 0; i-- {
+		ev := doc.Items[i]
+		if strings.Contains(ev.InvolvedObject.Name, release) {
+			msg := strings.TrimSpace(ev.Message)
+			if ev.Reason != "" && msg != "" {
+				return truncate(ev.Reason+": "+msg, 300)
+			}
+			if msg != "" {
+				return truncate(msg, 300)
+			}
+		}
+	}
+	return ""
+}
+
 func (r *Reconciler) podsForLabelSelector(ctx context.Context, selector string) PodSummary {
 	ns := r.namespace()
 	raw, err := commandRunner(ctx, "kubectl", "get", "pods",
