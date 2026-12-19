@@ -38,6 +38,10 @@ spec:
               value: {{ .Values.obelisk.imageController | quote }}
             - name: OBELISK_NAMESPACE
               value: {{ .Release.Namespace }}
+            - name: OBELISK_HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
             - name: OBELISK_HTTP_PORT
               value: {{ .Values.obelisk.adminHTTPPort | default 9080 | quote }}
             - name: OBELISK_TLS_PORT
