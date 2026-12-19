@@ -8,6 +8,7 @@ export type NavId =
   | "dr"
   | "exposure"
   | "connectivity"
+  | "logs"
   | "platform";
 
 export const NAV_ROUTES: Record<NavId, string> = {
@@ -20,6 +21,7 @@ export const NAV_ROUTES: Record<NavId, string> = {
   dr: "/dr",
   exposure: "/exposure",
   connectivity: "/connectivity",
+  logs: "/logs",
   platform: "/platform",
 };
 
@@ -70,6 +72,11 @@ export const PAGE_TITLES: Record<
     title: "Connectivity",
     subtitle:
       "Gateway role, yamux peer tunnels, and whether your local Obelisks are reaching this gateway.",
+  },
+  logs: {
+    title: "Logs",
+    subtitle:
+      "Live and historical platform logs across controller, gateways, deployments, and peers.",
   },
   platform: {
     title: "Platform",

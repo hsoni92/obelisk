@@ -20,12 +20,14 @@ import (
 	"github.com/hsoni92/obelisk/internal/mcpgateway"
 	"github.com/hsoni92/obelisk/internal/openroutergateway"
 	"github.com/hsoni92/obelisk/internal/peer"
+	"github.com/hsoni92/obelisk/internal/platformlogs"
 	"github.com/hsoni92/obelisk/internal/restore"
 	"github.com/hsoni92/obelisk/internal/vault"
 	"github.com/hsoni92/obelisk/internal/vitals"
 )
 
 func main() {
+	platformlogs.InstallDefault(nil)
 	configPath := flag.String("config", config.ResolvePath(), "path to obelisk.yaml (OBELISK_CONFIG)")
 	helmRoot := flag.String("helm-root", config.ResolveHelmRoot(), "repo root with deploy/helm (OBELISK_ROOT)")
 	addr := flag.String("listen", ":8080", "admin API listen address")

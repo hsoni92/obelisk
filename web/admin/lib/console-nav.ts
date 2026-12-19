@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Network,
   Rocket,
+  ScrollText,
   Box,
   Settings,
   Share2,
@@ -25,6 +26,7 @@ export const CONSOLE_NAV: ConsoleNavItem[] = [
   { id: "dr", label: "Disaster Recovery", icon: HardDriveDownload },
   { id: "exposure", label: "Exposure", icon: Share2 },
   { id: "connectivity", label: "Connectivity", icon: Network },
+  { id: "logs", label: "Logs", icon: ScrollText },
   { id: "platform", label: "Platform", icon: Settings },
 ];
 
