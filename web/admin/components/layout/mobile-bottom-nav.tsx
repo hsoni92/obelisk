@@ -11,7 +11,7 @@ type MobileBottomNavProps = {
   onOpenMenu: () => void;
 };
 
-const MORE_IDS = new Set<NavId>(["dr", "exposure", "connectivity", "platform"]);
+const MORE_IDS = new Set<NavId>(["dr", "exposure", "connectivity", "logs", "platform"]);
 
 export function MobileBottomNav({ active, onOpenMenu }: MobileBottomNavProps) {
   const moreActive = MORE_IDS.has(active);
