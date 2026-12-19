@@ -456,7 +456,7 @@ export default function SandboxesPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-sm">
+              <table className="table-sticky-first w-full text-sm">
                 <thead>
                   <tr className="border-b border-border/60 bg-muted/40 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     <th className="px-4 py-2.5">Sandbox</th>

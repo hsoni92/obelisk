@@ -444,3 +444,35 @@
   .auth-particle, .auth-dash, .auth-dot { animation: none; }
   .auth-cta:hover::after, .auth-cta:focus-visible::after { animation: none; }
 }
+
+/* Horizontal-scroll tables with a sticky first column */
+.table-sticky-first {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.table-sticky-first th:first-child,
+.table-sticky-first td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 10;
+  background-color: var(--card);
+}
+@media (max-width: 767px) {
+  .table-sticky-first th:first-child,
+  .table-sticky-first td:first-child {
+    box-shadow: inset -1px 0 0 var(--border);
+  }
+}
+
+/* Horizontal-scroll CSS grid tables with a sticky first column */
+.grid-sticky-first > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 10;
+  background-color: var(--card);
+}
+@media (max-width: 767px) {
+  .grid-sticky-first > :first-child {
+    box-shadow: inset -1px 0 0 var(--border);
+  }
+}
