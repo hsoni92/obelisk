@@ -82,6 +82,7 @@ type Deployment struct {
 	UpdatePolicy         UpdatePolicy     `json:"update_policy"`
 	PollIntervalSeconds  int              `json:"poll_interval_seconds"`
 	HealthCheckPath      string           `json:"health_check_path,omitempty"`
+	OpenAPIPath          string           `json:"openapi_path,omitempty"`
 	Ports                []PortMapping    `json:"ports,omitempty"`
 	EnvVars              []EnvVar         `json:"env_vars,omitempty"`
 	Volumes              []VolumeMount    `json:"volumes,omitempty"`

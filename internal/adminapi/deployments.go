@@ -5,13 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/deployments"
+	"github.com/hsoni92/obelisk/internal/peer"
 	"github.com/hsoni92/obelisk/internal/vault"
 )
 
@@ -266,13 +269,117 @@ func (s *Server) handleInspectPublicImage(w http.ResponseWriter, r *http.Request
 	writeDeployJSON(w, http.StatusOK, info)
 }
 
+type deploymentView struct {
+	deployments.Deployment
+	Remote   bool   `json:"remote,omitempty"`
+	PeerID   string `json:"peer_id,omitempty"`
+	PeerName string `json:"peer_name,omitempty"`
+}
+
+func (s *Server) proxyDeploymentToPeerIfRequested(w http.ResponseWriter, r *http.Request) bool {
+	peerID := strings.TrimSpace(r.URL.Query().Get("peer_id"))
+	if peerID == "" {
+		return false
+	}
+	rt, upstreamHost, err := s.peerAdminProxyRoundTripper(peerID, r.URL.Path)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return true
+	}
+	q := r.URL.Query()
+	q.Del("peer_id")
+	targetURL := fmt.Sprintf("http://%s%s", upstreamHost, r.URL.Path)
+	if enc := q.Encode(); enc != "" {
+		targetURL += "?" + enc
+	}
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, r.Body)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return true
+	}
+	for k, vals := range r.Header {
+		switch strings.ToLower(k) {
+		case "host", "connection", "content-length", "accept-encoding":
+			continue
+		}
+		for _, v := range vals {
+			req.Header.Add(k, v)
+		}
+	}
+	client := &http.Client{Transport: rt, Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("peer request failed: %v", err)})
+		return true
+	}
+	defer resp.Body.Close()
+	for k, vals := range resp.Header {
+		switch strings.ToLower(k) {
+		case "connection", "transfer-encoding", "content-length":
+			continue
+		}
+		for _, v := range vals {
+			w.Header().Add(k, v)
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, 10<<20))
+	return true
+}
+
 func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeDeployJSON(w, http.StatusOK, map[string]any{"deployments": mgr.Store.ListDeployments()})
+	local := mgr.Store.ListDeployments()
+	out := make([]deploymentView, 0, len(local))
+	for _, d := range local {
+		out = append(out, deploymentView{Deployment: d})
+	}
+
+	if s.TunnelHub != nil && r.URL.Query().Get("local_only") != "1" {
+		if reg, err := peer.LoadRegistry(config.EnsureReadablePath(s.ConfigPath)); err == nil {
+			for _, p := range reg.ListPeers() {
+				if !s.TunnelHub.IsConnected(p.ID) {
+					continue
+				}
+				rt, upstreamHost, err := s.peerAdminProxyRoundTripper(p.ID, "/api/v1/deployments")
+				if err != nil {
+					continue
+				}
+				ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+				req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://%s/api/v1/deployments?local_only=1", upstreamHost), nil)
+				if err != nil {
+					cancel()
+					continue
+				}
+				resp, err := (&http.Client{Transport: rt, Timeout: 2 * time.Second}).Do(req)
+				if err != nil {
+					cancel()
+					continue
+				}
+				var peerData struct {
+					Deployments []deployments.Deployment `json:"deployments"`
+				}
+				_ = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&peerData)
+				resp.Body.Close()
+				cancel()
+				name := p.ID
+				for _, d := range peerData.Deployments {
+					out = append(out, deploymentView{
+						Deployment: d,
+						Remote:     true,
+						PeerID:     p.ID,
+						PeerName:   name,
+					})
+				}
+			}
+		}
+	}
+
+	writeDeployJSON(w, http.StatusOK, map[string]any{"deployments": out})
 }
 
 func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
@@ -306,6 +413,9 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -325,6 +435,9 @@ func (s *Server) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -340,6 +453,7 @@ func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Reques
 		Tag             *string                  `json:"tag"`
 		UpdatePolicy    *deployments.UpdatePolicy `json:"update_policy"`
 		HealthCheckPath *string                  `json:"health_check_path"`
+		OpenAPIPath     *string                  `json:"openapi_path"`
 		AutoExpose      *bool                    `json:"auto_expose"`
 		ProjectID       *string                  `json:"project_id"`
 		EnvVars         []deployments.EnvVar     `json:"env_vars"`
@@ -356,6 +470,9 @@ func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Reques
 	}
 	if patch.HealthCheckPath != nil {
 		existing.HealthCheckPath = *patch.HealthCheckPath
+	}
+	if patch.OpenAPIPath != nil {
+		existing.OpenAPIPath = *patch.OpenAPIPath
 	}
 	if patch.AutoExpose != nil {
 		existing.AutoExpose = *patch.AutoExpose
@@ -375,6 +492,9 @@ func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleDeleteDeployment(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -396,6 +516,9 @@ func (s *Server) handleDeleteDeployment(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleCheckDeployment(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -410,6 +533,9 @@ func (s *Server) handleCheckDeployment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateDeployment(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -424,6 +550,9 @@ func (s *Server) handleUpdateDeployment(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleRollbackDeployment(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -442,6 +571,9 @@ func (s *Server) handleRollbackDeployment(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleDeploymentLogs(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -522,4 +654,153 @@ func (s *Server) handleDeleteUnmanagedContainer(w http.ResponseWriter, r *http.R
 	default:
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
+}
+
+var defaultOpenAPIProbePaths = []string{
+	"/openapi.json",
+	"/swagger/v1/swagger.json",
+	"/v3/api-docs",
+	"/swagger.json",
+	"/api-docs",
+	"/docs/openapi.json",
+}
+
+func deploymentBaseURL(d deployments.Deployment) (string, error) {
+	for _, p := range d.Ports {
+		if p.HostPort > 0 {
+			return fmt.Sprintf("http://127.0.0.1:%d", p.HostPort), nil
+		}
+	}
+	return "", errors.New("deployment has no mapped host port")
+}
+
+func (s *Server) handleGetDeploymentOpenAPI(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	d, err := mgr.Store.GetDeployment(r.PathValue("id"))
+	if err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
+		return
+	}
+	baseURL, err := deploymentBaseURL(d)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	paths := defaultOpenAPIProbePaths
+	if custom := strings.TrimSpace(d.OpenAPIPath); custom != "" {
+		if !strings.HasPrefix(custom, "/") {
+			custom = "/" + custom
+		}
+		paths = []string{custom}
+	}
+
+	client := &http.Client{Timeout: 4 * time.Second}
+	for _, p := range paths {
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, baseURL+p, nil)
+		if err != nil {
+			continue
+		}
+		req.Header.Set("Accept", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			continue
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusOK {
+			continue
+		}
+		var spec map[string]any
+		if err := json.Unmarshal(body, &spec); err != nil {
+			continue
+		}
+		if _, hasOpenAPI := spec["openapi"]; !hasOpenAPI {
+			if _, hasSwagger := spec["swagger"]; !hasSwagger {
+				if _, hasPaths := spec["paths"]; !hasPaths {
+					continue
+				}
+			}
+		}
+		writeDeployJSON(w, http.StatusOK, map[string]any{
+			"spec":      spec,
+			"spec_path": p,
+			"base_url":  baseURL,
+		})
+		return
+	}
+
+	writeDeployJSON(w, http.StatusNotFound, map[string]any{
+		"error":        "No OpenAPI specification found on this container",
+		"probed_paths": paths,
+	})
+}
+
+func (s *Server) handleProxyDeploymentRequest(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	d, err := mgr.Store.GetDeployment(r.PathValue("id"))
+	if err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
+		return
+	}
+	baseURL, err := deploymentBaseURL(d)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	targetPath := "/" + strings.TrimPrefix(r.PathValue("path"), "/")
+	targetURL := baseURL + targetPath
+	if r.URL.RawQuery != "" {
+		targetURL += "?" + r.URL.RawQuery
+	}
+
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, r.Body)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	for k, vals := range r.Header {
+		switch strings.ToLower(k) {
+		case "host", "connection", "content-length", "accept-encoding", "cookie":
+			continue
+		}
+		for _, v := range vals {
+			req.Header.Add(k, v)
+		}
+	}
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("upstream request failed: %v", err)})
+		return
+	}
+	defer resp.Body.Close()
+
+	for k, vals := range resp.Header {
+		switch strings.ToLower(k) {
+		case "connection", "transfer-encoding", "content-length":
+			continue
+		}
+		for _, v := range vals {
+			w.Header().Add(k, v)
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, 10<<20))
 }

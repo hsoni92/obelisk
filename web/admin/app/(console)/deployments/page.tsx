@@ -8,6 +8,7 @@ import { NewDeploymentDialog } from "@/components/deployments/new-deployment-dia
 import { RegistriesDialog } from "@/components/deployments/registries-dialog";
 import {
   apiError,
+  peerQuery,
   POLICY_LABEL,
   STATUS_LABEL,
   statusTone,
@@ -75,13 +76,14 @@ export default function DeploymentsPage() {
 
   const openDetails = useCallback(async (dep: Deployment) => {
     setSelected(dep);
+    const pq = peerQuery(dep);
     const [dRes, lRes] = await Promise.all([
-      fetch(`/api/v1/deployments/${dep.id}`),
-      fetch(`/api/v1/deployments/${dep.id}/logs`),
+      fetch(`/api/v1/deployments/${dep.id}${pq}`),
+      fetch(`/api/v1/deployments/${dep.id}/logs${pq}`),
     ]);
     if (dRes.ok) {
       const data = await dRes.json();
-      setSelected(data.deployment);
+      setSelected({ ...data.deployment, remote: dep.remote, peer_id: dep.peer_id, peer_name: dep.peer_name });
       setRollouts(data.rollouts ?? []);
     }
     setLogs(lRes.ok ? ((await lRes.json()).logs ?? "") : "");
@@ -98,7 +100,8 @@ export default function DeploymentsPage() {
   }, [deployments, selected, loadAll, openDetails]);
 
   const triggerAction = async (id: string, action: "check" | "update" | "rollback") => {
-    const res = await fetch(`/api/v1/deployments/${id}/${action}`, { method: "POST" });
+    const target = deployments.find((d) => d.id === id) ?? selected;
+    const res = await fetch(`/api/v1/deployments/${id}/${action}${peerQuery(target)}`, { method: "POST" });
     if (!res.ok) toast.error(`Couldn’t ${action}`, await apiError(res, "Please try again."));
     else toast.success(action === "check" ? "Checked registry" : action === "update" ? "Update started" : "Rollback started");
     await loadAll();
@@ -108,7 +111,8 @@ export default function DeploymentsPage() {
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     const id = deleteTarget.id;
-    const res = await fetch(`/api/v1/deployments/${id}`, { method: "DELETE" });
+    const target = deployments.find((d) => d.id === id) ?? deleteTarget;
+    const res = await fetch(`/api/v1/deployments/${id}${peerQuery(target)}`, { method: "DELETE" });
     if (!res.ok && res.status !== 404) {
       toast.error("Couldn’t delete deployment", await apiError(res, "Please try again."));
       setDeleteTarget(null);
@@ -197,7 +201,14 @@ export default function DeploymentsPage() {
                     className="cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-muted/50"
                   >
                     <td className="px-4 py-3">
-                      <p className="font-medium">{d.name}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="font-medium">{d.name}</p>
+                        {d.remote && (
+                          <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-400">
+                            Remote · {d.peer_name ?? d.peer_id}
+                          </span>
+                        )}
+                      </div>
                       <p className="max-w-[28rem] truncate font-mono text-xs text-muted-foreground">
                         {d.image}:{d.tag}
                       </p>

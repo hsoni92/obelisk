@@ -144,6 +144,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/deployments/{id}/update", s.handleUpdateDeployment)
 	mux.HandleFunc("POST /api/v1/deployments/{id}/rollback", s.handleRollbackDeployment)
 	mux.HandleFunc("GET /api/v1/deployments/{id}/logs", s.handleDeploymentLogs)
+	mux.HandleFunc("GET /api/v1/deployments/{id}/openapi", s.handleGetDeploymentOpenAPI)
+	mux.HandleFunc("/api/v1/deployments/{id}/proxy/{path...}", s.handleProxyDeploymentRequest)
 	mux.HandleFunc("GET /api/v1/sandboxes", s.handleListSandboxes)
 	mux.HandleFunc("POST /api/v1/sandboxes/enable", s.handleEnableSandbox)
 	mux.HandleFunc("POST /api/v1/sandboxes/disable", s.handleDisableSandbox)
