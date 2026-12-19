@@ -1,9 +1,11 @@
 "use client";
 
-import { Activity, RefreshCw, Undo2, Zap } from "lucide-react";
+import { useState } from "react";
+import { Activity, BookOpen, LayoutGrid, RefreshCw, Undo2, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { StatusDot } from "@/components/ui/status-dot";
+import { ApiDocsViewer } from "./api-docs-viewer";
 import {
   POLICY_LABEL,
   STATUS_LABEL,
@@ -27,22 +29,56 @@ export function DeploymentSheet({
   onAction: (id: string, a: "check" | "update" | "rollback") => void;
 }) {
   const d = deployment;
+  const [tab, setTab] = useState<"overview" | "docs">("overview");
   return (
     <Sheet open={!!d} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="max-w-lg">
+      <SheetContent className={tab === "docs" ? "max-w-3xl transition-all" : "max-w-lg transition-all"}>
         {d && (
           <>
             <SheetHeader>
               <div className="flex items-center gap-2">
                 <StatusDot tone={statusTone(d.status)} />
                 <SheetTitle>{d.name}</SheetTitle>
+                {d.remote && (
+                  <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-400">
+                    Remote · {d.peer_name ?? d.peer_id}
+                  </span>
+                )}
               </div>
               <SheetDescription className="font-mono">
                 {d.image}:{d.tag}
               </SheetDescription>
+              <div className="mt-3 flex items-center gap-1 rounded-lg bg-muted/50 p-1">
+                <button
+                  type="button"
+                  onClick={() => setTab("overview")}
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    tab === "overview"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <LayoutGrid className="size-3.5" /> Overview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("docs")}
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    tab === "docs"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <BookOpen className="size-3.5" /> API Docs
+                </button>
+              </div>
             </SheetHeader>
 
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+              {tab === "docs" ? (
+                <ApiDocsViewer deployment={d} />
+              ) : (
+                <>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => onAction(d.id, "check")}>
                   <RefreshCw className="size-3.5" /> Check
@@ -124,6 +160,8 @@ export function DeploymentSheet({
                     {logs}
                   </pre>
                 </section>
+              )}
+                </>
               )}
             </div>
           </>

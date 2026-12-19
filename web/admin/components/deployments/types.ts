@@ -31,6 +31,7 @@ export interface Deployment {
   current_digest?: string;
   update_policy: UpdatePolicy;
   health_check_path?: string;
+  openapi_path?: string;
   ports?: PortMapping[];
   env_vars?: EnvVar[];
   auto_expose: boolean;
@@ -38,6 +39,13 @@ export interface Deployment {
   last_error?: string;
   last_checked_at?: string;
   last_updated_at?: string;
+  remote?: boolean;
+  peer_id?: string;
+  peer_name?: string;
+}
+
+export function peerQuery(d?: Pick<Deployment, "peer_id"> | null): string {
+  return d?.peer_id ? `?peer_id=${encodeURIComponent(d.peer_id)}` : "";
 }
 
 export interface RolloutEvent {
