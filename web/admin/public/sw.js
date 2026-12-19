@@ -27,6 +27,7 @@ self.addEventListener("fetch", (event) => {
 
   // Only handle page navigations; let the browser/Next.js manage assets, RSC and API calls.
   if (request.mode !== "navigate") return;
+  if (url.pathname.startsWith("/api/")) return;
 
   event.respondWith(
     fetch(request, { cache: "no-store" })

@@ -30,6 +30,12 @@
   --color-success-tint: var(--success-tint);
   --color-warning: var(--warning);
   --color-warning-tint: var(--warning-tint);
+  --color-cyan: var(--cyan);
+  --color-cyan-tint: var(--cyan-tint);
+  --color-amber: var(--amber);
+  --color-amber-tint: var(--amber-tint);
+  --color-violet: var(--violet);
+  --color-violet-tint: var(--violet-tint);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
   --color-card: var(--card);
@@ -86,6 +92,12 @@
   --success-tint: #e6f3bd;
   --warning: #9a5a17;
   --warning-tint: #fbe5cf;
+  --cyan: #0e7490;
+  --cyan-tint: #cffafe;
+  --amber: #b45309;
+  --amber-tint: #fef3c7;
+  --violet: #6d28d9;
+  --violet-tint: #ede9fe;
   --background: #ebebed;
   --sidebar: transparent;
   --surface: #e4e4e8;
@@ -129,6 +141,12 @@
   --warning-tint: #3b2a1b;
   --success: #b5de4f;
   --warning: #f0b06a;
+  --cyan: #22d3ee;
+  --cyan-tint: #164e63;
+  --amber: #fbbf24;
+  --amber-tint: #451a03;
+  --violet: #a78bfa;
+  --violet-tint: #2e1065;
   --ink: #f1f3ee;
   --ink-foreground: #0e0f0c;
   --feature: #3f5a49;
