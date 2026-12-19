@@ -16,18 +16,29 @@ export function AuthBoot() {
   });
 
   useEffect(() => {
+    const peerMatch = /^(\/api\/v1\/peers\/[^/]+\/ui)(?:\/|$)/.exec(
+      window.location.pathname,
+    );
+    const navigate = (path: string) => {
+      if (peerMatch) {
+        window.location.replace(`${peerMatch[1]}${path}`);
+      } else {
+        router.replace(path);
+      }
+    };
+
     if (!data) {
-      if (isError) router.replace("/login");
+      if (isError) navigate("/login");
       return;
     }
     if (!data.authenticated) {
-      router.replace("/login");
+      navigate("/login");
       return;
     }
     const onboard =
       data.needs_onboarding ||
       (!data.repository && (data.bundle_present || data.import_required));
-    router.replace(onboard ? "/onboard" : "/overview");
+    navigate(onboard ? "/onboard" : "/overview");
   }, [data, error, isError, router]);
 
   return <AuthSkeleton caption="Checking session" />;

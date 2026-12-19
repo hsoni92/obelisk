@@ -147,26 +147,6 @@ export function SidebarFooter({
               cardSurfaceClass,
             )}
           >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
-                <span
-                  aria-hidden
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    isPeerUI ? "bg-cyan-tint dark:bg-cyan" : "bg-broadcast",
-                  )}
-                />
-                {isPeerUI ? "Peer Admin" : "Main Admin"}
-              </span>
-              {isPeerUI && proxiedPeerId ? (
-                <span
-                  className="truncate font-mono text-[10px] text-white/80"
-                  title={proxiedPeerId}
-                >
-                  {proxiedPeerId}
-                </span>
-              ) : null}
-            </div>
             <div className="flex items-center gap-3">
               <Avatar login={data?.login} className="size-10 text-base" />
               <div className="min-w-0 flex-1">
