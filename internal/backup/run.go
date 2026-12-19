@@ -198,6 +198,9 @@ func (r *Runner) runScoped(ctx context.Context, filter InstanceFilter, trigger s
 		if b, n, invErr := BucketUsage(ctx, d.Endpoint, bucket, creds, 2000); invErr == nil {
 			_ = UpdateDestinationInventory(cfg, d.ID, b, n)
 		}
+		if out.UploadedDestinations >= rf {
+			break
+		}
 	}
 
 	if out.UploadedDestinations < rf {
