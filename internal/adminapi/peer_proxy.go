@@ -33,8 +33,9 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	prefix := "/api/v1/peers/" + peerID + "/ui"
-	if r.URL.Path == prefix {
+	prefix := "/api/v1/peers/" + url.PathEscape(peerID) + "/ui"
+	rawPath := r.URL.EscapedPath()
+	if rawPath == prefix {
 		target := prefix + "/"
 		if r.URL.RawQuery != "" {
 			target += "?" + r.URL.RawQuery
@@ -43,9 +44,13 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	trimmed := strings.TrimPrefix(r.URL.Path, prefix)
-	if trimmed == "" {
-		trimmed = "/"
+	trimmedEscaped := strings.TrimPrefix(rawPath, prefix)
+	if trimmedEscaped == "" {
+		trimmedEscaped = "/"
+	}
+	trimmed, err := url.PathUnescape(trimmedEscaped)
+	if err != nil {
+		trimmed = trimmedEscaped
 	}
 
 	rt, upstreamHost, err := s.peerAdminProxyRoundTripper(peerID, trimmed)
@@ -67,10 +72,33 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 		req.URL.Path = trimmed
 		req.URL.RawPath = ""
 		req.Header.Del("Accept-Encoding")
+		// Avoid origin/referer mismatches rejecting proxied peer mutations.
+		if req.Header.Get("Origin") != "" {
+			req.Header.Set("Origin", "http://"+upstreamHost)
+		}
+		if ref := req.Header.Get("Referer"); ref != "" {
+			if u, err := url.Parse(ref); err == nil {
+				u.Scheme = "http"
+				u.Host = upstreamHost
+				u.Path = strings.TrimPrefix(u.Path, prefix)
+				if u.Path == "" {
+					u.Path = "/"
+				}
+				req.Header.Set("Referer", u.String())
+			}
+		}
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
-		if loc := resp.Header.Get("Location"); strings.HasPrefix(loc, "/") && !strings.HasPrefix(loc, prefix) {
-			resp.Header.Set("Location", prefix+loc)
+		if loc := resp.Header.Get("Location"); loc != "" {
+			if strings.HasPrefix(loc, "/") && !strings.HasPrefix(loc, prefix+"/") && loc != prefix {
+				resp.Header.Set("Location", prefix+loc)
+			}
+		}
+		if cookies := resp.Header.Values("Set-Cookie"); len(cookies) > 0 {
+			resp.Header.Del("Set-Cookie")
+			for _, c := range cookies {
+				resp.Header.Add("Set-Cookie", rewriteSetCookiePath(c, prefix+"/"))
+			}
 		}
 		ce := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
 		if ce != "" && ce != "identity" {
@@ -146,21 +174,57 @@ func (s *Server) peerAdminProxyRoundTripper(peerID, trimmed string) (http.RoundT
 	}, hostPort, nil
 }
 
+func rewriteSetCookiePath(cookie, newPath string) string {
+	parts := strings.Split(cookie, ";")
+	found := false
+	for i := 1; i < len(parts); i++ {
+		trimmed := strings.TrimSpace(parts[i])
+		if strings.HasPrefix(strings.ToLower(trimmed), "path=") {
+			parts[i] = " Path=" + newPath
+			found = true
+			break
+		}
+	}
+	if !found {
+		parts = append(parts, " Path="+newPath)
+	}
+	return strings.Join(parts, ";")
+}
+
 func rewritePeerUIPaths(body []byte, prefix string) []byte {
+	escapedPrefix := strings.ReplaceAll(prefix, "/", `\/`)
 	replacer := strings.NewReplacer(
 		`"/_next/`, `"`+prefix+`/_next/`,
 		`'/_next/`, `'`+prefix+`/_next/`,
+		`\/_next\/`, escapedPrefix+`\/_next\/`,
+		`url(/_next/`, `url(`+prefix+`/_next/`,
 		`"/api/`, `"`+prefix+`/api/`,
 		`'/api/`, `'`+prefix+`/api/`,
+		`\/api\/`, escapedPrefix+`\/api\/`,
+		`"/brand/`, `"`+prefix+`/brand/`,
+		`'/brand/`, `'`+prefix+`/brand/`,
+		`"/manifest.webmanifest`, `"`+prefix+`/manifest.webmanifest`,
+		`"/sw.js`, `"`+prefix+`/sw.js`,
+		`"/favicon.ico`, `"`+prefix+`/favicon.ico`,
 	)
-	return []byte(replacer.Replace(string(body)))
+	out := replacer.Replace(string(body))
+	// Guard against double-prefixing if upstream already contained the prefix.
+	double := prefix + prefix
+	escapedDouble := escapedPrefix + escapedPrefix
+	if strings.Contains(out, double) {
+		out = strings.ReplaceAll(out, double, prefix)
+	}
+	if strings.Contains(out, escapedDouble) {
+		out = strings.ReplaceAll(out, escapedDouble, escapedPrefix)
+	}
+	return []byte(out)
 }
 
 // injectPeerUIShim injects a small script into <head> so client-side Next.js
-// navigations (history.pushState/replaceState) and RSC/API fetches stay under
-// the peer proxy prefix instead of navigating to the gateway's root Admin UI.
+// navigations (history.pushState/replaceState) and RSC/API/SSE fetches stay
+// under the peer proxy prefix instead of hitting the gateway's root Admin UI.
 func injectPeerUIShim(body []byte, prefix string) []byte {
-	script := `<script>(function(){var p=` + strconv.Quote(prefix) + `;function fix(u){if(typeof u==="string"&&u.startsWith("/")&&!u.startsWith("//")&&!u.startsWith(p+"/")&&u!==p){return p+u;}return u;}var op=history.pushState;history.pushState=function(s,t,u){return op.call(this,s,t,fix(u));};var or=history.replaceState;history.replaceState=function(s,t,u){return or.call(this,s,t,fix(u));};var of=window.fetch;window.fetch=function(i,n){if(typeof i==="string"){i=fix(i);}else if(i instanceof Request){var u=new URL(i.url);if(u.origin===location.origin&&!u.pathname.startsWith(p+"/")&&u.pathname!==p){i=new Request(p+u.pathname+u.search+u.hash,i);}}return of.call(this,i,n);};})();</script>`
+	script := `<script>(function(){var p=` + strconv.Quote(prefix) + `;function fix(u){if(typeof u==="string"&&u.startsWith("/")&&!u.startsWith("//")&&!u.startsWith(p+"/")&&u!==p){return p+u;}return u;}var op=history.pushState;history.pushState=function(s,t,u){return op.call(this,s,t,fix(u));};var or=history.replaceState;history.replaceState=function(s,t,u){return or.call(this,s,t,fix(u));};var of=window.fetch;window.fetch=function(i,n){if(typeof i==="string"){i=fix(i);}else if(i instanceof Request){var u=new URL(i.url);if(u.origin===location.origin&&!u.pathname.startsWith(p+"/")&&u.pathname!==p){i=new Request(p+u.pathname+u.search+u.hash,i);}}return of.call(this,i,n);};if(window.EventSource){var oe=window.EventSource;window.EventSource=function(u,c){return new oe(fix(String(u)),c);};window.EventSource.prototype=oe.prototype;}})();</script>`
 	s := string(body)
 	if idx := strings.Index(strings.ToLower(s), "<head>"); idx != -1 {
 		pos := idx + len("<head>")

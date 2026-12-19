@@ -110,20 +110,32 @@ function PeerRow({
           <span className="text-metadata text-muted-foreground">
             {describeState(peer)}
           </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            asChild
-          >
-            <a
-              href={`/api/v1/peers/${encodeURIComponent(peer.id)}/ui/`}
-              target="_blank"
-              rel="noopener noreferrer"
+          {peer.tunnel_connected || (peer.probe_known && peer.probe_reachable) ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              asChild
+            >
+              <a
+                href={`/api/v1/peers/${encodeURIComponent(peer.id)}/ui/`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open Admin UI
+              </a>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled
+              title="Tunnel disconnected and peer is not reachable over tailnet"
             >
               Open Admin UI
-            </a>
-          </Button>
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"

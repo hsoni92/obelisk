@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"strings"
 	"sync"
@@ -436,14 +437,17 @@ func handleLocalTunnelStream(stream net.Conn) {
 	br := bufio.NewReader(stream)
 	line, err := br.ReadBytes('\n')
 	if err != nil {
+		slog.Warn("tunnel stream header read failed", "component", "tunnel", "err", err)
 		return
 	}
 	var hdr tunnelStreamHeader
 	if err := json.Unmarshal(line, &hdr); err != nil || strings.TrimSpace(hdr.Target) == "" {
+		slog.Warn("tunnel stream header invalid", "component", "tunnel", "err", err)
 		return
 	}
 	targetConn, err := net.DialTimeout("tcp", hdr.Target, 5*time.Second)
 	if err != nil {
+		slog.Warn("tunnel stream dial failed", "component", "tunnel", "target", hdr.Target, "err", err)
 		return
 	}
 	defer targetConn.Close()

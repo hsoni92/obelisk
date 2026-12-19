@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { CardHeading } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
+import { StatusDot } from "@/components/ui/status-dot";
 import { Switch } from "@/components/ui/switch";
 import {
   GatewayAccessKeys,
@@ -116,10 +117,21 @@ export function GatewayCard(p: GatewayCardProps) {
   }
 
   const status = !p.enabled
-    ? { label: "Off", variant: "default" as const }
+    ? { label: "Off", dot: <StatusDot tone="idle" className="size-1.5" /> }
     : ready
-      ? { label: "Live", variant: "success" as const }
-      : { label: `Setup ${doneCount}/3`, variant: "warning" as const };
+      ? {
+          label: "Live",
+          dot: (
+            <span
+              aria-hidden
+              className="inline-block size-2 shrink-0 rounded-full bg-broadcast shadow-[0_0_0_3px_color-mix(in_srgb,var(--broadcast)_24%,transparent)]"
+            />
+          ),
+        }
+      : {
+          label: `Setup ${doneCount}/3`,
+          dot: <StatusDot tone="warn" pulse className="size-1.5" />,
+        };
 
   const nounCap = `${p.noun[0].toUpperCase()}${p.noun.slice(1)}s`;
 
@@ -130,10 +142,18 @@ export function GatewayCard(p: GatewayCardProps) {
     >
       <CardHeading
         icon={p.icon}
-        tone={!p.enabled ? "neutral" : ready ? "green" : "amber"}
+        tone="neutral"
         title={p.title}
         description={p.description}
-        badge={<Badge variant={status.variant}>{status.label}</Badge>}
+        badge={
+          <span
+            role="status"
+            className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground"
+          >
+            {status.dot}
+            <span>{status.label}</span>
+          </span>
+        }
         actions={
           <Switch
             aria-label={`Enable ${p.title}`}
