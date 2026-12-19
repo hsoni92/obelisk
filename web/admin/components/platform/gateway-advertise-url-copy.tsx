@@ -1,19 +1,10 @@
 "use client";
 
+import * as React from "react";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import { toast } from "@/lib/toast";
-import { Copy } from "lucide-react";
-
-async function copyText(text: string, label: string) {
-  try {
-    await copyToClipboard(text);
-    toast.success(`${label} URL copied`);
-  } catch {
-    toast.error("Could not copy to clipboard");
-  }
-}
+import { Check, Copy } from "lucide-react";
 
 export function GatewayAdvertiseUrlCopy({
   endpoint,
@@ -23,51 +14,88 @@ export function GatewayAdvertiseUrlCopy({
   tailnetEndpoint?: string;
 }) {
   if (!endpoint) {
-    return <AdvertiseUrlMissingHint />;
+    return (
+      <p className="text-metadata text-muted-foreground">
+        Set a public host or connect Tailscale to show an advertise URL.
+      </p>
+    );
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-broadcast/30 bg-broadcast-tint/40 p-4">
-      <Label className="text-foreground">Gateway advertise URL</Label>
-      <p className="text-metadata text-muted-foreground">
-        Paste this on each local Obelisk under Connectivity → Register with
-        gateway. Prefer the tailnet URL if the public one times out.
-      </p>
-      <UrlRow label="Public" url={endpoint} />
-      {tailnetEndpoint ? (
-        <UrlRow label="Tailnet" url={tailnetEndpoint} />
-      ) : null}
-    </div>
-  );
-}
-
-function UrlRow({ label, url }: { label: string; url: string }) {
-  return (
-    <div className="space-y-1">
-      <span className="text-eyebrow text-muted-foreground">{label}</span>
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <code className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2.5 font-mono text-[12px] leading-snug break-all">
-          {url}
-        </code>
-        <Button
-          type="button"
-          variant={label === "Tailnet" ? "outline" : "default"}
-          className="shrink-0"
-          onClick={() => void copyText(url, label)}
-        >
-          <Copy className="size-4" aria-hidden />
-          Copy
-        </Button>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="text-metadata font-medium text-foreground">
+          Advertise URL
+        </span>
+        <span className="text-[11px] text-muted-foreground">
+          {tailnetEndpoint
+            ? "Paste on local peers · prefer tailnet"
+            : "Paste on local peers to pair"}
+        </span>
+      </div>
+      <div className="space-y-1.5">
+        <UrlRow
+          label={tailnetEndpoint ? "Public" : undefined}
+          url={endpoint}
+          primary
+        />
+        {tailnetEndpoint ? (
+          <UrlRow label="Tailnet" url={tailnetEndpoint} />
+        ) : null}
       </div>
     </div>
   );
 }
 
-function AdvertiseUrlMissingHint() {
+function UrlRow({
+  label,
+  url,
+  primary = false,
+}: {
+  label?: string;
+  url: string;
+  primary?: boolean;
+}) {
+  const [copied, setCopied] = React.useState(false);
+
+  async function onCopy() {
+    try {
+      await copyToClipboard(url);
+      setCopied(true);
+      toast.success(label ? `${label} URL copied` : "Advertise URL copied");
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      toast.error("Could not copy to clipboard");
+    }
+  }
+
   return (
-    <p className="rounded-xl border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
-      Connect Tailscale or set a public host so this gateway can show an
-      advertise URL for locals.
-    </p>
+    <div className="flex items-center gap-2">
+      {label ? (
+        <span className="w-14 shrink-0 text-[11px] font-medium text-muted-foreground">
+          {label}
+        </span>
+      ) : null}
+      <code
+        title={url}
+        className="min-w-0 flex-1 select-all truncate rounded-lg bg-muted/60 px-3 py-1.5 font-mono text-[12px] text-foreground"
+      >
+        {url}
+      </code>
+      <Button
+        type="button"
+        variant={primary ? "default" : "outline"}
+        size="sm"
+        className="shrink-0"
+        onClick={() => void onCopy()}
+      >
+        {copied ? (
+          <Check className="size-3.5" aria-hidden />
+        ) : (
+          <Copy className="size-3.5" aria-hidden />
+        )}
+        {copied ? "Copied" : "Copy"}
+      </Button>
+    </div>
   );
 }

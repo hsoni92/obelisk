@@ -5,6 +5,7 @@ import { FederationPeersPanel } from "@/components/platform/federation-peers-pan
 import { GatewayAdvertiseUrlCopy } from "@/components/platform/gateway-advertise-url-copy";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import {
   rtkErrorMessage,
@@ -36,46 +37,37 @@ export function GatewayPeeringPanel() {
   }
 
   return (
-    <section aria-labelledby="peering-heading" className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 id="peering-heading" className="text-page-title">
-            Peering
-          </h2>
-          <p className="text-metadata text-muted-foreground">
-            {canBeGateway
-              ? "Connect this Obelisk to a gateway, or make it one."
-              : "Connect this Obelisk to a gateway."}
-          </p>
-        </div>
-        {role ? (
-          <Badge variant={isGateway ? "success" : "default"}>{role}</Badge>
-        ) : null}
-      </div>
-
+    <section aria-label="Gateway peering">
       {isLoading ? (
-        <p className="text-metadata text-muted-foreground">
-          Loading deployment status…
-        </p>
+        <Card className="px-5 py-4">
+          <p className="text-metadata text-muted-foreground">Loading status…</p>
+        </Card>
       ) : error && !status ? (
-        <div className="flex items-center gap-3">
+        <Card className="flex items-center justify-between gap-3 px-5 py-4">
           <p className="text-metadata text-destructive">
             Failed to load deployment status.
           </p>
           <Button variant="outline" size="sm" onClick={() => refetch()}>
             Retry
           </Button>
-        </div>
+        </Card>
       ) : (
-        <div className="space-y-4 rounded-lg border border-border bg-card p-4">
+        <Card className="divide-y divide-border/60 p-0">
           {canBeGateway ? (
-            <>
+            <div className="px-5 py-4">
               <div className="flex items-center justify-between gap-4">
-                <div>
-                  <div className="text-sm font-medium">Gateway Role</div>
-                  <p className="text-metadata text-muted-foreground">
-                    Let other Obelisks connect to this one.
-                  </p>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="text-sm font-medium text-foreground">
+                    Gateway role
+                  </span>
+                  {role ? (
+                    <Badge variant={isGateway ? "success" : "outline"}>
+                      {role}
+                    </Badge>
+                  ) : null}
+                  <span className="hidden text-metadata text-muted-foreground sm:inline">
+                    Accept peer connections
+                  </span>
                 </div>
                 <Switch
                   checked={isGateway}
@@ -84,19 +76,26 @@ export function GatewayPeeringPanel() {
                   aria-label="Toggle gateway role"
                 />
               </div>
-
               {actionError ? (
-                <p className="text-metadata text-destructive">{actionError}</p>
+                <p className="mt-2 text-metadata text-destructive">
+                  {actionError}
+                </p>
               ) : null}
-            </>
+            </div>
           ) : null}
 
           {canBeGateway && isGateway ? (
-            <GatewayAdvertiseUrlCopy endpoint={advertiseEndpoint} />
+            <div className="px-5 py-3.5">
+              <GatewayAdvertiseUrlCopy endpoint={advertiseEndpoint} />
+            </div>
           ) : null}
 
-          {isGateway ? null : <FederationPeersPanel />}
-        </div>
+          {isGateway ? null : (
+            <div className="px-5 py-4">
+              <FederationPeersPanel />
+            </div>
+          )}
+        </Card>
       )}
     </section>
   );

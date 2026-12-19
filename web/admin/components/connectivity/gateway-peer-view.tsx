@@ -35,7 +35,7 @@ import {
 } from "@/lib/store/obelisk-api";
 import { toast } from "@/lib/toast";
 import type { ConnectivityPeer, PairingRequest } from "@/lib/types";
-import { Network, ShieldQuestion, Unplug } from "lucide-react";
+import { ShieldQuestion, Unplug } from "lucide-react";
 import * as React from "react";
 
 /** One sentence per peer: how long it has been in its current state. */
@@ -95,7 +95,7 @@ function PeerRow({
   removing: boolean;
 }) {
   return (
-    <li className="space-y-3 bg-card px-4 py-3">
+    <li className="space-y-2.5 bg-card px-5 py-3.5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{peer.id}</p>
@@ -214,7 +214,7 @@ function PairingRequestCard({
   onForget: (id: string) => void;
 }) {
   return (
-    <li className="space-y-3 bg-card px-4 py-3">
+    <li className="space-y-2.5 bg-card px-5 py-3.5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">
@@ -332,22 +332,19 @@ export function GatewayPeerView() {
   const requests = data.pairing_requests ?? [];
   const requestBusy = approveState.isLoading || denyState.isLoading || deleteState.isLoading;
   return (
-    <section aria-labelledby="peers-heading" className="space-y-6">
+    <section aria-labelledby="peers-heading" className="space-y-4">
       {requests.length > 0 ? (
-        <Card className="space-y-4 border-warning/40 p-6">
-          <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-warning-tint text-warning">
-              <ShieldQuestion className="size-4" aria-hidden />
+        <Card className="divide-y divide-border/60 border-warning/40 p-0">
+          <div className="flex items-center gap-2.5 px-5 py-3.5">
+            <ShieldQuestion className="size-4 shrink-0 text-warning" aria-hidden />
+            <h2 className="text-sm font-medium text-foreground">
+              Pairing requests
+            </h2>
+            <span className="text-[11px] text-muted-foreground">
+              Verify machine details before approving
             </span>
-            <div className="min-w-0">
-              <h2 className="text-page-title">Pairing requests</h2>
-              <p className="mt-0.5 text-body text-muted-foreground">
-                Check that these details match a machine you expect before approving.
-                Approving shares this gateway&apos;s access with that machine.
-              </p>
-            </div>
           </div>
-          <ul className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border">
+          <ul className="divide-y divide-border/60">
             {requests.map((r) => (
               <PairingRequestCard
                 key={r.id}
@@ -361,39 +358,50 @@ export function GatewayPeerView() {
           </ul>
         </Card>
       ) : null}
-      <Card className="space-y-5 p-6">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-broadcast-tint text-foreground">
-              <Network className="size-4" aria-hidden />
-            </span>
-            <div className="min-w-0">
-              <h2 id="peers-heading" className="text-page-title">
-                Peers
-              </h2>
-            </div>
+      <Card className="divide-y divide-border/60 p-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h2 id="peers-heading" className="text-sm font-medium text-foreground">
+              Peers
+            </h2>
+            {peers.length > 0 ? (
+              <Badge variant="success" className="tabular-nums">
+                {peers.length}
+              </Badge>
+            ) : null}
           </div>
-          <Badge variant={peers.length ? "success" : "outline"} className="shrink-0">
-            {peers.length ? `${peers.length} peer${peers.length === 1 ? "" : "s"}` : "No peers"}
-          </Badge>
+          <span
+            className="text-[11px] text-muted-foreground tabular-nums"
+            title={
+              data.monitoring_since
+                ? `Monitoring since ${new Date(data.monitoring_since).toLocaleString()}`
+                : undefined
+            }
+          >
+            {data.monitoring_since
+              ? `Since ${new Date(data.monitoring_since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · `
+              : "Not monitoring · "}
+            offline after {Math.round(data.heartbeat_stale_seconds / 60)}m
+          </span>
         </div>
 
         {peers.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center">
-            <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <Unplug className="size-5" aria-hidden />
+          <div className="flex items-center gap-3 px-5 py-6">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+              <Unplug className="size-4" aria-hidden />
             </span>
-            <div className="space-y-1">
-              <p className="text-sm font-medium">No peers connected</p>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">
+                No peers connected
+              </p>
               <p className="text-metadata text-muted-foreground">
-                Copy the advertise URL above and paste it into Connectivity on
-                another Obelisk. Its request will show up here to approve.
+                Paste the advertise URL on another Obelisk to pair.
               </p>
             </div>
           </div>
         ) : (
           <>
-            <div className="grid items-center gap-x-6 gap-y-3 sm:grid-cols-[17.5rem_minmax(0,1fr)]">
+            <div className="grid items-center gap-x-6 gap-y-3 px-5 py-4 sm:grid-cols-[17.5rem_minmax(0,1fr)]">
               <div
                 role="img"
                 aria-label={`${counts.connected ?? 0} of ${peers.length} peers connected`}
@@ -401,7 +409,7 @@ export function GatewayPeerView() {
               >
                 <PeerFlowScene peers={peers} connected={counts.connected ?? 0} />
               </div>
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 <div className="flex items-baseline gap-2">
                   <p className="text-3xl font-normal leading-none tabular-nums text-foreground">
                     {avail === null ? "—" : `${avail >= 99.95 ? 100 : avail.toFixed(1)}%`}
@@ -437,7 +445,7 @@ export function GatewayPeerView() {
                 </ul>
               </div>
             </div>
-            <ul className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border">
+            <ul className="divide-y divide-border/60">
               {peers.map((peer) => (
                 <PeerRow
                   key={peer.id}
@@ -449,19 +457,11 @@ export function GatewayPeerView() {
                 />
               ))}
             </ul>
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
               <StripLegend />
             </div>
           </>
         )}
-
-        <p className="border-t border-border/60 pt-4 text-[11px] text-muted-foreground">
-          {data.monitoring_since
-            ? `Monitoring since ${new Date(data.monitoring_since).toLocaleString()}. `
-            : "Not monitoring yet. "}
-          A peer is offline after {Math.round(data.heartbeat_stale_seconds / 60)} minutes
-          without a heartbeat.
-        </p>
       </Card>
 
       <AlertDialog

@@ -15,13 +15,18 @@ import (
 func (s *Server) handlePlatformLogs(w http.ResponseWriter, r *http.Request) {
 	f := parsePlatformLogFilter(r)
 	buf := platformlogs.Default()
-	records := buf.Query(f)
+	records, hasMore := buf.QueryPage(f)
 	components := buf.Components()
 	sort.Strings(components)
-	writeJSON(w, map[string]any{
+	resp := map[string]any{
 		"records":    records,
 		"components": components,
-	})
+		"has_more":   hasMore,
+	}
+	if hasMore && len(records) > 0 {
+		resp["next_before_id"] = records[len(records)-1].ID
+	}
+	writeJSON(w, resp)
 }
 
 func (s *Server) handlePlatformLogsStream(w http.ResponseWriter, r *http.Request) {
@@ -98,6 +103,11 @@ func parsePlatformLogFilter(r *http.Request) platformlogs.QueryFilter {
 	if raw := strings.TrimSpace(q.Get("until")); raw != "" {
 		if t, err := time.Parse(time.RFC3339, raw); err == nil {
 			f.Until = t
+		}
+	}
+	if raw := strings.TrimSpace(q.Get("before_id")); raw != "" {
+		if id, err := strconv.ParseUint(raw, 10, 64); err == nil {
+			f.BeforeID = id
 		}
 	}
 	if raw := strings.TrimSpace(q.Get("limit")); raw != "" {

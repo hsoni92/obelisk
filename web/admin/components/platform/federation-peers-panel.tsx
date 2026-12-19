@@ -92,104 +92,84 @@ export function FederationPeersPanel() {
 
   if (error && !data) {
     return (
-      <p className="text-sm text-destructive px-6 pb-6">
+      <p className="text-metadata text-destructive">
         {rtkErrorMessage(error)}
       </p>
     );
   }
 
   return (
-    <div className="space-y-4 p-6">
-      <div>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-medium">Register with gateway</p>
-        <p className="text-metadata text-muted-foreground">
-          Paste your gateway&apos;s advertise URL. The gateway admin approves
-          the request, then your enabled services appear there.
-        </p>
-      </div>
-
-      {!data ? (
-        <p className="text-metadata text-muted-foreground">Checking tailnet…</p>
-      ) : data.tailnet_host ? (
-        <p className="text-metadata text-muted-foreground">
-          Tailnet dial host:{" "}
-          <span className="font-mono text-foreground">{data.tailnet_host}</span>
-        </p>
-      ) : null}
-
-      <div className="space-y-2">
-        <Label htmlFor="gateway-advertise-url">Gateway advertise URL</Label>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input
-            id="gateway-advertise-url"
-            type="url"
-            autoComplete="off"
-            className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm"
-            placeholder="http://203.0.113.1:9080/api/v1/peers/advertise"
-            value={gatewayURL}
-            onChange={(e) => setGatewayURL(e.target.value)}
-          />
-          <Button
-            type="button"
-            disabled={patchState.isLoading}
-            onClick={() => void onSaveGatewayURL()}
-          >
-            Send pairing request
-          </Button>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={!data?.advertise_configured || !approved || advertiseState.isLoading}
-          onClick={() => void onAdvertiseNow()}
-        >
-          <RefreshCw className="size-3.5" aria-hidden />
-          Push catalog now
-        </Button>
-        {advertise ? (
-          pairing === "pending" ? (
-            <Badge variant="warning">Awaiting approval</Badge>
-          ) : pairing === "denied" ? (
-            <Badge className="bg-destructive-tint text-destructive">Denied</Badge>
-          ) : (
-            <Badge variant={advertise.ok ? "success" : "warning"}>
-              {advertise.ok ? "Last push OK" : "Last push failed"}
-            </Badge>
-          )
-        ) : (
-          <Badge variant="outline">Not paired</Badge>
-        )}
-        {advertise?.last_attempt_at && Date.parse(advertise.last_attempt_at) > 0 &&
-        new Date(advertise.last_attempt_at).getFullYear() > 2000 ? (
-          <span className="text-metadata text-muted-foreground">
-            {relativeTime(advertise.last_attempt_at)}
+        {!data ? (
+          <span className="text-[11px] text-muted-foreground">
+            Checking tailnet…
+          </span>
+        ) : data.tailnet_host ? (
+          <span className="text-[11px] text-muted-foreground">
+            Tailnet{" "}
+            <span className="font-mono text-foreground">{data.tailnet_host}</span>
           </span>
         ) : null}
       </div>
 
-      {pairing === "pending" || pairing === "denied" ? (
-        <div className="space-y-3 rounded-lg border border-border bg-muted/40 px-3 py-3">
-          <p className="text-sm">
-            {pairing === "pending"
-              ? "The gateway admin has to approve this appliance. This is what they will see:"
-              : "The gateway denied this request. Ask its admin to forget it, then send a new request."}
-          </p>
-          <PeerIdentityGrid identity={data?.identity} />
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Label htmlFor="gateway-advertise-url" className="sr-only">
+          Gateway advertise URL
+        </Label>
+        <input
+          id="gateway-advertise-url"
+          type="url"
+          autoComplete="off"
+          className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 font-mono text-[12px]"
+          placeholder="http://203.0.113.1:9080/api/v1/peers/advertise"
+          value={gatewayURL}
+          onChange={(e) => setGatewayURL(e.target.value)}
+        />
+        <Button
+          type="button"
+          size="sm"
+          disabled={patchState.isLoading}
+          onClick={() => void onSaveGatewayURL()}
+        >
+          Send pairing request
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!data?.advertise_configured || !approved || advertiseState.isLoading}
+            onClick={() => void onAdvertiseNow()}
+          >
+            <RefreshCw className="size-3.5" aria-hidden />
+            Push catalog
+          </Button>
+          {advertise ? (
+            pairing === "pending" ? (
+              <Badge variant="warning">Awaiting approval</Badge>
+            ) : pairing === "denied" ? (
+              <Badge className="bg-destructive-tint text-destructive">Denied</Badge>
+            ) : (
+              <Badge variant={advertise.ok ? "success" : "warning"}>
+                {advertise.ok ? "Last push OK" : "Last push failed"}
+              </Badge>
+            )
+          ) : (
+            <Badge variant="outline">Not paired</Badge>
+          )}
+          {advertise?.last_attempt_at && Date.parse(advertise.last_attempt_at) > 0 &&
+          new Date(advertise.last_attempt_at).getFullYear() > 2000 ? (
+            <span className="text-[11px] text-muted-foreground">
+              {relativeTime(advertise.last_attempt_at)}
+            </span>
+          ) : null}
         </div>
-      ) : null}
-
-      {advertise?.last_error && !advertise.ok ? (
-        <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {advertise.last_error}
-        </p>
-      ) : null}
-
-      {data?.advertise_configured ? (
-        <div className="border-t border-border/60 pt-4">
+        {data?.advertise_configured ? (
           <Button
             type="button"
             variant="outline"
@@ -198,9 +178,26 @@ export function FederationPeersPanel() {
             disabled={unregisterState.isLoading}
             onClick={() => setConfirmUnregister(true)}
           >
-            {pairing === "pending" ? "Cancel pairing request" : "Unregister from gateway"}
+            {pairing === "pending" ? "Cancel request" : "Unregister"}
           </Button>
+        ) : null}
+      </div>
+
+      {pairing === "pending" || pairing === "denied" ? (
+        <div className="space-y-2 rounded-lg bg-muted/40 px-3 py-2.5">
+          <p className="text-metadata text-muted-foreground">
+            {pairing === "pending"
+              ? "Waiting for gateway approval. Identity shown to admin:"
+              : "Denied by gateway. Ask admin to forget it, then resend."}
+          </p>
+          <PeerIdentityGrid identity={data?.identity} />
         </div>
+      ) : null}
+
+      {advertise?.last_error && !advertise.ok ? (
+        <p className="rounded-lg bg-destructive/10 px-3 py-2 text-metadata text-destructive">
+          {advertise.last_error}
+        </p>
       ) : null}
 
       <AlertDialog open={confirmUnregister} onOpenChange={setConfirmUnregister}>

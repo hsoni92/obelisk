@@ -70,8 +70,7 @@ export const PAGE_TITLES: Record<
   },
   connectivity: {
     title: "Connectivity",
-    subtitle:
-      "Gateway role, yamux peer tunnels, and whether your local Obelisks are reaching this gateway.",
+    subtitle: "Gateway role and peer tunnels.",
   },
   logs: {
     title: "Logs",

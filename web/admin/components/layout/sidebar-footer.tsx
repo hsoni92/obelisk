@@ -35,7 +35,6 @@ import {
   Server,
 } from "lucide-react";
 import { CopyableId } from "@/components/ui/copyable-id";
-import { InstallAppButton } from "@/components/pwa/install-app-button";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 
@@ -147,26 +146,6 @@ export function SidebarFooter({
               cardSurfaceClass,
             )}
           >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
-                <span
-                  aria-hidden
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    isPeerUI ? "bg-cyan-tint dark:bg-cyan" : "bg-broadcast",
-                  )}
-                />
-                {isPeerUI ? "Peer Admin" : "Main Admin"}
-              </span>
-              {isPeerUI && proxiedPeerId ? (
-                <span
-                  className="truncate font-mono text-[10px] text-white/80"
-                  title={proxiedPeerId}
-                >
-                  {proxiedPeerId}
-                </span>
-              ) : null}
-            </div>
             <div className="flex items-center gap-3">
               <Avatar login={data?.login} className="size-10 text-base" />
               <div className="min-w-0 flex-1">
@@ -260,7 +239,7 @@ export function SidebarFooter({
                     >
                       <span className="flex items-center gap-2 truncate">
                         <Server className="size-3.5 shrink-0 text-muted-foreground" />
-                        <span className="truncate">Main Admin (Gateway)</span>
+                        <span className="truncate">Admin console (Gateway)</span>
                       </span>
                       {!isPeerUI ? <Check className="size-3.5 shrink-0 text-primary" /> : null}
                     </DropdownMenuItem>
@@ -296,7 +275,6 @@ export function SidebarFooter({
                 </DropdownMenu>
               </div>
             ) : null}
-            <InstallAppButton />
           </motion.div>
         ) : (
           <motion.div

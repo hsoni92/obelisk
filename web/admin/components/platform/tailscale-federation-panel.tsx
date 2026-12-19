@@ -239,7 +239,9 @@ export function TailscaleFederationPanel() {
             />
           </div>
         ) : profile === "local" ? (
-          <FederationPeersPanel />
+          <div className="px-6 pb-6">
+            <FederationPeersPanel />
+          </div>
         ) : (
           <p className="px-6 pb-6 text-sm text-muted-foreground">
             Enable <span className="font-medium">Gateway appliance</span> on this

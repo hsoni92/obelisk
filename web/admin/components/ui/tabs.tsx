@@ -79,9 +79,12 @@ function extractTriggers(children: React.ReactNode): TriggerMeta[] {
 const TabsList = ({
   className,
   children,
+  variant = "pills",
   "aria-label": ariaLabel,
   ...props
-}: React.ComponentProps<typeof TabsPrimitive.List>) => {
+}: React.ComponentProps<typeof TabsPrimitive.List> & {
+  variant?: "pills" | "plain";
+}) => {
   const isMobile = useIsMobile();
   const ctx = React.useContext(TabsContext);
   const triggers = React.useMemo(() => extractTriggers(children), [children]);
@@ -110,7 +113,9 @@ const TabsList = ({
     <TabsPrimitive.List
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex max-w-full flex-wrap gap-1 rounded-2xl bg-card p-1.5 shadow-rb-2 sm:rounded-full",
+        variant === "pills"
+          ? "inline-flex max-w-full flex-wrap gap-1 rounded-2xl bg-card p-1.5 shadow-rb-2 sm:rounded-full"
+          : "flex flex-col gap-1",
         className,
       )}
       {...props}
