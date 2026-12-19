@@ -1,37 +1,72 @@
 package adminapi
 
 import (
-	"os"
-	"path/filepath"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
-
-	"github.com/hsoni92/obelisk/internal/peer"
 )
 
-func TestPeerAdminProxyRoundTripperTailnetFallback(t *testing.T) {
-	dir := t.TempDir()
-	cfg := filepath.Join(dir, "obelisk.yaml")
-	if err := os.WriteFile(cfg, []byte("deployment:\n  role: gateway\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	reg, err := peer.LoadRegistry(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := reg.ApplyAdvertisement(peer.AdvertiseRequest{
-		PeerID:           "home",
-		TailnetHost:      "100.76.4.29",
-		HTTPBackhaulPort: 9080,
-	}, "", true); err != nil {
-		t.Fatal(err)
+func TestRewritePeerUIPaths(t *testing.T) {
+	prefix := "/api/v1/peers/home%201/ui"
+	in := `<link href="/_next/static/app.css"><script>const u="\/_next\/static\/x.js";fetch("/api/v1/status");fetch("\/api\/v1\/logs");const i="/brand/obelisk-logo.svg";</script><style>body{background:url(/_next/bg.png)}</style>`
+	got := string(rewritePeerUIPaths([]byte(in), prefix))
+
+	for _, want := range []string{
+		`href="` + prefix + `/_next/static/app.css"`,
+		`fetch("` + prefix + `/api/v1/status")`,
+		`"/api/v1/peers/home%201/ui/brand/obelisk-logo.svg"`,
+		`url(` + prefix + `/_next/bg.png)`,
+		strings.ReplaceAll(prefix, "/", `\/`) + `\/_next\/static\/x.js`,
+		strings.ReplaceAll(prefix, "/", `\/`) + `\/api\/v1\/logs`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("rewritten output missing %q\ngot: %s", want, got)
+		}
 	}
 
-	srv := &Server{ConfigPath: cfg, TunnelHub: peer.NewTunnelHub(nil)}
-	rt, host, err := srv.peerAdminProxyRoundTripper("home", "/")
-	if err != nil {
-		t.Fatal(err)
+	// Idempotent: running twice must not double-prefix.
+	twice := string(rewritePeerUIPaths([]byte(got), prefix))
+	if strings.Contains(twice, prefix+prefix) {
+		t.Errorf("double-prefixed output detected: %s", twice)
 	}
-	if rt == nil || host != "100.76.4.29:9080" {
-		t.Fatalf("host=%q rt=%v", host, rt)
+}
+
+func TestRewriteSetCookiePath(t *testing.T) {
+	prefix := "/api/v1/peers/home/ui/"
+	c1 := rewriteSetCookiePath("obelisk_session=abc; Path=/; HttpOnly; SameSite=Lax", prefix)
+	if !strings.Contains(c1, "Path="+prefix) || !strings.Contains(c1, "HttpOnly") {
+		t.Fatalf("unexpected rewritten cookie: %q", c1)
+	}
+	c2 := rewriteSetCookiePath("obelisk_session=abc; HttpOnly", prefix)
+	if !strings.Contains(c2, "Path="+prefix) {
+		t.Fatalf("expected Path to be appended: %q", c2)
+	}
+}
+
+func TestInjectPeerUIShim(t *testing.T) {
+	prefix := "/api/v1/peers/home/ui"
+	out := string(injectPeerUIShim([]byte("<html><head><title>x</title></head></html>"), prefix))
+	if !strings.Contains(out, "history.pushState") || !strings.Contains(out, "EventSource") {
+		t.Fatalf("expected shim with pushState and EventSource, got: %s", out)
+	}
+}
+
+func TestPeerAdminProxyRedirectEscapedPeerID(t *testing.T) {
+	s := &Server{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/peers/{id}/ui", s.handlePeerAdminProxy)
+	mux.HandleFunc("/api/v1/peers/{id}/ui/{rest...}", s.handlePeerAdminProxy)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/peers/home%201/ui?tab=overview", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("expected 307 redirect, got %d: %s", rec.Code, rec.Body.String())
+	}
+	wantLoc := "/api/v1/peers/home%201/ui/?tab=overview"
+	if got := rec.Header().Get("Location"); got != wantLoc {
+		t.Fatalf("Location = %q, want %q", got, wantLoc)
 	}
 }

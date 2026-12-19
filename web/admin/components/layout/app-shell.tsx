@@ -47,10 +47,26 @@ export function AppShell({
   const { isPeerUI, peerId } = usePeerUIContext();
   const logoSubtitle = isPeerUI
     ? peerId
-      ? `Peer admin · ${peerId}`
-      : "Peer admin console"
+      ? `Peer console · ${peerId}`
+      : "Peer console"
     : "Admin console";
+  const logoIndicatorClass = isPeerUI ? "bg-cyan" : "bg-broadcast";
   const [mobileSearchOpen, setMobileSearchOpen] = React.useState(false);
+  const navSlotRef = React.useRef<HTMLDivElement | null>(null);
+  const [navMaxHeight, setNavMaxHeight] = React.useState<number | undefined>(
+    undefined,
+  );
+
+  React.useLayoutEffect(() => {
+    const el = navSlotRef.current;
+    if (!el) return;
+    // Account for the nav card's vertical padding (p-2 = 16px).
+    const update = () => setNavMaxHeight(Math.max(0, el.clientHeight - 16));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const ease = [0.32, 0.72, 0, 1] as const;
   const showSearch = onSearchChange !== undefined;
@@ -72,14 +88,28 @@ export function AppShell({
           className="hidden h-full shrink-0 flex-col overflow-clip py-5 pl-5 md:flex"
         >
           <div className="pl-1">
-            <ObeliskWordmark compact={rail} subtitle={logoSubtitle} />
+            <ObeliskWordmark
+              compact={rail}
+              subtitle={logoSubtitle}
+              indicatorClassName={logoIndicatorClass}
+            />
           </div>
 
-          <div className="mt-6 w-full rounded-[28px] bg-card p-2 shadow-rb-2">
-            <ConsoleNavList items={CONSOLE_NAV} active={active} compact={rail} />
+          <div
+            ref={navSlotRef}
+            className="my-5 flex min-h-0 w-full flex-1 flex-col"
+          >
+            <div className="w-full rounded-[28px] bg-card p-2 shadow-rb-2">
+              <ConsoleNavList
+                items={CONSOLE_NAV}
+                active={active}
+                compact={rail}
+                maxHeight={navMaxHeight}
+              />
+            </div>
           </div>
 
-          <SidebarFooter rail={rail} />
+          <SidebarFooter rail={rail} className="mt-0 shrink-0" />
         </motion.aside>
 
         {/* Mobile navigation drawer */}
@@ -88,7 +118,10 @@ export function AppShell({
             <SheetHeader className="border-none px-5 pb-2 pt-6">
               <SheetTitle className="sr-only">Navigation</SheetTitle>
               <Link href="/overview" onClick={closeMobileNav} className="inline-flex">
-                <ObeliskWordmark subtitle={logoSubtitle} />
+                <ObeliskWordmark
+                  subtitle={logoSubtitle}
+                  indicatorClassName={logoIndicatorClass}
+                />
               </Link>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">

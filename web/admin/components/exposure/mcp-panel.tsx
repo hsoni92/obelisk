@@ -6,6 +6,7 @@ import { GatewayCardSkeleton } from "@/components/skeletons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CardHeading } from "@/components/ui/card";
+import { StatusDot } from "@/components/ui/status-dot";
 import { Switch } from "@/components/ui/switch";
 import {
   rtkErrorMessage,
@@ -114,10 +115,21 @@ export function MCPPanel({ onBusy }: { onBusy: (key: string | null) => void }) {
   const ready = enabled && tokenConfigured;
   const tools = config?.runtime.tools ?? [];
   const status = !enabled
-    ? { label: "Off", variant: "default" as const }
+    ? { label: "Off", dot: <StatusDot tone="idle" className="size-1.5" /> }
     : ready
-      ? { label: "Live", variant: "success" as const }
-      : { label: "Needs token", variant: "warning" as const };
+      ? {
+          label: "Live",
+          dot: (
+            <span
+              aria-hidden
+              className="inline-block size-2 shrink-0 rounded-full bg-broadcast shadow-[0_0_0_3px_color-mix(in_srgb,var(--broadcast)_24%,transparent)]"
+            />
+          ),
+        }
+      : {
+          label: "Needs token",
+          dot: <StatusDot tone="warn" pulse className="size-1.5" />,
+        };
 
   return (
     <section
@@ -126,10 +138,18 @@ export function MCPPanel({ onBusy }: { onBusy: (key: string | null) => void }) {
     >
       <CardHeading
         icon={Plug}
-        tone={!enabled ? "neutral" : ready ? "green" : "amber"}
+        tone="neutral"
         title="MCP gateway"
         description="One MCP endpoint for your editors and agents — web search and mail"
-        badge={<Badge variant={status.variant}>{status.label}</Badge>}
+        badge={
+          <span
+            role="status"
+            className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground"
+          >
+            {status.dot}
+            <span>{status.label}</span>
+          </span>
+        }
         actions={
           <Switch
             aria-label="Enable MCP gateway"

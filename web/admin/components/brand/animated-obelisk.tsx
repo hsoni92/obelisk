@@ -17,7 +17,7 @@ type Props = {
   assemble?: boolean;
   /** Follow the pointer with a subtle 3D tilt. */
   tilt?: boolean;
-  /** Soft lime glow behind the mark. */
+  /** Soft neutral glow behind the mark. */
   halo?: boolean;
   /** Hide from assistive tech when a label sits next to it. */
   decorative?: boolean;
@@ -95,7 +95,7 @@ export function AnimatedObeliskMark({
           className="pointer-events-none absolute -inset-[18%] rounded-full blur-3xl"
           style={{
             background:
-              "radial-gradient(closest-side, rgb(215 242 73 / 0.5), rgb(215 242 73 / 0.12) 55%, transparent 75%)",
+              "radial-gradient(closest-side, color-mix(in srgb, var(--foreground) 20%, transparent), color-mix(in srgb, var(--foreground) 6%, transparent) 55%, transparent 75%)",
           }}
           animate={play ? { opacity: [0.55, 0.95, 0.55], scale: [1, 1.07, 1] } : undefined}
           transition={{ duration: 5.2, repeat: Infinity, ease: "easeInOut" }}
@@ -118,60 +118,60 @@ export function AnimatedObeliskMark({
         >
           <defs>
             <linearGradient id={id("leftDark")} x1="0.3" y1="0" x2="0.7" y2="1">
-              <stop offset="0" stopColor="#6f9480" />
-              <stop offset="0.5" stopColor="#456352" />
-              <stop offset="1" stopColor="#18261d" />
+              <stop offset="0" stopColor="#71717a" />
+              <stop offset="0.5" stopColor="#52525b" />
+              <stop offset="1" stopColor="#27272a" />
             </linearGradient>
             <linearGradient id={id("leftBevel")} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#b4cdbb" />
-              <stop offset="0.55" stopColor="#7fa08c" />
-              <stop offset="1" stopColor="#3b5546" />
+              <stop offset="0" stopColor="#d4d4d8" />
+              <stop offset="0.55" stopColor="#a1a1aa" />
+              <stop offset="1" stopColor="#52525b" />
             </linearGradient>
             <linearGradient id={id("centerLeft")} x1="0.5" y1="0" x2="0.2" y2="1">
-              <stop offset="0" stopColor="#8fb09b" />
-              <stop offset="0.38" stopColor="#4d6b5a" />
-              <stop offset="0.78" stopColor="#2b4335" />
-              <stop offset="1" stopColor="#142019" />
+              <stop offset="0" stopColor="#a1a1aa" />
+              <stop offset="0.38" stopColor="#52525b" />
+              <stop offset="0.78" stopColor="#3f3f46" />
+              <stop offset="1" stopColor="#18181b" />
             </linearGradient>
             <linearGradient id={id("centerRight")} x1="0.2" y1="0" x2="0.8" y2="1">
-              <stop offset="0" stopColor="#eafa78" />
-              <stop offset="0.4" stopColor="#d7f249" />
-              <stop offset="1" stopColor="#9fbf26" />
+              <stop offset="0" stopColor="#f4f4f5" />
+              <stop offset="0.4" stopColor="#e4e4e7" />
+              <stop offset="1" stopColor="#a1a1aa" />
             </linearGradient>
             <linearGradient id={id("centerHighlight")} x1="0.2" y1="0" x2="0.8" y2="1">
-              <stop offset="0" stopColor="#f8fdb0" />
-              <stop offset="0.6" stopColor="#f0fba8" />
-              <stop offset="1" stopColor="#dcf55a" />
+              <stop offset="0" stopColor="#ffffff" />
+              <stop offset="0.6" stopColor="#f4f4f5" />
+              <stop offset="1" stopColor="#e4e4e7" />
             </linearGradient>
             <linearGradient id={id("centerBand")} x1="1" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#e6f97a" />
-              <stop offset="1" stopColor="#b5d530" />
+              <stop offset="0" stopColor="#f4f4f5" />
+              <stop offset="1" stopColor="#b4b4bc" />
             </linearGradient>
             <linearGradient id={id("rightSide")} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#5f8370" />
-              <stop offset="0.55" stopColor="#3a5546" />
-              <stop offset="1" stopColor="#16231b" />
+              <stop offset="0" stopColor="#71717a" />
+              <stop offset="0.55" stopColor="#3f3f46" />
+              <stop offset="1" stopColor="#18181b" />
             </linearGradient>
             <linearGradient id={id("barTop")} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stopColor="#f2fc9a" />
-              <stop offset="1" stopColor="#d7f249" />
+              <stop offset="0" stopColor="#fafafa" />
+              <stop offset="1" stopColor="#d4d4d8" />
             </linearGradient>
             <linearGradient id={id("barMid")} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stopColor="#c9e748" />
-              <stop offset="1" stopColor="#8fb92f" />
+              <stop offset="0" stopColor="#d4d4d8" />
+              <stop offset="1" stopColor="#9ca3af" />
             </linearGradient>
             <linearGradient id={id("barLow")} x1="0" y1="0" x2="0.6" y2="1">
-              <stop offset="0" stopColor="#6f9480" />
-              <stop offset="1" stopColor="#2f4a3a" />
+              <stop offset="0" stopColor="#71717a" />
+              <stop offset="1" stopColor="#3f3f46" />
             </linearGradient>
             <linearGradient id={id("baseLeft")} x1="0.7" y1="0" x2="0.2" y2="1">
-              <stop offset="0" stopColor="#34503f" />
-              <stop offset="1" stopColor="#121c15" />
+              <stop offset="0" stopColor="#3f3f46" />
+              <stop offset="1" stopColor="#18181b" />
             </linearGradient>
             <linearGradient id={id("baseRight")} x1="0.2" y1="0" x2="0.8" y2="1">
-              <stop offset="0" stopColor="#e9f98a" />
-              <stop offset="0.5" stopColor="#bfe03a" />
-              <stop offset="1" stopColor="#6f9a2a" />
+              <stop offset="0" stopColor="#f4f4f5" />
+              <stop offset="0.5" stopColor="#d4d4d8" />
+              <stop offset="1" stopColor="#71717a" />
             </linearGradient>
             {/* Moving highlight: a soft diagonal band of light. */}
             <linearGradient id={id("sheen")} x1="0" y1="0" x2="1" y2="0">
@@ -270,7 +270,7 @@ export function AnimatedObeliskMark({
             <motion.path
               d="M81 184 L93 48 L124.5 11.5 L156.5 48 L168 184"
               fill="none"
-              stroke="#f8fdb0"
+              stroke="#f4f4f5"
               strokeWidth="1.8"
               strokeLinecap="round"
               strokeLinejoin="round"

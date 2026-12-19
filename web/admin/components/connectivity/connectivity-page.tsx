@@ -6,7 +6,7 @@ import { GatewayPeeringPanel } from "@/components/connectivity/gateway-peering-p
 /** Peering setup, then the live peer list on a gateway. */
 export function ConnectivityPage() {
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-4">
       <GatewayPeeringPanel />
       <GatewayPeerView />
     </div>

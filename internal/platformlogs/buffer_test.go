@@ -46,3 +46,35 @@ func TestHandlerCapturesAttrsAndComponent(t *testing.T) {
 		t.Fatalf("expected attr key, got %+v", recs[0].Attrs)
 	}
 }
+
+func TestBufferQueryPageBeforeID(t *testing.T) {
+	b := NewBuffer(10)
+	t0 := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < 5; i++ {
+		b.Append(Record{At: t0.Add(time.Duration(i) * time.Second), Level: "INFO", Component: "controller", Message: "msg"})
+	}
+
+	page1, more1 := b.QueryPage(QueryFilter{Limit: 2})
+	if len(page1) != 2 || !more1 {
+		t.Fatalf("page1: got len=%d more=%v, want len=2 more=true", len(page1), more1)
+	}
+	if page1[0].ID != 5 || page1[1].ID != 4 {
+		t.Fatalf("unexpected page1 IDs: %d, %d", page1[0].ID, page1[1].ID)
+	}
+
+	page2, more2 := b.QueryPage(QueryFilter{Limit: 2, BeforeID: page1[1].ID})
+	if len(page2) != 2 || !more2 {
+		t.Fatalf("page2: got len=%d more=%v, want len=2 more=true", len(page2), more2)
+	}
+	if page2[0].ID != 3 || page2[1].ID != 2 {
+		t.Fatalf("unexpected page2 IDs: %d, %d", page2[0].ID, page2[1].ID)
+	}
+
+	page3, more3 := b.QueryPage(QueryFilter{Limit: 2, BeforeID: page2[1].ID})
+	if len(page3) != 1 || more3 {
+		t.Fatalf("page3: got len=%d more=%v, want len=1 more=false", len(page3), more3)
+	}
+	if page3[0].ID != 1 {
+		t.Fatalf("unexpected page3 ID: %d", page3[0].ID)
+	}
+}

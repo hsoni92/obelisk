@@ -29,6 +29,7 @@ type QueryFilter struct {
 	Search     string
 	Since      time.Time
 	Until      time.Time
+	BeforeID   uint64
 	Limit      int
 }
 
@@ -119,6 +120,13 @@ func (b *Buffer) Components() []string {
 
 // Query returns matching records ordered newest-first.
 func (b *Buffer) Query(f QueryFilter) []Record {
+	records, _ := b.QueryPage(f)
+	return records
+}
+
+// QueryPage returns matching records ordered newest-first and whether at least
+// one older matching record exists beyond Limit.
+func (b *Buffer) QueryPage(f QueryFilter) ([]Record, bool) {
 	limit := f.Limit
 	if limit <= 0 || limit > 1000 {
 		limit = 200
@@ -131,8 +139,12 @@ func (b *Buffer) Query(f QueryFilter) []Record {
 	defer b.mu.RUnlock()
 
 	out := make([]Record, 0, min(limit, b.count))
+	hasMore := false
 	for i := b.count - 1; i >= 0; i-- {
 		rec := b.ring[(b.head+i)%b.capacity]
+		if f.BeforeID > 0 && rec.ID >= f.BeforeID {
+			continue
+		}
 		if !f.Since.IsZero() && rec.At.Before(f.Since) {
 			continue
 		}
@@ -152,12 +164,13 @@ func (b *Buffer) Query(f QueryFilter) []Record {
 		if search != "" && !matchesSearch(rec, search) {
 			continue
 		}
-		out = append(out, rec)
 		if len(out) >= limit {
+			hasMore = true
 			break
 		}
+		out = append(out, rec)
 	}
-	return out
+	return out, hasMore
 }
 
 // Subscribe registers a live stream channel and returns an unsubscribe func.

@@ -59,6 +59,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   Boxes,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
   EllipsisVertical,
   FolderKanban,
   Globe,
@@ -66,11 +70,14 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Terminal,
   Trash2,
+  X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { copyToClipboard } from "@/lib/copy-to-clipboard";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 function instanceRef(type: string, id: string) {
   return `${type}/${id}`;
@@ -120,6 +127,8 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [accessId, setAccessId] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
   const prevCreateSignal = useRef(0);
   useEffect(() => {
@@ -440,16 +449,52 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
     }
   }
 
+  function toggleRow(id: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  const filteredProjects = useMemo(() => {
+    const list = projects ?? [];
+    const q = filter.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((p) => {
+      if (p.name.toLowerCase().includes(q)) return true;
+      if (p.id.toLowerCase().includes(q)) return true;
+      return (p.instance_ids ?? []).some((ref) =>
+        formatMemberRef(ref).toLowerCase().includes(q),
+      );
+    });
+  }, [projects, filter]);
+
   return (
     <div className="space-y-4">
       {isLoading ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-36 rounded-xl" />
-          ))}
+        <div className="overflow-hidden rounded-2xl border border-border bg-card">
+          <div className="border-b border-border/60 px-4 py-3">
+            <Skeleton className="h-8 w-56 rounded-lg" />
+          </div>
+          <div className="divide-y divide-border/60">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center gap-4 px-4 py-3.5">
+                <Skeleton className="size-8 rounded-lg" />
+                <div className="flex-1 space-y-1.5">
+                  <Skeleton className="h-4 w-36" />
+                  <Skeleton className="h-3 w-48" />
+                </div>
+                <Skeleton className="hidden h-5 w-32 rounded-full sm:block" />
+                <Skeleton className="hidden h-4 w-16 md:block" />
+                <Skeleton className="h-7 w-20 rounded-full" />
+              </div>
+            ))}
+          </div>
         </div>
       ) : (projects?.length ?? 0) === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border bg-muted/20 px-6 py-12 text-center">
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-muted/20 px-6 py-12 text-center">
           <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary">
             <FolderKanban className="size-5" aria-hidden />
           </span>
@@ -472,17 +517,89 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
           </Button>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {projects!.map((p) => (
-            <ProjectCard
-              key={p.id}
-              project={p}
-              busy={busy}
-              onEdit={() => openEdit(p)}
-              onAccess={() => setAccessId(p.id)}
-              onDelete={() => confirmRemove(p)}
-            />
-          ))}
+        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+          {/* Compact table toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/60 px-4 py-2.5">
+            <div className="relative min-w-[200px] flex-1 max-w-xs">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <Input
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Filter projects or members…"
+                className="h-8 rounded-lg pl-8 pr-8 text-xs"
+                aria-label="Filter projects"
+              />
+              {filter ? (
+                <button
+                  type="button"
+                  onClick={() => setFilter("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  aria-label="Clear filter"
+                >
+                  <X className="size-3.5" aria-hidden />
+                </button>
+              ) : null}
+            </div>
+            <span className="text-metadata tabular-nums text-muted-foreground">
+              {filteredProjects.length}{" "}
+              {filteredProjects.length === 1 ? "project" : "projects"}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-border/60 bg-muted/35 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  <th scope="col" className="w-9 py-2.5 pl-3 pr-1">
+                    <span className="sr-only">Expand</span>
+                  </th>
+                  <th scope="col" className="py-2.5 pr-4">
+                    Project
+                  </th>
+                  <th scope="col" className="py-2.5 pr-4">
+                    Members
+                  </th>
+                  <th scope="col" className="hidden py-2.5 pr-4 lg:table-cell">
+                    Scope
+                  </th>
+                  <th scope="col" className="py-2.5 pr-4">
+                    Discovery
+                  </th>
+                  <th scope="col" className="py-2.5 pl-2 pr-4 text-right">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {filteredProjects.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="px-4 py-10 text-center text-metadata text-muted-foreground"
+                    >
+                      No projects match &ldquo;{filter}&rdquo;.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredProjects.map((p) => (
+                    <ProjectTableRow
+                      key={p.id}
+                      project={p}
+                      busy={busy}
+                      expanded={expandedIds.has(p.id)}
+                      onToggle={() => toggleRow(p.id)}
+                      onEdit={() => openEdit(p)}
+                      onAccess={() => setAccessId(p.id)}
+                      onDelete={() => confirmRemove(p)}
+                    />
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -668,7 +785,7 @@ curl -sS \\
   );
 }
 
-const MAX_CHIPS = 4;
+const MAX_TYPE_CHIPS = 3;
 
 function memberKind(ref: string): { label: string; icon: LucideIcon } {
   if (isExposureMemberRef(ref)) return { label: "gateway", icon: Globe };
@@ -676,22 +793,25 @@ function memberKind(ref: string): { label: string; icon: LucideIcon } {
   return { label: type, icon: Boxes };
 }
 
-function ProjectCard({
+function ProjectTableRow({
   project: p,
   busy,
+  expanded,
+  onToggle,
   onEdit,
   onAccess,
   onDelete,
 }: {
   project: ProjectView;
   busy: boolean;
+  expanded: boolean;
+  onToggle: () => void;
   onEdit: () => void;
   onAccess: () => void;
   onDelete: () => void;
 }) {
+  const [copiedId, setCopiedId] = useState(false);
   const members = useMemo(() => p.instance_ids ?? [], [p.instance_ids]);
-  const shown = members.slice(0, MAX_CHIPS);
-  const extra = members.length - shown.length;
   const hasDiscovery = p.discovery_enabled && !!p.discovery_url;
 
   const kinds = useMemo(() => {
@@ -704,180 +824,264 @@ function ProjectCard({
     return [...m.entries()].sort((a, b) => b[1].n - a[1].n);
   }, [members]);
 
-  const dbCount = Object.values(p.instance_databases ?? {}).reduce((a, d) => a + d.length, 0);
+  const shownKinds = kinds.slice(0, MAX_TYPE_CHIPS);
+  const extraKinds = kinds.length - shownKinds.length;
+
+  const dbCount = Object.values(p.instance_databases ?? {}).reduce(
+    (a, d) => a + d.length,
+    0,
+  );
+  const tenantCount = Object.values(p.instance_log_tenants ?? {}).reduce(
+    (a, t) => a + t.length,
+    0,
+  );
+
+  const scopeParts: string[] = [];
+  if (dbCount > 0) scopeParts.push(`${dbCount} DB${dbCount === 1 ? "" : "s"}`);
+  if (tenantCount > 0) {
+    scopeParts.push(`${tenantCount} tenant${tenantCount === 1 ? "" : "s"}`);
+  }
+  const scopeLabel =
+    members.length === 0 ? "—" : scopeParts.length > 0 ? scopeParts.join(" · ") : "All";
+
+  const memberTitle = members.map(formatMemberRef).join(", ");
+
+  async function onCopyId() {
+    try {
+      await copyToClipboard(p.id);
+      setCopiedId(true);
+      toast.success("Project ID copied");
+      window.setTimeout(() => setCopiedId(false), 1500);
+    } catch {
+      toast.error("Could not copy to clipboard");
+    }
+  }
 
   return (
-    <article
-      className={cn(
-        "group relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-sm transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:shadow-rb-2",
-        hasDiscovery
-          ? "border-secondary/30 hover:border-secondary/60"
-          : "border-border/70 hover:border-border",
-      )}
-    >
-      {/* Accent rail */}
-      <span
-        aria-hidden
+    <Fragment>
+      <tr
         className={cn(
-          "absolute inset-x-0 top-0 h-1",
-          hasDiscovery
-            ? "bg-gradient-to-r from-secondary via-secondary/70 to-secondary/20"
-            : "bg-gradient-to-r from-border to-transparent",
-        )}
-      />
-      <div
-        className={cn(
-          "flex items-start gap-3.5 bg-gradient-to-b px-5 pb-4 pt-6 to-transparent",
-          hasDiscovery ? "from-secondary/10" : "from-muted/60",
+          "group transition-colors hover:bg-muted/35",
+          expanded && "bg-muted/25",
         )}
       >
-        <span
-          className={cn(
-            "grid size-11 shrink-0 place-items-center rounded-xl shadow-sm ring-1 ring-inset",
-            hasDiscovery
-              ? "bg-gradient-to-br from-secondary to-secondary/80 text-secondary-foreground ring-white/20"
-              : "bg-muted text-muted-foreground ring-border",
-          )}
-        >
-          <FolderKanban className="size-5" aria-hidden />
-        </span>
-        <div className="min-w-0 flex-1">
+        <td className="py-3 pl-3 pr-1 align-middle">
           <button
             type="button"
-            onClick={onEdit}
-            className="block max-w-full truncate rounded-sm text-left text-[15px] font-semibold leading-tight tracking-tight outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-ring"
-            title="Edit project"
+            onClick={onToggle}
+            aria-expanded={expanded}
+            aria-label={expanded ? `Collapse ${p.name}` : `Expand ${p.name}`}
+            className="grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {p.name}
+            {expanded ? (
+              <ChevronDown className="size-3.5" aria-hidden />
+            ) : (
+              <ChevronRight className="size-3.5" aria-hidden />
+            )}
           </button>
-          <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
-            {p.id}
-          </span>
-        </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="icon"
-              size="icon"
-              className="-mr-1.5 -mt-1 size-8 shrink-0 shadow-none"
-              aria-label={`Actions for ${p.name}`}
-            >
-              <EllipsisVertical className="size-4" aria-hidden />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem onSelect={onEdit}>
-              <Pencil className="size-4" aria-hidden />
-              Edit members
-            </DropdownMenuItem>
-            {hasDiscovery ? (
-              <DropdownMenuItem onSelect={onAccess}>
-                <KeyRound className="size-4" aria-hidden />
-                Client access
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              disabled={busy}
-              className="text-destructive focus:text-destructive"
-              onSelect={onDelete}
-            >
-              <Trash2 className="size-4" aria-hidden />
-              Delete…
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+        </td>
 
-      <div className="flex flex-1 flex-col gap-4 px-5 pb-5">
-        <div className="grid grid-cols-3 divide-x divide-secondary/15 rounded-xl border border-secondary/15 bg-secondary/[0.06] py-3">
-          <Stat value={members.length} label={members.length === 1 ? "Member" : "Members"} />
-          <Stat value={kinds.length} label={kinds.length === 1 ? "Type" : "Types"} />
-          <Stat value={dbCount || "All"} label="Databases" />
-        </div>
-
-        {kinds.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
-            {kinds.map(([label, { icon: Icon, n }]) => (
-              <span
-                key={label}
-                className="inline-flex items-center gap-1 rounded-full bg-secondary/10 px-2.5 py-0.5 text-[11px] font-medium text-foreground/85 ring-1 ring-inset ring-secondary/20"
-              >
-                <Icon className="size-3 text-secondary" aria-hidden />
-                {label}
-                <span className="text-muted-foreground">×{n}</span>
-              </span>
-            ))}
-          </div>
-        ) : null}
-
-        <div className="flex min-h-6 flex-wrap items-center gap-1.5">
-          {members.length === 0 ? (
-            <span className="text-xs text-muted-foreground">No members yet — edit to add services.</span>
-          ) : (
-            <>
-              {shown.map((m) => (
-                <span
-                  key={m}
-                  className="max-w-full truncate rounded-md bg-muted/70 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground/75"
-                  title={formatMemberRef(m)}
-                >
-                  {formatMemberRef(m)}
-                </span>
-              ))}
-              {extra > 0 ? (
-                <span className="rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                  +{extra} more
-                </span>
-              ) : null}
-            </>
-          )}
-        </div>
-
-        <footer className="mt-auto flex items-center justify-between gap-2 border-t border-border/60 pt-3">
-          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+        <td className="py-3 pr-4 align-middle">
+          <div className="flex min-w-0 items-center gap-3">
             <span
               className={cn(
-                "size-1.5 rounded-full",
+                "grid size-8 shrink-0 place-items-center rounded-lg ring-1 ring-inset",
+                hasDiscovery
+                  ? "bg-secondary/12 text-secondary ring-secondary/25"
+                  : "bg-muted text-muted-foreground ring-border",
+              )}
+            >
+              <FolderKanban className="size-4" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <button
+                type="button"
+                onClick={onEdit}
+                className="block max-w-[14rem] truncate rounded-sm text-left text-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring sm:max-w-[18rem]"
+                title={`Edit ${p.name}`}
+              >
+                {p.name}
+              </button>
+              <button
+                type="button"
+                onClick={() => void onCopyId()}
+                title="Copy project ID"
+                className="mt-0.5 inline-flex max-w-[14rem] items-center gap-1 rounded-sm font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground sm:max-w-[18rem]"
+              >
+                <span className="truncate">{p.id}</span>
+                {copiedId ? (
+                  <Check className="size-3 shrink-0 text-success" aria-hidden />
+                ) : (
+                  <Copy
+                    className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70"
+                    aria-hidden
+                  />
+                )}
+              </button>
+            </div>
+          </div>
+        </td>
+
+        <td className="py-3 pr-4 align-middle" title={memberTitle || undefined}>
+          {members.length === 0 ? (
+            <span className="text-metadata text-muted-foreground">None</span>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-0.5 text-metadata font-medium tabular-nums text-foreground">
+                {members.length}
+              </span>
+              {shownKinds.map(([label, { icon: Icon, n }]) => (
+                <span
+                  key={label}
+                  className="inline-flex items-center gap-1 rounded-full bg-muted/70 px-2 py-0.5 text-[11px] text-foreground/85"
+                >
+                  <Icon className="size-3 text-muted-foreground" aria-hidden />
+                  <span>{label}</span>
+                  {n > 1 ? (
+                    <span className="tabular-nums text-muted-foreground">
+                      ×{n}
+                    </span>
+                  ) : null}
+                </span>
+              ))}
+              {extraKinds > 0 ? (
+                <span className="text-[11px] text-muted-foreground">
+                  +{extraKinds}
+                </span>
+              ) : null}
+            </div>
+          )}
+        </td>
+
+        <td className="hidden py-3 pr-4 align-middle text-metadata text-muted-foreground tabular-nums lg:table-cell">
+          {scopeLabel}
+        </td>
+
+        <td className="py-3 pr-4 align-middle">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-metadata text-muted-foreground">
+            <span
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
                 hasDiscovery
                   ? p.discovery_configured
-                    ? "bg-secondary ring-4 ring-secondary/20"
-                    : "bg-amber-500"
+                    ? "bg-success"
+                    : "bg-warning"
                   : "bg-muted-foreground/40",
               )}
               aria-hidden
             />
             {hasDiscovery
               ? p.discovery_configured
-                ? "Discovery live"
-                : "Token not generated"
-              : "Discovery off"}
+                ? "Live"
+                : "Needs token"
+              : "Off"}
           </span>
-          {hasDiscovery ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 gap-1.5 border-secondary/40 px-2.5 text-xs text-secondary hover:bg-secondary/10 hover:text-secondary"
-              onClick={onAccess}
-            >
-              <KeyRound className="size-3.5" aria-hidden />
-              Client access
-            </Button>
-          ) : null}
-        </footer>
-      </div>
-    </article>
-  );
-}
+        </td>
 
-function Stat({ value, label }: { value: number | string; label: string }) {
-  return (
-    <div className="px-3 text-center">
-      <div className="text-xl font-semibold leading-none tabular-nums">{value}</div>
-      <div className="mt-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
-    </div>
+        <td className="py-3 pl-2 pr-4 text-right align-middle">
+          <div className="inline-flex items-center justify-end gap-1.5">
+            {hasDiscovery ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 px-2.5 text-xs"
+                onClick={onAccess}
+              >
+                <KeyRound className="size-3" aria-hidden />
+                <span className="hidden sm:inline">Access</span>
+              </Button>
+            ) : null}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="icon"
+                  size="icon"
+                  className="size-7 shrink-0 shadow-none"
+                  aria-label={`Actions for ${p.name}`}
+                >
+                  <EllipsisVertical className="size-4" aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem onSelect={onEdit}>
+                  <Pencil className="size-4" aria-hidden />
+                  Edit members
+                </DropdownMenuItem>
+                {hasDiscovery ? (
+                  <DropdownMenuItem onSelect={onAccess}>
+                    <KeyRound className="size-4" aria-hidden />
+                    Client access
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={busy}
+                  className="text-destructive focus:text-destructive"
+                  onSelect={onDelete}
+                >
+                  <Trash2 className="size-4" aria-hidden />
+                  Delete…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </td>
+      </tr>
+
+      {expanded ? (
+        <tr className="bg-muted/20">
+          <td />
+          <td colSpan={5} className="py-3 pl-0 pr-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              {members.length === 0 ? (
+                <p className="text-metadata text-muted-foreground">
+                  No members assigned yet.
+                </p>
+              ) : (
+                <ul className="flex flex-wrap gap-1.5">
+                  {members.map((ref) => {
+                    const dbs = p.instance_databases?.[ref];
+                    const tenants = p.instance_log_tenants?.[ref];
+                    const scope = [
+                      ...(dbs?.length ? [`db: ${dbs.join(", ")}`] : []),
+                      ...(tenants?.length
+                        ? [`tenants: ${tenants.join(", ")}`]
+                        : []),
+                    ].join(" · ");
+                    return (
+                      <li
+                        key={ref}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-background px-2 py-1 font-mono text-[11px] text-foreground"
+                        title={scope || undefined}
+                      >
+                        <span>{formatMemberRef(ref)}</span>
+                        {scope ? (
+                          <span className="font-sans text-[10px] text-muted-foreground">
+                            ({scope})
+                          </span>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 shrink-0 gap-1.5 px-2.5 text-xs"
+                onClick={onEdit}
+              >
+                <Pencil className="size-3" aria-hidden />
+                Edit members
+              </Button>
+            </div>
+          </td>
+        </tr>
+      ) : null}
+    </Fragment>
   );
 }
 
