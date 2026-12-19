@@ -175,6 +175,21 @@
   --canvas-lime: #232b12;
 }
 
+[data-accent="cyan"] {
+  --broadcast: var(--cyan);
+  --ring: var(--cyan);
+}
+
+[data-accent="amber"] {
+  --broadcast: var(--amber);
+  --ring: var(--amber);
+}
+
+[data-accent="violet"] {
+  --broadcast: var(--violet);
+  --ring: var(--violet);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
