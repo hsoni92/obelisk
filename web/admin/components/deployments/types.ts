@@ -35,6 +35,7 @@ export interface Deployment {
   ports?: PortMapping[];
   env_vars?: EnvVar[];
   auto_expose: boolean;
+  public_url?: string;
   status: string;
   last_error?: string;
   last_checked_at?: string;

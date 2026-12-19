@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CopyButton } from "@/components/services/copy-button";
 import { Activity, BookOpen, LayoutGrid, RefreshCw, Undo2, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -114,6 +115,21 @@ export function DeploymentSheet({
                     <dd className="mt-0.5 truncate">{v}</dd>
                   </div>
                 ))}
+                <div className="col-span-2">
+                  <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Endpoint</dt>
+                  <dd className="mt-0.5 flex items-center gap-1.5 font-mono text-xs">
+                    {d.public_url ? (
+                      <>
+                        <span className="truncate">{d.public_url}</span>
+                        <CopyButton value={d.public_url} label="Copy endpoint URL" />
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">
+                        {d.auto_expose ? "Pending port mapping" : "Internal only"}
+                      </span>
+                    )}
+                  </dd>
+                </div>
                 <div className="col-span-2">
                   <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Digest</dt>
                   <dd className="mt-0.5 break-all font-mono text-xs">{d.current_digest ?? "—"}</dd>

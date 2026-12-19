@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/credentials"
 	"github.com/hsoni92/obelisk/internal/deployments"
 	"github.com/hsoni92/obelisk/internal/peer"
 	"github.com/hsoni92/obelisk/internal/vault"
@@ -379,6 +382,10 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	baseURL := credentials.DefaultAdminPublicURL(r.Context())
+	for i := range out {
+		out[i].Deployment = withDeploymentPublicURL(baseURL, out[i].Deployment)
+	}
 	writeDeployJSON(w, http.StatusOK, map[string]any{"deployments": out})
 }
 
@@ -395,6 +402,10 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	}
 	if req.Name == "" || req.Image == "" {
 		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "name and image are required"})
+		return
+	}
+	if err := assignAutoHostPorts(mgr.Store.ListDeployments(), req.Ports); err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	created, err := mgr.Store.CreateDeployment(req)
@@ -427,6 +438,7 @@ func (s *Server) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
 		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
 		return
 	}
+	dep = withDeploymentPublicURL(credentials.DefaultAdminPublicURL(r.Context()), dep)
 	rollouts := mgr.Store.ListRolloutEvents(id)
 	writeDeployJSON(w, http.StatusOK, map[string]any{
 		"deployment": dep,
@@ -666,9 +678,13 @@ var defaultOpenAPIProbePaths = []string{
 }
 
 func deploymentBaseURL(d deployments.Deployment) (string, error) {
+	host := strings.TrimSpace(os.Getenv("OBELISK_HOST_IP"))
+	if host == "" {
+		host = "127.0.0.1"
+	}
 	for _, p := range d.Ports {
 		if p.HostPort > 0 {
-			return fmt.Sprintf("http://127.0.0.1:%d", p.HostPort), nil
+			return fmt.Sprintf("http://%s", net.JoinHostPort(host, fmt.Sprintf("%d", p.HostPort))), nil
 		}
 	}
 	return "", errors.New("deployment has no mapped host port")
@@ -743,6 +759,45 @@ func (s *Server) handleGetDeploymentOpenAPI(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+func withDeploymentPublicURL(baseURL string, d deployments.Deployment) deployments.Deployment {
+	if !d.AutoExpose || d.Name == "" || len(d.Ports) == 0 || d.Ports[0].HostPort <= 0 {
+		return d
+	}
+	if baseURL != "" {
+		d.PublicURL = strings.TrimRight(baseURL, "/") + "/apps/" + d.Name
+	} else {
+		d.PublicURL = "/apps/" + d.Name
+	}
+	return d
+}
+
+func (s *Server) handleProxyAppByName(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	name := r.PathValue("name")
+	var matched *deployments.Deployment
+	for _, d := range mgr.Store.ListDeployments() {
+		if strings.EqualFold(d.Name, name) {
+			dCopy := d
+			matched = &dCopy
+			break
+		}
+	}
+	if matched == nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
+		return
+	}
+	if !matched.AutoExpose {
+		writeDeployJSON(w, http.StatusForbidden, map[string]string{"error": "deployment is not exposed"})
+		return
+	}
+	targetPath := "/" + strings.TrimPrefix(r.PathValue("path"), "/")
+	proxyToDeployment(w, r, *matched, targetPath)
+}
+
 func (s *Server) handleProxyDeploymentRequest(w http.ResponseWriter, r *http.Request) {
 	if s.proxyDeploymentToPeerIfRequested(w, r) {
 		return
@@ -757,13 +812,17 @@ func (s *Server) handleProxyDeploymentRequest(w http.ResponseWriter, r *http.Req
 		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
 		return
 	}
+	targetPath := "/" + strings.TrimPrefix(r.PathValue("path"), "/")
+	proxyToDeployment(w, r, d, targetPath)
+}
+
+func proxyToDeployment(w http.ResponseWriter, r *http.Request, d deployments.Deployment, targetPath string) {
 	baseURL, err := deploymentBaseURL(d)
 	if err != nil {
 		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 
-	targetPath := "/" + strings.TrimPrefix(r.PathValue("path"), "/")
 	targetURL := baseURL + targetPath
 	if r.URL.RawQuery != "" {
 		targetURL += "?" + r.URL.RawQuery
@@ -803,4 +862,45 @@ func (s *Server) handleProxyDeploymentRequest(w http.ResponseWriter, r *http.Req
 	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, 10<<20))
+}
+
+func assignAutoHostPorts(existing []deployments.Deployment, ports []deployments.PortMapping) error {
+	used := make(map[int]bool)
+	for _, d := range existing {
+		for _, p := range d.Ports {
+			if p.HostPort > 0 {
+				used[p.HostPort] = true
+			}
+		}
+	}
+	for i := range ports {
+		if ports[i].HostPort > 0 {
+			used[ports[i].HostPort] = true
+			continue
+		}
+		port, err := pickFreeHostPort(used)
+		if err != nil {
+			return err
+		}
+		ports[i].HostPort = port
+		used[port] = true
+	}
+	return nil
+}
+
+func pickFreeHostPort(used map[int]bool) (int, error) {
+	const minPort, maxPort = 20000, 59999
+	for range 64 {
+		candidate := minPort + rand.Intn(maxPort-minPort+1)
+		if used[candidate] {
+			continue
+		}
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", candidate))
+		if err != nil {
+			continue
+		}
+		_ = ln.Close()
+		return candidate, nil
+	}
+	return 0, errors.New("failed to allocate a free host port")
 }

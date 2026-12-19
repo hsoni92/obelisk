@@ -149,7 +149,7 @@ function Wizard({
         if (data.exposed_ports?.length && !portsTouched) {
           const port = String(data.exposed_ports[0]);
           setContainerPort(port);
-          setHostPort(port);
+          setHostPort("");
           setContainerPortFromImage(true);
           setDetected(true);
         }
@@ -168,7 +168,7 @@ function Wizard({
 
   const envCount = useMemo(() => envEntries.filter((e) => e.key.trim()).length, [envEntries]);
 
-  const canNext = [!!image.trim() && !!name.trim(), !!hostPort && !!containerPort, true][step];
+  const canNext = [!!image.trim() && !!name.trim(), !!containerPort, true][step];
 
   const submit = async () => {
     setSubmitting(true);
@@ -184,7 +184,7 @@ function Wizard({
           update_policy: policy,
           health_check_path: health,
           auto_expose: autoExpose,
-          ports: [{ host_port: Number(hostPort), container_port: Number(containerPort) }],
+          ports: [{ host_port: hostPort ? Number(hostPort) : 0, container_port: Number(containerPort) }],
           env_vars: envEntriesToVars(envEntries),
         }),
       });
