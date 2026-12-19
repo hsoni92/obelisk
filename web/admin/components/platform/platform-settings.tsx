@@ -33,12 +33,12 @@ const MODES: {
 const ACCENTS: {
   id: AccentColor;
   label: string;
-  swatchClass: string;
+  swatch: string;
 }[] = [
-  { id: "default", label: "Default", swatchClass: "bg-[#d7f249]" },
-  { id: "cyan", label: "Cyan", swatchClass: "bg-cyan" },
-  { id: "amber", label: "Amber", swatchClass: "bg-amber" },
-  { id: "violet", label: "Violet", swatchClass: "bg-violet" },
+  { id: "default", label: "Default", swatch: "#d7f249" },
+  { id: "cyan", label: "Cyan", swatch: "#5ef2e6" },
+  { id: "amber", label: "Amber", swatch: "#ffd05c" },
+  { id: "violet", label: "Violet", swatch: "#c8a8ff" },
 ];
 
 const PLATFORM_TABS = [
@@ -205,7 +205,8 @@ export function PlatformSettings() {
                       >
                         <span
                           aria-hidden
-                          className={cn("size-4 shrink-0 rounded-full border border-black/10 dark:border-white/15", item.swatchClass)}
+                          style={{ backgroundColor: item.swatch }}
+                          className="size-4 shrink-0 rounded-full border border-black/15 dark:border-white/20"
                         />
                         <span className="text-[13px] font-medium text-foreground">
                           {item.label}
