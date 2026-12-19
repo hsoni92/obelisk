@@ -1,6 +1,7 @@
 "use client";
 
 import { ObeliskWordmark } from "@/components/brand/obelisk-logo";
+import { usePeerUIContext } from "@/lib/peer-context";
 import { ConsoleNavList } from "@/components/layout/console-nav-list";
 import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { SidebarFooter } from "@/components/layout/sidebar-footer";
@@ -43,6 +44,12 @@ export function AppShell({
   const isMobile = useIsMobile();
   const [rail, setRail] = React.useState(defaultRail);
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
+  const { isPeerUI, peerId } = usePeerUIContext();
+  const logoSubtitle = isPeerUI
+    ? peerId
+      ? `Peer admin · ${peerId}`
+      : "Peer admin console"
+    : "Admin console";
   const [mobileSearchOpen, setMobileSearchOpen] = React.useState(false);
 
   const ease = [0.32, 0.72, 0, 1] as const;
@@ -65,7 +72,7 @@ export function AppShell({
           className="hidden h-full shrink-0 flex-col overflow-clip py-5 pl-5 md:flex"
         >
           <div className="pl-1">
-            <ObeliskWordmark compact={rail} />
+            <ObeliskWordmark compact={rail} subtitle={logoSubtitle} />
           </div>
 
           <div className="mt-6 w-full rounded-[28px] bg-card p-2 shadow-rb-2">
@@ -81,7 +88,7 @@ export function AppShell({
             <SheetHeader className="border-none px-5 pb-2 pt-6">
               <SheetTitle className="sr-only">Navigation</SheetTitle>
               <Link href="/overview" onClick={closeMobileNav} className="inline-flex">
-                <ObeliskWordmark />
+                <ObeliskWordmark subtitle={logoSubtitle} />
               </Link>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">
