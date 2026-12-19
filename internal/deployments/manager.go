@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -56,11 +57,18 @@ func NewManager(store *Store, registry *RegistryClient, docker DockerRunner, sec
 	return m
 }
 
+func probeHost() string {
+	if h := os.Getenv("OBELISK_HOST_IP"); h != "" {
+		return h
+	}
+	return "127.0.0.1"
+}
+
 func probeHealthOnce(ctx context.Context, hostPort int, healthPath string) error {
 	if hostPort <= 0 {
 		return nil
 	}
-	addr := fmt.Sprintf("127.0.0.1:%d", hostPort)
+	addr := net.JoinHostPort(probeHost(), fmt.Sprintf("%d", hostPort))
 	if healthPath != "" {
 		path := healthPath
 		if !strings.HasPrefix(path, "/") {
@@ -92,7 +100,7 @@ func defaultHealthCheck(ctx context.Context, hostPort int, healthPath string) er
 	if hostPort <= 0 {
 		return nil
 	}
-	addr := fmt.Sprintf("127.0.0.1:%d", hostPort)
+	addr := net.JoinHostPort(probeHost(), fmt.Sprintf("%d", hostPort))
 	deadline := time.Now().Add(15 * time.Second)
 
 	for time.Now().Before(deadline) {
@@ -116,7 +124,7 @@ func (m *Manager) waitForStagedHealth(ctx context.Context, containerID string, h
 	if hostPort <= 0 {
 		return nil
 	}
-	addr := fmt.Sprintf("127.0.0.1:%d", hostPort)
+	addr := net.JoinHostPort(probeHost(), fmt.Sprintf("%d", hostPort))
 	deadline := time.Now().Add(15 * time.Second)
 
 	for time.Now().Before(deadline) {
