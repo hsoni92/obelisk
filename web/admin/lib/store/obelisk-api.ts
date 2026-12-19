@@ -32,21 +32,25 @@ import type {
   UpdateStatus,
   UpdateApply,
 } from "@/lib/types";
-import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import { createApi, fetchBaseQuery, retry } from "@reduxjs/toolkit/query/react";
 import { obeliskApiBaseUrl } from "./api-base";
 
 const POLL_MS = 3000;
 
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl: obeliskApiBaseUrl,
+  credentials: "include",
+  prepareHeaders: (headers) => {
+    headers.set("Accept", "application/json");
+    return headers;
+  },
+});
+
+const baseQueryWithRetry = retry(rawBaseQuery, { maxRetries: 2 });
+
 export const obeliskApi = createApi({
   reducerPath: "obeliskApi",
-  baseQuery: fetchBaseQuery({
-    baseUrl: obeliskApiBaseUrl,
-    credentials: "include",
-    prepareHeaders: (headers) => {
-      headers.set("Accept", "application/json");
-      return headers;
-    },
-  }),
+  baseQuery: baseQueryWithRetry,
   tagTypes: ["Status", "Connections", "BackupTarget", "BackupConfig", "BackupLineage", "BackupCatalog", "Overview", "OpenRouter", "Mail", "MCP", "Vault", "Blueprint", "Restore", "Projects", "Tailscale", "Deployment", "Federation", "Instances"],
   endpoints: (builder) => ({
     getStatus: builder.query<StatusResponse, void>({

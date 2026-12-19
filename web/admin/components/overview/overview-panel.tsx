@@ -78,7 +78,7 @@ export function OverviewPanel({
   onOpenDR: () => void;
 }) {
   const [hours, setHours] = useState(6);
-  const { data, error, isLoading, isFetching, fulfilledTimeStamp } =
+  const { data, error, isLoading, isFetching, fulfilledTimeStamp, refetch } =
     useGetOverviewQuery({ hours }, overviewPollOptions);
 
   useEffect(() => {
@@ -121,11 +121,16 @@ export function OverviewPanel({
 
   if (isLoading) return <OverviewSkeleton />;
 
-  if (error) {
+  if (error && !data) {
     return (
-      <p className="text-sm text-muted-foreground">
-        Overview data is temporarily unavailable.
-      </p>
+      <div className="flex items-center gap-3">
+        <p className="text-sm text-muted-foreground">
+          Overview data is temporarily unavailable.
+        </p>
+        <Button variant="outline" size="sm" onClick={() => refetch()}>
+          Retry
+        </Button>
+      </div>
     );
   }
 
