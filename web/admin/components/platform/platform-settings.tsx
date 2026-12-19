@@ -5,10 +5,14 @@ import { SoftwareUpdatePanel } from "@/components/platform/software-update-panel
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
+  readAccent,
   readTheme,
+  setAccent,
   setTheme,
+  subscribeAccent,
   subscribeTheme,
   systemPrefersDark,
+  type AccentColor,
   type ThemeMode,
 } from "@/lib/theme";
 import { Download, GitBranch, Monitor, Moon, Palette, Sun, type LucideIcon } from "lucide-react";
@@ -24,6 +28,17 @@ const MODES: {
   { id: "light", label: "Light", hint: "Warm paper background", icon: Sun },
   { id: "dark", label: "Dark", hint: "Night palette", icon: Moon },
   { id: "system", label: "System", hint: "Match this device", icon: Monitor },
+];
+
+const ACCENTS: {
+  id: AccentColor;
+  label: string;
+  swatchClass: string;
+}[] = [
+  { id: "default", label: "Default", swatchClass: "bg-[#d7f249]" },
+  { id: "cyan", label: "Cyan", swatchClass: "bg-cyan" },
+  { id: "amber", label: "Amber", swatchClass: "bg-amber" },
+  { id: "violet", label: "Violet", swatchClass: "bg-violet" },
 ];
 
 const PLATFORM_TABS = [
@@ -62,6 +77,7 @@ export function PlatformSettings() {
     () => false,
   );
   const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "light" as const);
+  const accent = useSyncExternalStore(subscribeAccent, readAccent, () => "default" as const);
   const systemDark = useSyncExternalStore(
     subscribeSystem,
     systemPrefersDark,
@@ -157,6 +173,41 @@ export function PlatformSettings() {
                         </span>
                         <span className="mt-0.5 block px-0.5 text-[11px] leading-4 text-muted-foreground">
                           {mode.hint}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-4 rounded-xl border border-border bg-card p-4 shadow-rb-2">
+                <p className="text-section-title">Accent color</p>
+                <p className="mt-0.5 text-metadata text-muted-foreground">
+                  Highlight color for active controls and indicators.
+                </p>
+
+                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {ACCENTS.map((item) => {
+                    const selected = accent === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setAccent(item.id)}
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-xl border bg-background px-3 py-2.5 text-left transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          selected
+                            ? "border-broadcast ring-1 ring-broadcast"
+                            : "border-border",
+                        )}
+                      >
+                        <span
+                          aria-hidden
+                          className={cn("size-4 shrink-0 rounded-full border border-black/10 dark:border-white/15", item.swatchClass)}
+                        />
+                        <span className="text-[13px] font-medium text-foreground">
+                          {item.label}
                         </span>
                       </button>
                     );
