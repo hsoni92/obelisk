@@ -7,6 +7,16 @@ import {
   useGetStatusQuery,
   useLogoutGitHubMutation,
 } from "@/lib/api";
+import { useGetConnectivityQuery } from "@/lib/store/obelisk-api";
+import { usePeerUIContext } from "@/lib/peer-context";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { forgetPassphrase } from "@/lib/blueprint-storage";
 import { relativeTime } from "@/lib/overview-series";
 import { toast } from "@/lib/toast";
@@ -14,7 +24,16 @@ import { cn } from "@/lib/utils";
 import { AnimatePresence, motion } from "framer-motion";
 import { GITHUB_SHORT_LABEL, STATE_META } from "@/components/blueprint/github-health-shared";
 import { StatusDot, type StatusTone } from "@/components/ui/status-dot";
-import { Fingerprint, Loader2, LogOut, Server } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronDown,
+  Fingerprint,
+  Loader2,
+  LogOut,
+  Network,
+  Server,
+} from "lucide-react";
 import { CopyableId } from "@/components/ui/copyable-id";
 import { InstallAppButton } from "@/components/pwa/install-app-button";
 import { useRouter } from "next/navigation";
@@ -98,6 +117,17 @@ export function SidebarFooter({
 }) {
   const { data, tone, label, profile, machineId } = useSidebarStatus();
   const { signOut, busy } = useSignOut();
+  const { isPeerUI, peerId: proxiedPeerId } = usePeerUIContext();
+  const { data: connectivity } = useGetConnectivityQuery(undefined, {
+    pollingInterval: 15000,
+    skip: isPeerUI,
+  });
+  const admittedPeers = connectivity?.peers ?? [];
+  const showSwitcher = isPeerUI || admittedPeers.length > 0;
+
+  const cardSurfaceClass = isPeerUI
+    ? "bg-cyan text-white dark:bg-cyan-tint dark:text-white dark:ring-1 dark:ring-cyan/40"
+    : "bg-feature text-feature-foreground";
 
   return (
     <div className={cn("mt-auto", className)}>
@@ -112,8 +142,31 @@ export function SidebarFooter({
               transition: { delay: 0.18, duration: 0.2 },
             }}
             exit={{ opacity: 0, y: 8, transition: { duration: 0.1 } }}
-            className="w-full max-w-[280px] overflow-clip rounded-[28px] bg-feature p-4 text-feature-foreground shadow-rb-2 md:w-[220px]"
+            className={cn(
+              "w-full max-w-[280px] overflow-clip rounded-[28px] p-4 shadow-rb-2 md:w-[220px]",
+              cardSurfaceClass,
+            )}
           >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    isPeerUI ? "bg-cyan-tint dark:bg-cyan" : "bg-broadcast",
+                  )}
+                />
+                {isPeerUI ? "Peer Admin" : "Main Admin"}
+              </span>
+              {isPeerUI && proxiedPeerId ? (
+                <span
+                  className="truncate font-mono text-[10px] text-white/80"
+                  title={proxiedPeerId}
+                >
+                  {proxiedPeerId}
+                </span>
+              ) : null}
+            </div>
             <div className="flex items-center gap-3">
               <Avatar login={data?.login} className="size-10 text-base" />
               <div className="min-w-0 flex-1">
@@ -176,6 +229,73 @@ export function SidebarFooter({
                 </div>
               ) : null}
             </dl>
+            {showSwitcher ? (
+              <div className="mt-3 border-t border-white/15 pt-3">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className="flex w-full items-center justify-between gap-2 rounded-xl bg-white/12 px-2.5 py-2 text-left text-xs font-medium text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <ArrowLeftRight className="size-3.5 shrink-0 opacity-85" aria-hidden />
+                        <span className="truncate">
+                          {isPeerUI && proxiedPeerId ? proxiedPeerId : "Switch peer"}
+                        </span>
+                      </span>
+                      <ChevronDown className="size-3.5 shrink-0 opacity-75" aria-hidden />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent side="top" align="start" className="w-56">
+                    <DropdownMenuLabel className="text-xs text-muted-foreground">
+                      Admin UI target
+                    </DropdownMenuLabel>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        if (isPeerUI) {
+                          window.location.assign("/overview");
+                        }
+                      }}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <Server className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="truncate">Main Admin (Gateway)</span>
+                      </span>
+                      {!isPeerUI ? <Check className="size-3.5 shrink-0 text-primary" /> : null}
+                    </DropdownMenuItem>
+                    {admittedPeers.length > 0 ? (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel className="text-xs text-muted-foreground">
+                          Peers
+                        </DropdownMenuLabel>
+                        {admittedPeers.map((peer) => (
+                          <DropdownMenuItem
+                            key={peer.id}
+                            onSelect={() => {
+                              window.location.assign(
+                                `/api/v1/peers/${encodeURIComponent(peer.id)}/ui/`,
+                              );
+                            }}
+                            className="flex items-center justify-between gap-2"
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <Network className="size-3.5 shrink-0 text-cyan" />
+                              <span className="truncate">{peer.id}</span>
+                            </span>
+                            <StatusDot
+                              tone={peer.tunnel_connected ? "ok" : "warn"}
+                              className="shrink-0"
+                            />
+                          </DropdownMenuItem>
+                        ))}
+                      </>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            ) : null}
             <InstallAppButton />
           </motion.div>
         ) : (
@@ -184,7 +304,10 @@ export function SidebarFooter({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1, transition: { delay: 0.2, duration: 0.2 } }}
             exit={{ opacity: 0, transition: { duration: 0.1 } }}
-            className="ml-2 flex w-10 flex-col items-center gap-1.5 rounded-full bg-feature p-1 shadow-rb-2"
+            className={cn(
+              "ml-2 flex w-10 flex-col items-center gap-1.5 rounded-full p-1 shadow-rb-2",
+              cardSurfaceClass,
+            )}
           >
             <span
               className="relative"

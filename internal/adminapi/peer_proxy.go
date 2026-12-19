@@ -88,6 +88,9 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		rewritten := rewritePeerUIPaths(body, prefix)
+		if strings.Contains(ct, "text/html") {
+			rewritten = injectPeerUIShim(rewritten, prefix)
+		}
 		resp.Body = io.NopCloser(bytes.NewReader(rewritten))
 		resp.ContentLength = int64(len(rewritten))
 		resp.Header.Set("Content-Length", strconv.Itoa(len(rewritten)))
@@ -151,4 +154,17 @@ func rewritePeerUIPaths(body []byte, prefix string) []byte {
 		`'/api/`, `'`+prefix+`/api/`,
 	)
 	return []byte(replacer.Replace(string(body)))
+}
+
+// injectPeerUIShim injects a small script into <head> so client-side Next.js
+// navigations (history.pushState/replaceState) and RSC/API fetches stay under
+// the peer proxy prefix instead of navigating to the gateway's root Admin UI.
+func injectPeerUIShim(body []byte, prefix string) []byte {
+	script := `<script>(function(){var p=` + strconv.Quote(prefix) + `;function fix(u){if(typeof u==="string"&&u.startsWith("/")&&!u.startsWith("//")&&!u.startsWith(p+"/")&&u!==p){return p+u;}return u;}var op=history.pushState;history.pushState=function(s,t,u){return op.call(this,s,t,fix(u));};var or=history.replaceState;history.replaceState=function(s,t,u){return or.call(this,s,t,fix(u));};var of=window.fetch;window.fetch=function(i,n){if(typeof i==="string"){i=fix(i);}else if(i instanceof Request){var u=new URL(i.url);if(u.origin===location.origin&&!u.pathname.startsWith(p+"/")&&u.pathname!==p){i=new Request(p+u.pathname+u.search+u.hash,i);}}return of.call(this,i,n);};})();</script>`
+	s := string(body)
+	if idx := strings.Index(strings.ToLower(s), "<head>"); idx != -1 {
+		pos := idx + len("<head>")
+		return []byte(s[:pos] + script + s[pos:])
+	}
+	return append([]byte(script), body...)
 }
