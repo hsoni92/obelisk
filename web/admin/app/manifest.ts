@@ -32,5 +32,13 @@ export default function manifest(): MetadataRoute.Manifest {
         purpose: "maskable",
       },
     ],
+    shortcuts: [
+      {
+        name: "Reset PWA cache",
+        short_name: "Reset cache",
+        description: "Clear cached app shell and reload",
+        url: "/?reset-pwa=1",
+      },
+    ],
   };
 }
