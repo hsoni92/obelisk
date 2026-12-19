@@ -4,6 +4,7 @@ import { useState } from "react";
 import { FederationPeersPanel } from "@/components/platform/federation-peers-panel";
 import { GatewayAdvertiseUrlCopy } from "@/components/platform/gateway-advertise-url-copy";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
   rtkErrorMessage,
@@ -12,7 +13,7 @@ import {
 } from "@/lib/store/obelisk-api";
 
 export function GatewayPeeringPanel() {
-  const { data: status, isLoading, error } = useGetStatusQuery();
+  const { data: status, isLoading, error, refetch } = useGetStatusQuery();
   const [patchDeployment, patchState] = usePatchDeploymentMutation();
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -56,10 +57,15 @@ export function GatewayPeeringPanel() {
         <p className="text-metadata text-muted-foreground">
           Loading deployment status…
         </p>
-      ) : error ? (
-        <p className="text-metadata text-destructive">
-          Failed to load deployment status.
-        </p>
+      ) : error && !status ? (
+        <div className="flex items-center gap-3">
+          <p className="text-metadata text-destructive">
+            Failed to load deployment status.
+          </p>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            Retry
+          </Button>
+        </div>
       ) : (
         <div className="space-y-4 rounded-lg border border-border bg-card p-4">
           {canBeGateway ? (
