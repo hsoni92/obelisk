@@ -1,5 +1,5 @@
 /* Obelisk Admin — minimal service worker for installability and faster repeat visits. */
-const CACHE = "obelisk-admin-shell-v2";
+const CACHE = "obelisk-admin-shell-v3";
 const PRECACHE = ["/", "/overview"];
 
 self.addEventListener("install", (event) => {

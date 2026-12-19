@@ -32,6 +32,7 @@ import {
   Loader2,
   LogOut,
   Network,
+  RefreshCw,
   Server,
 } from "lucide-react";
 import { CopyableId } from "@/components/ui/copyable-id";
@@ -292,6 +293,29 @@ export function SidebarFooter({
                         ))}
                       </>
                     ) : null}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        void (async () => {
+                          try {
+                            if ("serviceWorker" in navigator) {
+                              const regs = await navigator.serviceWorker.getRegistrations();
+                              await Promise.all(regs.map((r) => r.unregister()));
+                            }
+                            if ("caches" in window) {
+                              const keys = await caches.keys();
+                              await Promise.all(keys.map((k) => caches.delete(k)));
+                            }
+                          } finally {
+                            window.location.reload();
+                          }
+                        })();
+                      }}
+                      className="flex items-center gap-2 text-muted-foreground"
+                    >
+                      <RefreshCw className="size-3.5 shrink-0" />
+                      <span>Reset PWA cache</span>
+                    </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
