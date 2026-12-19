@@ -296,8 +296,29 @@ func (s *Scheduler) reconcileOne(parent context.Context, vpsEdge bool, spec obel
 		st.LastSuccess = time.Now()
 	}
 	s.status.set(key, st)
+	logInstanceStateTransition(key, prev, st)
 	if applyErr != nil {
 		slog.Warn("instance reconcile", "key", key, "err", applyErr)
+	}
+}
+
+func logInstanceStateTransition(key string, prev *InstanceStatus, cur InstanceStatus) {
+	if cur.State == "degraded" {
+		if prev == nil || prev.State != "degraded" || prev.ReasonCode != cur.ReasonCode || prev.Detail != cur.Detail {
+			slog.Error("service instance degraded",
+				"component", "controller",
+				"instance", key,
+				"reason", cur.ReasonCode,
+				"detail", cur.Detail,
+			)
+		}
+		return
+	}
+	if prev != nil && prev.State == "degraded" && cur.State == "running" {
+		slog.Info("service instance recovered",
+			"component", "controller",
+			"instance", key,
+		)
 	}
 }
 
