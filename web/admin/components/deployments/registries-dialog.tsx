@@ -53,7 +53,7 @@ export function RegistriesDialog({
     if (!token) return;
     setVerifying(true);
     try {
-      const res = await fetch("/api/v1/deployments/registries/resolve", {
+      const res = await fetch("/api/v1/registries/resolve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ provider, username, token }),
@@ -72,7 +72,7 @@ export function RegistriesDialog({
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await fetch("/api/v1/deployments/registries", {
+      const res = await fetch("/api/v1/registries", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -95,7 +95,7 @@ export function RegistriesDialog({
   };
 
   const remove = async (r: RegistryCredential) => {
-    const res = await fetch(`/api/v1/deployments/registries/${r.id}`, { method: "DELETE" });
+    const res = await fetch(`/api/v1/registries/${r.id}`, { method: "DELETE" });
     if (!res.ok) toast.error("Couldn’t remove registry", await apiError(res, "Try again."));
     await onChanged();
   };
