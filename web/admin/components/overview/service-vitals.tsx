@@ -410,7 +410,7 @@ function ServiceVitalsDialog({
           </div>
         </div>
         <DialogBody className="space-y-0 px-0 py-0">
-          <table className="w-full border-separate border-spacing-0 text-sm">
+          <table className="table-sticky-first w-full text-sm">
             <thead>
               <tr>
                 {cols.map((c) => {

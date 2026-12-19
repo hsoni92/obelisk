@@ -691,7 +691,7 @@ export function VaultPanel() {
               <div style={{ minWidth: tableMinWidth }}>
                 {/* header */}
                 <div
-                  className="grid items-center gap-3 border-b border-border/70 bg-muted/40 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+                  className="grid-sticky-first grid items-center gap-3 border-b border-border/70 bg-muted/40 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
                   style={gridStyle}
                 >
                   <span>

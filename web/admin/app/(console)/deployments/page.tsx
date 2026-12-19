@@ -179,7 +179,7 @@ export default function DeploymentsPage() {
       ) : (
         <div className="overflow-hidden rounded-2xl bg-card ring-1 ring-border">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="table-sticky-first w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-[11px] uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-2.5 font-normal">Deployment</th>

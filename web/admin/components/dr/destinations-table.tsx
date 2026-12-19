@@ -57,7 +57,7 @@ export function DestinationsTable({
 
   return (
     <div className="overflow-x-auto -mx-1 px-1">
-      <div className={cn(TABLE_GRID, "items-center gap-y-1 px-2")}>
+      <div className={cn(TABLE_GRID, "grid-sticky-first items-center gap-y-1 px-2")}>
         <span className="text-metadata text-muted-foreground pb-2">Name</span>
         <span className="text-metadata text-muted-foreground pb-2">Endpoint</span>
         <span className="text-metadata text-muted-foreground pb-2">Status</span>

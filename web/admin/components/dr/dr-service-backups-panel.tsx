@@ -321,7 +321,7 @@ export function DRServiceBackupsPanel() {
               <div
                 className={cn(
                   CATALOG_ROW,
-                  "text-metadata text-muted-foreground px-2 pb-1.5",
+                  "grid-sticky-first text-metadata text-muted-foreground px-2 pb-1.5",
                 )}
                 role="row"
               >
