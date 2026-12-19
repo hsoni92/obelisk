@@ -70,6 +70,9 @@ func ReplicateObjects(
 		}
 		uploadedDestinations++
 		_ = UpdateDestinationUpload(configPath, d.ID)
+		if uploadedDestinations >= rf {
+			break
+		}
 	}
 	if uploadedDestinations < rf {
 		return uploadedDestinations, fmt.Errorf(
