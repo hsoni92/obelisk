@@ -56,7 +56,7 @@ export default function DeploymentsPage() {
     try {
       const [dRes, rRes, uRes] = await Promise.all([
         fetch("/api/v1/deployments"),
-        fetch("/api/v1/deployments/registries"),
+        fetch("/api/v1/registries"),
         fetch("/api/v1/deployments/unmanaged"),
       ]);
       if (dRes.ok) setDeployments((await dRes.json()).deployments ?? []);

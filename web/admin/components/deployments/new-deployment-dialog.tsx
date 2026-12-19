@@ -107,13 +107,13 @@ function Wizard({
     if (!id) return;
     setLoadingOptions(true);
     try {
-      const res = await fetch(`/api/v1/deployments/registries/${id}/images`);
+      const res = await fetch(`/api/v1/registries/${id}/images`);
       if (!res.ok) return;
       const images: string[] = (await res.json()).images ?? [];
       const combos = await Promise.all(
         images.map(async (img) => {
           const r = await fetch(
-            `/api/v1/deployments/registries/${id}/tags?image=${encodeURIComponent(img)}`,
+            `/api/v1/registries/${id}/tags?image=${encodeURIComponent(img)}`,
           ).catch(() => null);
           const tags: string[] = r?.ok ? ((await r.json()).tags ?? []) : [];
           return (tags.length ? tags : ["latest"]).map((t) => `${img}:${t}`);
@@ -141,7 +141,7 @@ function Wizard({
     try {
       const q = `image=${encodeURIComponent(image)}&tag=${encodeURIComponent(tag)}`;
       const url = regId
-        ? `/api/v1/deployments/registries/${regId}/inspect?${q}`
+        ? `/api/v1/registries/${regId}/inspect?${q}`
         : `/api/v1/deployments/inspect?${q}`;
       const res = await fetch(url);
       if (res.ok) {
