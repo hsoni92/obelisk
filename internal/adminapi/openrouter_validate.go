@@ -200,7 +200,11 @@ func fetchProviderModels(ctx context.Context, baseURL, apiKey string) ([]string,
 func fetchModelEntries(ctx context.Context, baseURL, apiKey string) ([]catalogModel, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/models", nil)
+	listURL := baseURL + "/models"
+	if strings.Contains(baseURL, "openrouter.ai") {
+		listURL += "?output_modalities=all" // otherwise only text models are listed
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, nil)
 	if err != nil {
 		return nil, 0, err
 	}

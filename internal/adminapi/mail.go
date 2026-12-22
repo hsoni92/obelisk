@@ -118,6 +118,7 @@ func (s *Server) handlePatchMailConfig(w http.ResponseWriter, r *http.Request) {
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer mail.LockCredentials()()
 	spec, err := config.Load(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -192,6 +193,7 @@ func (s *Server) handlePostMailAccount(w http.ResponseWriter, r *http.Request) {
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer mail.LockCredentials()()
 	spec, err := config.Load(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -256,6 +258,7 @@ func (s *Server) handlePatchMailAccount(w http.ResponseWriter, r *http.Request) 
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer mail.LockCredentials()()
 	spec, err := config.Load(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -334,6 +337,7 @@ func (s *Server) handleDeleteMailAccount(w http.ResponseWriter, r *http.Request)
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer mail.LockCredentials()()
 	spec, err := config.Load(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -423,6 +427,7 @@ func (s *Server) handlePostMailAccessKey(w http.ResponseWriter, r *http.Request)
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer mail.LockCredentials()()
 	creds, _, err := mail.LoadCredentials(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -459,6 +464,7 @@ func (s *Server) handlePatchMailAccessKey(w http.ResponseWriter, r *http.Request
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer mail.LockCredentials()()
 	creds, _, err := mail.LoadCredentials(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

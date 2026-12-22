@@ -15,7 +15,8 @@ import (
 )
 
 type putLLMRouteRequest struct {
-	Tiers []obelisk.LLMRouteTier `json:"tiers"`
+	Capability string                 `json:"capability,omitempty"`
+	Tiers      []obelisk.LLMRouteTier `json:"tiers"`
 	// ConfirmAccessExpansion accepts that restricted keys granted this route gain new targets.
 	ConfirmAccessExpansion bool `json:"confirm_access_expansion,omitempty"`
 }
@@ -44,7 +45,7 @@ func (s *Server) handlePutLLMRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) saveLLMRoute(w http.ResponseWriter, name string, req putLLMRouteRequest, create bool) {
-	route := obelisk.NormalizeLLMRoute(obelisk.LLMRoute{Name: name, Tiers: req.Tiers})
+	route := obelisk.NormalizeLLMRoute(obelisk.LLMRoute{Name: name, Capability: req.Capability, Tiers: req.Tiers})
 	if err := obelisk.ValidateLLMRoute(route); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -81,7 +82,10 @@ func (s *Server) saveLLMRoute(w http.ResponseWriter, name string, req putLLMRout
 	}
 	var added []obelisk.LLMRouteTarget
 	for _, t := range route.Targets() {
-		if slices.Contains(previous, t) {
+		// Access is about who can be called; a voice change doesn't widen it.
+		if slices.ContainsFunc(previous, func(p obelisk.LLMRouteTarget) bool {
+			return p.AccountID == t.AccountID && p.Model == t.Model
+		}) {
 			continue
 		}
 		// Existing targets may outlive their provider, but new ones must point at one.

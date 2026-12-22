@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/gatewaykeys"
@@ -72,11 +73,22 @@ func GatewayConfigured(configPath string) bool {
 	return gatewaykeys.AnyConfigured(c.AccessKeys)
 }
 
+// credentialsMu serializes read-modify-write cycles on the credentials file between the admin
+// handlers and the gateway's usage flush.
+var credentialsMu sync.Mutex
+
+// LockCredentials holds the credentials file for one edit; call the returned function to release.
+func LockCredentials() (unlock func()) {
+	credentialsMu.Lock()
+	return credentialsMu.Unlock
+}
+
 // RecordAccessKeyUsage persists request stats for key ids.
 func RecordAccessKeyUsage(configPath string, counts map[string]int64) error {
 	if len(counts) == 0 {
 		return nil
 	}
+	defer LockCredentials()()
 	c, _, err := LoadCredentials(configPath)
 	if err != nil {
 		return err

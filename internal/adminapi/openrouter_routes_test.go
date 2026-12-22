@@ -3,10 +3,13 @@ package adminapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/openrouter"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
@@ -45,6 +48,82 @@ func TestLLMGatewayRejectsLookAlikeNames(t *testing.T) {
 		if got := call(tc.method, tc.path, tc.body); got != tc.want {
 			t.Errorf("%s: status=%d want %d", tc.name, got, tc.want)
 		}
+	}
+}
+
+// The gateway flushes usage counts into the same file the admin handlers edit.
+func TestUsageFlushDoesNotUndoKeyEdits(t *testing.T) {
+	s, cfg := newOpenRouterKeyTestServer(t)
+	rec := httptest.NewRecorder()
+	s.handlePostOpenRouterAccessKey(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"k"}`)))
+	id := decodeAccessKeyView(t, rec).AccessKey.ID
+
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = openrouter.RecordAccessKeyUsage(cfg, map[string]int64{id: 1})
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for i := range 40 {
+		name := "k" + strconv.Itoa(i)
+		if rec := patchAccessKey(t, s, id, `{"name":"`+name+`"}`); rec.Code != http.StatusOK {
+			t.Fatalf("patch %d: %d %s", i, rec.Code, rec.Body)
+		}
+		time.Sleep(time.Millisecond)
+		if creds, _, err := openrouter.LoadCredentials(cfg); err != nil || creds.AccessKeys[0].Name != name {
+			t.Fatalf("edit %d was undone by a usage flush: %v", i, err)
+		}
+	}
+}
+
+func TestProviderRenameAndKeyReplacement(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer bad" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer up.Close()
+	s, cfg := newOpenRouterKeyTestServer(t)
+	spec, err := config.Load(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.OpenRouterGateway.Accounts = []obelisk.OpenRouterAccount{{ID: "a", Label: "Old", Kind: obelisk.ProviderKindOpenAICompat, BaseURL: up.URL, Enabled: true}}
+	if err := config.Save(cfg, spec); err != nil {
+		t.Fatal(err)
+	}
+	patch := func(body string) int {
+		req := httptest.NewRequest(http.MethodPatch, "/", strings.NewReader(body))
+		req.SetPathValue("id", "a")
+		rec := httptest.NewRecorder()
+		s.handlePatchOpenRouterAccount(rec, req)
+		return rec.Code
+	}
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"label":"  "}`, http.StatusBadRequest},
+		{`{"label":"Renamed","api_key":"bad"}`, http.StatusBadRequest},
+		{`{"label":"New","api_key":"good-key"}`, http.StatusOK},
+	} {
+		if got := patch(tc.body); got != tc.want {
+			t.Errorf("%s: status=%d want %d", tc.body, got, tc.want)
+		}
+	}
+	spec, _ = config.Load(cfg)
+	creds, _, _ := openrouter.LoadCredentials(cfg)
+	if a := spec.OpenRouterGateway.Accounts[0]; a.Label != "New" || a.BaseURL != up.URL || creds.Accounts["a"] != "good-key" {
+		t.Fatalf("account=%+v", a)
 	}
 }
 

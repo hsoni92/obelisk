@@ -19,8 +19,10 @@ import {
   ModelAccessPicker,
   type ModelCatalog,
 } from "@/components/exposure/model-access-picker";
+import { CapabilityPicker } from "@/components/exposure/capability-picker";
 import { ModelPicker } from "@/components/exposure/model-picker";
 import type { GatewayAccessKeyView } from "@/lib/types";
+import { capabilityLabel } from "@/lib/capabilities";
 import { KeyRound, Layers, Plus, X } from "lucide-react";
 import * as React from "react";
 
@@ -49,8 +51,8 @@ export type KeyModelScope = {
   error?: string;
   /** Called when a dialog that needs the catalog opens. Must be stable across renders. */
   onOpen: () => void;
-  /** Persist a key's allowlist. Reject to keep the dialog open. */
-  onSave: (id: string, models: string[]) => Promise<void>;
+  /** Persist a key's allowlists. Reject to keep the dialog open. */
+  onSave: (id: string, models: string[], capabilities: string[]) => Promise<void>;
 };
 
 export type GatewayAccessKeysProps = {
@@ -64,6 +66,7 @@ export type GatewayAccessKeysProps = {
     name: string,
     expiresIn: string,
     allowedModels?: string[],
+    allowedCapabilities?: string[],
   ) => Promise<void>;
   onToggle: (id: string, enabled: boolean) => Promise<void>;
   models?: KeyModelScope;
@@ -133,6 +136,9 @@ export function GatewayAccessKeys({
                   >
                     <Layers className="size-3" aria-hidden />
                     {modelScopeLabel(k.allowed_models)}
+                    {k.allowed_capabilities?.length
+                      ? ` · ${k.allowed_capabilities.map(capabilityLabel).join(", ")}`
+                      : ""}
                   </button>
                 )}
                 {k.expired && <Badge variant="warning">Expired</Badge>}
@@ -219,9 +225,11 @@ function AddKeyDialog({
     name: string,
     expiresIn: string,
     allowedModels?: string[],
+    allowedCapabilities?: string[],
   ) => Promise<void>;
   models?: KeyModelScope;
 }) {
+  const [capabilities, setCapabilities] = React.useState<string[]>([]);
   const [name, setName] = React.useState("");
   const [expiresIn, setExpiresIn] =
     React.useState<(typeof EXPIRY_OPTIONS)[number]["value"]>("90d");
@@ -236,6 +244,7 @@ function AddKeyDialog({
       setName("");
       setExpiresIn("90d");
       setAllowedModels([]);
+      setCapabilities([]);
     } else {
       onOpenCatalog?.();
     }
@@ -245,7 +254,12 @@ function AddKeyDialog({
     e.preventDefault();
     setSubmitting(true);
     try {
-      await onAdd(name.trim(), expiresIn, models ? allowedModels : undefined);
+      await onAdd(
+        name.trim(),
+        expiresIn,
+        models ? allowedModels : undefined,
+        models ? capabilities : undefined,
+      );
       onOpenChange(false);
     } finally {
       setSubmitting(false);
@@ -299,6 +313,12 @@ function AddKeyDialog({
             {models && (
               <>
                 <span className="mt-3 block text-[13px] font-medium">
+                  Allowed capabilities
+                </span>
+                <div className="mt-1">
+                  <CapabilityPicker value={capabilities} onChange={setCapabilities} />
+                </div>
+                <span className="mt-3 block text-[13px] font-medium">
                   Allowed models
                 </span>
                 <div className="mt-1">
@@ -345,10 +365,12 @@ function KeyModelsDialog({
   onOpenChange: (o: boolean) => void;
 }) {
   const saved = keyView.allowed_models ?? [];
+  const savedCapabilities = keyView.allowed_capabilities ?? [];
   const [value, setValue] = React.useState<string[]>(saved);
+  const [capabilities, setCapabilities] = React.useState<string[]>(savedCapabilities);
   const [saving, setSaving] = React.useState(false);
   const { onOpen } = models;
-  const dirty = !sameModelSet(value, saved);
+  const dirty = !sameModelSet(value, saved) || !sameModelSet(capabilities, savedCapabilities);
 
   React.useEffect(() => {
     onOpen();
@@ -358,7 +380,7 @@ function KeyModelsDialog({
     e.preventDefault();
     setSaving(true);
     try {
-      await models.onSave(keyView.id, value);
+      await models.onSave(keyView.id, value, capabilities);
       onOpenChange(false);
     } catch {
       // The caller has already reported the error; keep the dialog open so nothing is lost.
@@ -372,13 +394,16 @@ function KeyModelsDialog({
       <DialogContent className="h-[min(86dvh,680px)] max-w-2xl">
         <form onSubmit={(e) => void save(e)} className="contents">
           <DialogHeader>
-            <DialogTitle>Allowed models</DialogTitle>
+            <DialogTitle>Key access</DialogTitle>
             <DialogDescription>
-              For “{keyView.name}”. Models outside the selection are hidden from
+              For “{keyView.name}”. Anything outside the selection is hidden from
               this key and rejected if requested.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="flex min-h-0 flex-1 flex-col space-y-0 overflow-hidden p-0">
+            <div className="border-b border-border/60 px-6 py-3">
+              <CapabilityPicker value={capabilities} onChange={setCapabilities} />
+            </div>
             <ModelAccessPicker
               value={value}
               onChange={setValue}

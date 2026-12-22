@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
@@ -117,6 +118,7 @@ func NewToken() (string, error) {
 
 // RotateToken creates a new named key without disabling existing keys (legacy API name).
 func RotateToken(configPath string) (string, error) {
+	defer LockCredentials()()
 	c, _, err := LoadCredentials(configPath)
 	if err != nil {
 		return "", err
@@ -131,11 +133,22 @@ func RotateToken(configPath string) (string, error) {
 	return tok, nil
 }
 
+// credentialsMu serializes read-modify-write cycles on the credentials file between the admin
+// handlers and the gateway's usage flush.
+var credentialsMu sync.Mutex
+
+// LockCredentials holds the credentials file for one edit; call the returned function to release.
+func LockCredentials() (unlock func()) {
+	credentialsMu.Lock()
+	return credentialsMu.Unlock
+}
+
 // RecordAccessKeyUsage persists request stats for key ids.
 func RecordAccessKeyUsage(configPath string, counts map[string]int64) error {
 	if len(counts) == 0 {
 		return nil
 	}
+	defer LockCredentials()()
 	c, _, err := LoadCredentials(configPath)
 	if err != nil {
 		return err

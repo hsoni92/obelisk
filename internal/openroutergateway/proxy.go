@@ -8,50 +8,8 @@ import (
 	"strings"
 )
 
-var allowedPathPrefixes = []string{
-	"/api/v1/chat/completions",
-	"/api/v1/completions",
-	"/api/v1/embeddings",
-	"/api/v1/models",
-	"/api/v1/generation",
-}
-
-func pathAllowed(path string) bool {
-	for _, p := range allowedPathPrefixes {
-		if path == p || strings.HasPrefix(path, p+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-func bodyStreams(body []byte) bool {
-	var m map[string]any
-	if err := json.Unmarshal(body, &m); err != nil {
-		return false
-	}
-	v, ok := m["stream"]
-	if !ok {
-		return false
-	}
-	b, ok := v.(bool)
-	return ok && b
-}
-
-// retryUpstreamStatus reports statuses worth retrying on the next provider: bad credentials,
-// exhausted credit, rate limits and upstream outages.
-func retryUpstreamStatus(code int) bool {
-	switch code {
-	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusTooManyRequests,
-		http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return true
-	default:
-		return false
-	}
-}
-
 // canonicalPath maps the public /v1/* and /api/v1/* layouts to the canonical /api/v1/* form
-// used for allowlist checks, and returns the suffix to append to a provider's base URL.
+// used for allowlist checks, and returns the suffix relative to /v1.
 func canonicalPath(path string) (canon, rest string, ok bool) {
 	for _, prefix := range []string{"/api/v1", "/v1"} {
 		if strings.HasPrefix(path, prefix+"/") {
@@ -64,9 +22,9 @@ func canonicalPath(path string) (canon, rest string, ok bool) {
 
 func copyHeaders(dst, src http.Header, upstreamKey string) {
 	for k, vals := range src {
-		kl := strings.ToLower(k)
-		if kl == "authorization" || kl == "host" || kl == "connection" {
-			continue
+		switch strings.ToLower(k) {
+		case "authorization", "host", "connection", "cookie", "x-api-key":
+			continue // the caller's credentials stay here
 		}
 		for _, v := range vals {
 			dst.Add(k, v)
@@ -76,10 +34,9 @@ func copyHeaders(dst, src http.Header, upstreamKey string) {
 }
 
 // doUpstream forwards the request to the provider. Accept-Encoding is dropped so the transport
-// negotiates gzip itself and decodes it, leaving the body readable for model filtering and
-// token-usage extraction.
+// negotiates gzip itself and decodes it, leaving the body readable for token-usage extraction.
 func (s *Server) doUpstream(r *http.Request, body []byte, acc upstreamAccount, rest string) (*http.Response, error) {
-	upstreamURL := acc.BaseURL + rest
+	upstreamURL := acc.BaseURL + upstreamPath(acc.Kind, rest)
 	if r.URL.RawQuery != "" {
 		upstreamURL += "?" + r.URL.RawQuery
 	}
@@ -92,25 +49,46 @@ func (s *Server) doUpstream(r *http.Request, body []byte, acc upstreamAccount, r
 	return s.client.Do(req)
 }
 
+var errorTypes = map[int]string{
+	http.StatusBadRequest:            "invalid_request_error",
+	http.StatusUnauthorized:          "authentication_error",
+	http.StatusForbidden:             "permission_error",
+	http.StatusNotFound:              "not_found_error",
+	http.StatusRequestEntityTooLarge: "invalid_request_error",
+}
+
+// errorBody is the OpenAI error envelope, which SDKs know how to read.
+func errorBody(code int, msg string) []byte {
+	kind, ok := errorTypes[code]
+	if !ok {
+		kind = "api_error"
+	}
+	data, _ := json.Marshal(map[string]any{"error": map[string]any{"message": msg, "type": kind, "code": code}})
+	return data
+}
+
 func writeGatewayJSON(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	_, _ = w.Write(errorBody(code, msg))
 }
 
 func forwardResponse(w http.ResponseWriter, resp *http.Response) {
 	defer resp.Body.Close()
 	for k, vals := range resp.Header {
+		if k == "Set-Cookie" {
+			continue // a provider's cookies must not land on the Obelisk origin
+		}
 		for _, v := range vals {
 			w.Header().Add(k, v)
 		}
 	}
 	w.WriteHeader(resp.StatusCode)
-	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 		_, _ = io.Copy(w, resp.Body)
 		return
 	}
-	// SSE: flush every chunk so tokens reach the client as they arrive.
+	// Streams (SSE, audio): flush every chunk so it reaches the client as it arrives.
 	f, _ := w.(http.Flusher)
 	buf := make([]byte, 4096)
 	for {

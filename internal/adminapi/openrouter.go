@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -102,7 +103,7 @@ func (s *Server) buildOpenRouterConfig(cfg string, spec obelisk.Spec) openRouter
 	return openRouterConfigResponse{
 		Enabled:             spec.OpenRouterGateway.Enabled,
 		GatewayConfigured:   openrouter.GatewayConfigured(cfg),
-		GatewayPublicPath:   "/llm/v1",
+		GatewayPublicPath:   "/ai/v1",
 		GatewayListenHint:   "http://<host>" + localListenSuffix(s.GatewayListenAddr) + "/api/v1",
 		GatewayLocalBaseURL: localBase,
 		AccessKeys:          gatewaykeys.Views(creds.AccessKeys),
@@ -167,6 +168,7 @@ func (s *Server) handlePatchOpenRouterConfig(w http.ResponseWriter, r *http.Requ
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer openrouter.LockCredentials()()
 	spec, err := config.Load(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -248,6 +250,7 @@ func (s *Server) handlePostOpenRouterAccount(w http.ResponseWriter, r *http.Requ
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer openrouter.LockCredentials()()
 	spec, err := config.Load(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -359,6 +362,7 @@ func (s *Server) handlePatchOpenRouterAccount(w http.ResponseWriter, r *http.Req
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer openrouter.LockCredentials()()
 	spec, err := config.Load(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -372,6 +376,10 @@ func (s *Server) handlePatchOpenRouterAccount(w http.ResponseWriter, r *http.Req
 		found = true
 		if req.Label != nil {
 			label := strings.TrimSpace(*req.Label)
+			if label == "" {
+				http.Error(w, "name can't be empty", http.StatusBadRequest)
+				return
+			}
 			if providerLabelTaken(spec.OpenRouterGateway.Accounts, label, id) {
 				http.Error(w, fmt.Sprintf("a provider labelled %q already exists", label), http.StatusConflict)
 				return
@@ -401,10 +409,18 @@ func (s *Server) handlePatchOpenRouterAccount(w http.ResponseWriter, r *http.Req
 	}
 	if req.APIKey != nil && strings.TrimSpace(*req.APIKey) != "" {
 		newKey := strings.TrimSpace(*req.APIKey)
-		var kind string
+		var kind, base string
 		for _, a := range spec.OpenRouterGateway.Accounts {
 			if a.ID == id {
-				kind = obelisk.NormalizeProviderKind(a.Kind)
+				kind, base = obelisk.NormalizeProviderKind(a.Kind), obelisk.ProviderBaseURL(a)
+			}
+		}
+		// OpenRouter keys are checked by the lookup below; others only reveal themselves on use,
+		// so refuse a replacement the provider rejects rather than break a working one.
+		if kind == obelisk.ProviderKindOpenAICompat {
+			if _, status, _ := fetchModelEntries(r.Context(), base, newKey); status == http.StatusUnauthorized || status == http.StatusForbidden {
+				http.Error(w, "the provider rejected this API key", http.StatusBadRequest)
+				return
 			}
 		}
 		meta, err := lookupProviderKey(kind, newKey)
@@ -446,6 +462,7 @@ func (s *Server) handleDeleteOpenRouterAccount(w http.ResponseWriter, r *http.Re
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer openrouter.LockCredentials()()
 	spec, err := config.Load(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -505,10 +522,12 @@ func (s *Server) handleOpenRouterTest(w http.ResponseWriter, r *http.Request) {
 	msg := ""
 	if !ok && strings.Contains(preview, `"error"`) {
 		var envelope struct {
-			Error string `json:"error"`
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
 		}
-		if json.Unmarshal([]byte(preview), &envelope) == nil && envelope.Error != "" {
-			msg = envelope.Error
+		if json.Unmarshal([]byte(preview), &envelope) == nil {
+			msg = envelope.Error.Message
 		}
 	}
 	writeJSON(w, map[string]any{
@@ -527,17 +546,35 @@ func truncate(s string, n int) string {
 }
 
 type postOpenRouterAccessKeyRequest struct {
-	Name          string   `json:"name"`
-	ExpiresIn     string   `json:"expires_in"`
-	AllowedModels []string `json:"allowed_models,omitempty"`
+	Name                string   `json:"name"`
+	ExpiresIn           string   `json:"expires_in"`
+	AllowedModels       []string `json:"allowed_models,omitempty"`
+	AllowedCapabilities []string `json:"allowed_capabilities,omitempty"`
 }
 
 // patchOpenRouterAccessKeyRequest uses pointers so an omitted field is distinct from an empty one:
 // "allowed_models": [] clears the allowlist (all models), while omitting it leaves it unchanged.
 type patchOpenRouterAccessKeyRequest struct {
-	Name          *string   `json:"name,omitempty"`
-	Enabled       *bool     `json:"enabled,omitempty"`
-	AllowedModels *[]string `json:"allowed_models,omitempty"`
+	Name                *string   `json:"name,omitempty"`
+	Enabled             *bool     `json:"enabled,omitempty"`
+	AllowedModels       *[]string `json:"allowed_models,omitempty"`
+	AllowedCapabilities *[]string `json:"allowed_capabilities,omitempty"`
+}
+
+// normalizeCapabilities validates and orders a key's capability list; empty means all.
+func normalizeCapabilities(in []string) ([]string, error) {
+	for _, c := range in {
+		if !obelisk.IsCapability(c) {
+			return nil, fmt.Errorf("unknown capability %q", c)
+		}
+	}
+	var out []string
+	for _, c := range obelisk.Capabilities {
+		if slices.Contains(in, c) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 func (s *Server) handlePostOpenRouterAccessKey(w http.ResponseWriter, r *http.Request) {
@@ -551,9 +588,15 @@ func (s *Server) handlePostOpenRouterAccessKey(w http.ResponseWriter, r *http.Re
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	capabilities, err := normalizeCapabilities(req.AllowedCapabilities)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer openrouter.LockCredentials()()
 	creds, _, err := openrouter.LoadCredentials(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -569,6 +612,7 @@ func (s *Server) handlePostOpenRouterAccessKey(w http.ResponseWriter, r *http.Re
 		return
 	}
 	gatewaykeys.SetAllowedModels(creds.AccessKeys, k.ID, models)
+	gatewaykeys.SetAllowedCapabilities(creds.AccessKeys, k.ID, capabilities)
 	creds.GatewayToken = ""
 	if err := openrouter.SaveCredentials(cfg, creds); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -592,11 +636,18 @@ func (s *Server) handlePatchOpenRouterAccessKey(w http.ResponseWriter, r *http.R
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if req.Name == nil && req.Enabled == nil && req.AllowedModels == nil {
+	if req.Name == nil && req.Enabled == nil && req.AllowedModels == nil && req.AllowedCapabilities == nil {
 		http.Error(w, "no changes", http.StatusBadRequest)
 		return
 	}
-	var models []string
+	var models, capabilities []string
+	if req.AllowedCapabilities != nil {
+		var err error
+		if capabilities, err = normalizeCapabilities(*req.AllowedCapabilities); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	if req.AllowedModels != nil {
 		var err error
 		models, err = gatewaykeys.NormalizeModelIDs(*req.AllowedModels)
@@ -609,6 +660,7 @@ func (s *Server) handlePatchOpenRouterAccessKey(w http.ResponseWriter, r *http.R
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer openrouter.LockCredentials()()
 	creds, _, err := openrouter.LoadCredentials(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -623,6 +675,9 @@ func (s *Server) handlePatchOpenRouterAccessKey(w http.ResponseWriter, r *http.R
 	}
 	if req.AllowedModels != nil {
 		gatewaykeys.SetAllowedModels(creds.AccessKeys, id, models)
+	}
+	if req.AllowedCapabilities != nil {
+		gatewaykeys.SetAllowedCapabilities(creds.AccessKeys, id, capabilities)
 	}
 	creds.GatewayToken = ""
 	if err := openrouter.SaveCredentials(cfg, creds); err != nil {
@@ -640,5 +695,5 @@ func (s *Server) handleGetLLMMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	window, _ := strconv.Atoi(r.URL.Query().Get("window"))
-	writeJSON(w, s.Gateway.Metrics(window))
+	writeJSON(w, s.Gateway.Metrics(window, r.URL.Query().Get("capability")))
 }

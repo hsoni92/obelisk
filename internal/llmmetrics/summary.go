@@ -1,6 +1,7 @@
 package llmmetrics
 
 import (
+	"slices"
 	"sort"
 	"time"
 )
@@ -19,6 +20,7 @@ type Stats struct {
 	AvgMs      int64            `json:"avg_ms"`
 	PromptTok  int64            `json:"prompt_tokens"`
 	CompTok    int64            `json:"completion_tokens"`
+	CostUSD    float64          `json:"cost_usd"`
 	ErrorKinds map[string]int64 `json:"error_kinds,omitempty"`
 }
 
@@ -68,6 +70,8 @@ type Summary struct {
 	Models        []Group `json:"models"`
 	Routes        []Group `json:"routes"`
 	Recent        []Event `json:"recent"`
+	// Capabilities seen in the window, so the caller can offer them as filters.
+	Capabilities []string `json:"capabilities"`
 }
 
 // windows maps a window in hours to the number of 5-minute buckets per series point.
@@ -78,7 +82,7 @@ func statsOf(a *agg) Stats {
 		Calls: a.calls, Errors: a.errors, Retries: a.retried,
 		Requests: a.calls - a.retried, Served: a.calls - a.errors,
 		P50Ms: a.percentile(50), P95Ms: a.percentile(95),
-		PromptTok: a.promptTok, CompTok: a.compTok,
+		PromptTok: a.promptTok, CompTok: a.compTok, CostUSD: a.cost,
 	}
 	if a.calls > 0 {
 		s.AvgMs = a.latSum / a.calls
@@ -217,8 +221,13 @@ func (p pivot) groups(series func(map[int64]*agg) []Point, byRequest bool) []Gro
 	return out
 }
 
-// Summarize builds the view of the last hours (1, 6 or 24; anything else means 24).
-func (r *Recorder) Summarize(hours int) Summary {
+// Summarize builds the view of the last hours (1, 6 or 24; anything else means 24), of one
+// capability if one is given.
+func (r *Recorder) Summarize(hours int, capability ...string) Summary {
+	only := ""
+	if len(capability) > 0 {
+		only = capability[0]
+	}
 	stepSlots, ok := windows[hours]
 	if !ok {
 		hours, stepSlots = 24, windows[24]
@@ -227,6 +236,7 @@ func (r *Recorder) Summarize(hours int) Summary {
 	sum := Summary{
 		WindowHours: hours, BucketMinutes: int(stepSlots * int64(bucketSize/time.Minute)),
 		Series: []Point{}, Providers: []Group{}, Models: []Group{}, Routes: []Group{}, Recent: []Event{},
+		Capabilities: []string{},
 	}
 	if r == nil {
 		return sum
@@ -262,6 +272,12 @@ func (r *Recorder) Summarize(hours int) Summary {
 		if step < first || step > last {
 			continue
 		}
+		if !slices.Contains(sum.Capabilities, k.capability) {
+			sum.Capabilities = append(sum.Capabilities, k.capability)
+		}
+		if only != "" && k.capability != only {
+			continue
+		}
 		total.merge(a)
 		into(totalSteps, step, a)
 		model, servedBy := k.model, ""
@@ -276,6 +292,7 @@ func (r *Recorder) Summarize(hours int) Summary {
 		routes.add(k.route, childKey{provider: k.provider, model: model}, step, servedBy, a)
 	}
 
+	slices.Sort(sum.Capabilities)
 	sum.Total = statsOf(total)
 	sum.Series = series(totalSteps)
 	sum.Providers = providers.groups(series, false)
@@ -283,8 +300,8 @@ func (r *Recorder) Summarize(hours int) Summary {
 	sum.Routes = routes.groups(series, true)
 	since := first * stepMs
 	for i := len(r.recent) - 1; i >= 0; i-- {
-		if r.recent[i].TS >= since {
-			sum.Recent = append(sum.Recent, r.recent[i])
+		if e := r.recent[i]; e.TS >= since && (only == "" || e.Capability == only || (e.Capability == "" && only == "chat")) {
+			sum.Recent = append(sum.Recent, e)
 		}
 	}
 	return sum

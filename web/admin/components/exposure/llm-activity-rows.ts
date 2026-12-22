@@ -23,6 +23,7 @@ const emptyStats = {
   avg_ms: 0,
   prompt_tokens: 0,
   completion_tokens: 0,
+  cost_usd: 0,
 };
 
 function failingState(s: LLMGroup | LLMProviderMetrics): string {

@@ -29,6 +29,8 @@ type catalogModel struct {
 	Vision      bool        `json:"vision,omitempty"`
 	Tools       bool        `json:"tools,omitempty"`
 	Quota       *modelQuota `json:"quota,omitempty"`
+	// Capability is what the model does, "" when the provider gives no clue.
+	Capability string `json:"capability,omitempty"`
 }
 
 type modelQuota struct {

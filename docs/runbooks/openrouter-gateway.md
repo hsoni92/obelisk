@@ -1,20 +1,58 @@
-# LLM Gateway (formerly OpenRouter gateway)
+# Model Gateway (formerly LLM / OpenRouter gateway)
+
+One OpenAI-style API over every configured provider. The contract is in
+[model_gateway.md](../designs/model_gateway.md).
+
+## Endpoints
+
+Base URL `{origin}/ai/v1`; `/llm/v1` and `/openrouter/api/v1` still work. `model` is a route name or a provider's model id.
+
+| Capability | Endpoint |
+|---|---|
+| Chat | `/chat/completions`, `/completions`, `/responses`, `/messages` |
+| Embeddings | `/embeddings` |
+| Images | `/images/generations` |
+| Speech | `/audio/speech` |
+| Transcription | `/audio/transcriptions` (JSON or file upload) |
+| Video | `/videos`, `/videos/{id}`, `/videos/{id}/content` |
+| Rerank | `/rerank` |
+| Decisions | `/decisions` |
+| Batches | `/batches`, `/batches/{id}`, `/results`, `/cancel` |
+
+```bash
+curl https://<vps>/ai/v1/decisions -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"model":"triage","state":"My card was charged twice.","questions":{"billing":{"type":"noul","instructions":"Is this about billing?"}}}'
+```
+
+- `GET /models` lists routes and every provider's models with a `capability`; filter with `?capability=decisions`.
+- Errors are `{"error":{"message","type","code"}}`. A provider's own error body is passed through.
+- A direct model id goes only to providers that list it.
+- Video and batch ids are gateway ids. Only the access key that created a job can read it, and it stays on the provider that runs it. Jobs can't be listed. The signing secret is `model-gateway-jobs.key` in the credentials directory; deleting it invalidates outstanding ids.
+- Bodies are limited to 100 MB. File uploads (multipart) are accepted only on `/audio/transcriptions` and `/videos`.
+- A batch counts as the capability of the endpoint it runs. Model-restricted keys can't name an external batch input (`input`, `input_file_id`).
+- `/responses` and `/messages` work only on providers that support them. There is no files API, and OpenAI-style file-based batches aren't translated.
 
 ## Enable
 
-1. Admin UI → **Exposure** → **LLM Gateway**.
+1. Admin UI → **Exposure** → **Model Gateway**.
 2. Create an **access key**, then add one or more **providers**:
    - **OpenRouter** — key validated via `GET /api/v1/key`.
    - **OpenAI-compatible** (OpenAI, Groq, Together, Fireworks, DeepSeek, vLLM, Ollama, Azure…) — needs a **Base URL** such as `https://api.openai.com/v1`; the key is stored but not validated upstream.
    - **Duplicate keys are rejected** (stored fingerprint in `obelisk.yaml`).
 3. Turn **Enable gateway** on.
-4. Point clients at `{origin}/llm/v1` (OpenAI `base_url`) with the access key as `api_key`. The legacy `{origin}/openrouter/api/v1` and the controller's `/api/v1/*` keep working.
+   - To rename a provider or replace its key, use the pencil on its row. Routes and access keys keep working. The URL can't be changed; add a new provider instead.
+4. Point clients at `{origin}/ai/v1` (OpenAI `base_url`) with the access key as `api_key`. The older `{origin}/llm/v1`, `{origin}/openrouter/api/v1` and the controller's `/api/v1/*` keep working.
 
 A request whose `model` is not a route name is round-robined across enabled providers with no model matching, so direct model ids only work reliably when every provider serves them. Use a route otherwise. Providers in `obelisk.yaml` are `openrouter_gateway.accounts[]` with optional `kind` (`openrouter` | `openai_compat`) and `base_url`; existing accounts default to OpenRouter.
 
 ## Routes
 
-A route is a model name you define (e.g. `free-chat`) backed by ordered fallback tiers of `provider + model` targets. Create one in **LLM Gateway → Routes → Add route**, then send `"model": "free-chat"`.
+A route is a model name you define (e.g. `free-chat`) with one **capability** and ordered fallback tiers of `provider + model` targets. It only serves that capability's endpoint. Create one in **Model Gateway → Routes → Add route**, then send `"model": "free-chat"`.
+
+- **Embeddings** routes must use the same model on every target, because vectors from different models aren't comparable.
+- **Speech** targets can set a `voice` that replaces the requested one.
+- **Images, speech and transcription** move on only after a clear rejection (401, 402, 429, or a connection that was never made), never after a timeout or 5xx that might already have billed. **Video and batches** choose a target at submission and stay there.
+- A route also moves on from a 400 that says the model or parameter is unsupported. No setting is ever silently dropped.
 
 ```yaml
 openrouter_gateway:
@@ -68,9 +106,11 @@ Direct controller port (cluster): `http://<host>:8081/api/v1`.
 
 Local `make dev-api` uses **:18081** by default (`OBELISK_GATEWAY_LISTEN` / `GATEWAY_LISTEN` in Makefile) so it does not clash with other services on host :8081.
 
-`next dev` has no Kong, so `web/admin/next.config.ts` forwards `/llm` and `/openrouter` to the gateway: `http://localhost:3080/llm/v1` works locally. Set `OBELISK_GATEWAY_URL` if the gateway is not on `http://127.0.0.1:18081`.
+`next dev` has no Kong, so `web/admin/next.config.ts` forwards `/ai`, `/llm` and `/openrouter` to the gateway: `http://localhost:3080/ai/v1` works locally. Set `OBELISK_GATEWAY_URL` if the gateway is not on `http://127.0.0.1:18081`.
 
 ## Limit a key to specific models
+
+A key can also be limited by **capability** (for example decisions only). For model-restricted keys, request fields that can name other models (`plugins`, hosted tools, `fallbacks`, `preset`, batch request bodies) are refused.
 
 Each access key can carry a **model allowlist**. Set it in the admin UI when creating a key, or later via the **Allowed models** button on the key row.
 
@@ -90,7 +130,7 @@ Each access key can carry a **model allowlist**. Set it in the admin UI when cre
 from openai import OpenAI
 
 client = OpenAI(
-    base_url="https://<vps>/llm/v1",
+    base_url="https://<vps>/ai/v1",
     api_key="<gateway_token>",
 )
 ```

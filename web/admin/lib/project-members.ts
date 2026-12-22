@@ -7,7 +7,7 @@ export const EXPOSURE_MEMBER_REFS = [EXPOSURE_OPENROUTER, EXPOSURE_MAIL] as cons
 export function exposureMemberLabel(ref: string): string {
   switch (ref) {
     case EXPOSURE_OPENROUTER:
-      return "LLM gateway";
+      return "Model gateway";
     case EXPOSURE_MAIL:
       return "Mail gateway";
     default:

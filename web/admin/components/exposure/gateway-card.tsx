@@ -35,6 +35,16 @@ import {
 import { StatusDot } from "@/components/ui/status-dot";
 import { Switch } from "@/components/ui/switch";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  EditAccountDialog,
+  type AccountEdit,
+} from "@/components/exposure/edit-account-dialog";
+import {
   GatewayAccessKeys,
   type KeyModelScope,
 } from "@/components/exposure/gateway-access-keys";
@@ -47,7 +57,9 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import {
   FlaskConical,
+  Info,
   Link2,
+  Pencil,
   Plus,
   Trash2,
   Users,
@@ -66,6 +78,12 @@ export type GatewayAccount = {
   warning?: string;
   /** Extra consequence shown when removing the account. */
   removeNote?: string;
+  /**
+   * Compact row: shown as "namespace/label" on one line, with `details` behind an info icon
+   * instead of a subtitle and vendor pill.
+   */
+  namespace?: string;
+  details?: { label: string; value: string }[];
 };
 
 export type AddField = {
@@ -100,6 +118,8 @@ export type GatewayCardProps = {
   aside?: React.ReactNode;
   /** Optional block rendered below the accounts list. */
   extra?: React.ReactNode;
+  /** Link shown beside the Endpoint title. */
+  endpointDocs?: React.ReactNode;
   testLabel: string;
   testDisabledReason?: string;
   onToggle: (enabled: boolean) => Promise<void>;
@@ -107,6 +127,7 @@ export type GatewayCardProps = {
     name: string,
     expiresIn: string,
     allowedModels?: string[],
+    allowedCapabilities?: string[],
   ) => Promise<void>;
   /** OpenRouter only: per-key model allowlists. */
   keyModels?: KeyModelScope;
@@ -116,12 +137,15 @@ export type GatewayCardProps = {
   /** Optional live pre-check of the entered values (debounced); gates the Add button. */
   validateAccount?: (values: Record<string, string>) => Promise<ProviderValidation>;
   onToggleAccount: (id: string, enabled: boolean) => Promise<void>;
+  /** Enables renaming and key replacement. Reject to keep the dialog open. */
+  onEditAccount?: (id: string, edit: AccountEdit) => Promise<void>;
   onRemoveAccount: (id: string) => Promise<void>;
 };
 
 export function GatewayCard(p: GatewayCardProps) {
   const [pending, setPending] = React.useState<string | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
+  const [editTarget, setEditTarget] = React.useState<GatewayAccount | null>(null);
   const [removeTarget, setRemoveTarget] = React.useState<GatewayAccount | null>(
     null,
   );
@@ -228,7 +252,7 @@ export function GatewayCard(p: GatewayCardProps) {
           )}
 
           <div className="mb-4 mt-4 space-y-4">
-            <Block icon={Link2} title="Endpoint">
+            <Block icon={Link2} title="Endpoint" addon={p.endpointDocs}>
               <CodeBlock
                 inline
                 language="url"
@@ -244,9 +268,9 @@ export function GatewayCard(p: GatewayCardProps) {
               pending={pending}
               tokenReveal={p.tokenReveal}
               onDismissToken={p.onDismissToken}
-              onCreate={(name, expiresIn, allowedModels) =>
+              onCreate={(name, expiresIn, allowedModels, allowedCapabilities) =>
                 run("access-key", () =>
-                  p.onCreateAccessKey(name, expiresIn, allowedModels),
+                  p.onCreateAccessKey(name, expiresIn, allowedModels, allowedCapabilities),
                 )
               }
               models={p.keyModels}
@@ -294,6 +318,7 @@ export function GatewayCard(p: GatewayCardProps) {
                   </span>
                 </button>
               ) : (
+                <TooltipProvider delayDuration={100}>
                 <ul className="max-h-44 divide-y divide-border/60 overflow-y-auto rounded-lg bg-muted/30 ring-1 ring-border/60">
                   {p.accounts.map((a) => (
                     <li
@@ -301,12 +326,17 @@ export function GatewayCard(p: GatewayCardProps) {
                       className="flex items-center gap-2.5 px-2.5 py-1.5"
                     >
                       <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-background text-[10px] font-bold uppercase text-muted-foreground ring-1 ring-border/60">
-                        {a.label.slice(0, 2)}
+                        {a.label.slice(0, a.namespace ? 1 : 2)}
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="flex items-center gap-1.5 text-[13px] font-medium leading-4">
-                          <span className="truncate">{a.label}</span>
-                          {a.provider && (
+                          <span className="truncate" title={a.label}>
+                            {a.namespace && (
+                              <span className="font-semibold text-link">{a.namespace}/</span>
+                            )}
+                            {a.label}
+                          </span>
+                          {!a.namespace && a.provider && (
                             <span className="shrink-0 rounded-full bg-foreground/[0.07] px-1.5 py-px text-[10px] font-semibold text-muted-foreground ring-1 ring-border">
                               {a.provider}
                             </span>
@@ -321,6 +351,29 @@ export function GatewayCard(p: GatewayCardProps) {
                       {a.warning && (
                         <Badge variant="warning">{a.warning}</Badge>
                       )}
+                      {a.details && a.details.length > 0 && (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={`Details for ${a.label}`}
+                              className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <Info className="size-3.5" />
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top" className="max-w-xs px-3 py-2">
+                            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[11px]">
+                              {a.details.map((d) => (
+                                <React.Fragment key={d.label}>
+                                  <dt className="text-muted-foreground">{d.label}</dt>
+                                  <dd className="break-all font-mono">{d.value}</dd>
+                                </React.Fragment>
+                              ))}
+                            </dl>
+                          </TooltipContent>
+                        </Tooltip>
+                      )}
                       <Switch
                         aria-label={`${a.enabled ? "Disable" : "Enable"} ${a.label}`}
                         checked={a.enabled}
@@ -330,6 +383,17 @@ export function GatewayCard(p: GatewayCardProps) {
                           )
                         }
                       />
+                      {p.onEditAccount && (
+                        <button
+                          type="button"
+                          aria-label={`Edit ${a.label}`}
+                          title="Edit"
+                          onClick={() => setEditTarget(a)}
+                          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                          <Pencil className="size-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         aria-label={`Remove ${a.label}`}
@@ -342,6 +406,7 @@ export function GatewayCard(p: GatewayCardProps) {
                     </li>
                   ))}
                 </ul>
+                </TooltipProvider>
               )}
             </Block>
 
@@ -383,6 +448,18 @@ export function GatewayCard(p: GatewayCardProps) {
         validate={p.validateAccount}
       />
 
+      {p.onEditAccount && editTarget && (
+        <EditAccountDialog
+          account={editTarget}
+          noun={p.noun}
+          takenLabels={p.accounts
+            .filter((a) => a.id !== editTarget.id)
+            .map((a) => a.label.toLowerCase())}
+          onSave={p.onEditAccount}
+          onClose={() => setEditTarget(null)}
+        />
+      )}
+
       <AlertDialog
         open={!!removeTarget}
         onOpenChange={(o) => !o && setRemoveTarget(null)}
@@ -418,12 +495,15 @@ export function GatewayCard(p: GatewayCardProps) {
 function Block({
   icon: Icon,
   title,
+  addon,
   meta,
   action,
   children,
 }: {
   icon: LucideIcon;
   title: string;
+  /** Sits right after the title, e.g. a docs link. */
+  addon?: React.ReactNode;
   meta?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
@@ -433,6 +513,7 @@ function Block({
       <div className="flex min-h-6 items-center gap-1.5">
         <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         <h3 className="text-eyebrow text-muted-foreground">{title}</h3>
+        {addon}
         {meta && (
           <span className="text-[11px] text-muted-foreground">· {meta}</span>
         )}

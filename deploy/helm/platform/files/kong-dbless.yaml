@@ -27,9 +27,12 @@ services:
         paths: ["/"]
   - name: openrouter-gateway
     url: http://obelisk-controller:8081
+    # Image, speech and long completions can take minutes to start answering.
+    read_timeout: 600000
+    write_timeout: 600000
     routes:
       - name: openrouter
-        paths: ["/openrouter", "/llm"]
+        paths: ["/openrouter", "/llm", "/ai"]
         strip_path: true
   - name: mail-gateway
     url: http://obelisk-controller:8082

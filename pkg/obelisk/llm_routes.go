@@ -25,8 +25,10 @@ var llmRouteNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
 
 // LLMRoute is a client-facing model name backed by ordered fallback tiers.
 type LLMRoute struct {
-	Name  string         `yaml:"name" json:"name"`
-	Tiers []LLMRouteTier `yaml:"tiers" json:"tiers"`
+	Name string `yaml:"name" json:"name"`
+	// Capability is what the route does; empty in older configs means chat.
+	Capability string         `yaml:"capability,omitempty" json:"capability"`
+	Tiers      []LLMRouteTier `yaml:"tiers" json:"tiers"`
 }
 
 // LLMRouteTier groups targets tried before the next tier.
@@ -39,6 +41,8 @@ type LLMRouteTier struct {
 type LLMRouteTarget struct {
 	AccountID string `yaml:"account_id" json:"account_id"`
 	Model     string `yaml:"model" json:"model"`
+	// Voice replaces the requested voice on speech routes, whose models name voices differently.
+	Voice string `yaml:"voice,omitempty" json:"voice,omitempty"`
 }
 
 // LLMRouteNameKey folds case and treats . _ : - alike, so look-alike route names collide.
@@ -46,9 +50,16 @@ func LLMRouteNameKey(name string) string {
 	return strings.NewReplacer(".", "-", "_", "-", ":", "-").Replace(strings.ToLower(name))
 }
 
-// NormalizeLLMRoute trims values and defaults an empty strategy to round robin.
+// NormalizeLLMRoute trims values and defaults the capability and strategy.
 func NormalizeLLMRoute(r LLMRoute) LLMRoute {
-	out := LLMRoute{Name: strings.TrimSpace(r.Name), Tiers: make([]LLMRouteTier, 0, len(r.Tiers))}
+	out := LLMRoute{
+		Name:       strings.TrimSpace(r.Name),
+		Capability: strings.TrimSpace(r.Capability),
+		Tiers:      make([]LLMRouteTier, 0, len(r.Tiers)),
+	}
+	if out.Capability == "" {
+		out.Capability = CapabilityChat
+	}
 	for _, tier := range r.Tiers {
 		strategy := strings.TrimSpace(tier.Strategy)
 		if strategy == "" {
@@ -59,6 +70,7 @@ func NormalizeLLMRoute(r LLMRoute) LLMRoute {
 			targets = append(targets, LLMRouteTarget{
 				AccountID: strings.TrimSpace(t.AccountID),
 				Model:     strings.TrimSpace(t.Model),
+				Voice:     strings.TrimSpace(t.Voice),
 			})
 		}
 		out.Tiers = append(out.Tiers, LLMRouteTier{Strategy: strategy, Targets: targets})
@@ -74,7 +86,11 @@ func ValidateLLMRoute(r LLMRoute) error {
 	if len(r.Tiers) == 0 || len(r.Tiers) > maxLLMRouteTiers {
 		return fmt.Errorf("a route needs 1-%d tiers", maxLLMRouteTiers)
 	}
-	seen := map[LLMRouteTarget]bool{}
+	if !IsCapability(r.Capability) {
+		return fmt.Errorf("unknown capability %q", r.Capability)
+	}
+	seen := map[[2]string]bool{}
+	embeddingModel := ""
 	for i, tier := range r.Tiers {
 		if tier.Strategy != StrategyRoundRobin && tier.Strategy != StrategyPriority {
 			return fmt.Errorf("tier %d: strategy must be %s or %s", i+1, StrategyRoundRobin, StrategyPriority)
@@ -90,10 +106,17 @@ func ValidateLLMRoute(r LLMRoute) error {
 			if t.Model == "" || len(t.Model) > maxLLMModelIDLen || strings.IndexFunc(t.Model, bad) >= 0 {
 				return fmt.Errorf("tier %d: invalid model id %q", i+1, t.Model)
 			}
-			if seen[t] {
+			if seen[[2]string{t.AccountID, t.Model}] {
 				return fmt.Errorf("model %q is listed twice for the same provider", t.Model)
 			}
-			seen[t] = true
+			seen[[2]string{t.AccountID, t.Model}] = true
+			if r.Capability == CapabilityEmbeddings {
+				if embeddingModel == "" {
+					embeddingModel = ModelBaseName(t.Model)
+				} else if ModelBaseName(t.Model) != embeddingModel {
+					return fmt.Errorf("an embeddings route must use one model on every target: vectors from %q and %q are not comparable", embeddingModel, t.Model)
+				}
+			}
 		}
 	}
 	if len(seen) > MaxLLMRouteTargets {

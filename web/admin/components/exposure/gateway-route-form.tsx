@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { CAPABILITIES } from "@/lib/capabilities";
 import { rtkErrorMessage, useGetProviderModelsQuery, useSaveLLMRouteMutation } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import type { CatalogModel, LLMRoute, LLMRouteTarget, LLMRouteTier, OpenRouterAccountView } from "@/lib/types";
@@ -124,6 +125,7 @@ export function RouteForm({
   // Tiers carry a client-side id so selection follows a tier when it is moved or removed.
   const nextId = React.useRef(route?.tiers.length ?? 1);
   const [name, setName] = React.useState(route?.name ?? "");
+  const [capability, setCapability] = React.useState(route?.capability || "chat");
   const [tiers, setTiers] = React.useState<DraftTier[]>(() =>
     (route?.tiers ?? [emptyTier()]).map((t, id) => ({ ...t, id })),
   );
@@ -159,7 +161,11 @@ export function RouteForm({
   async function save(confirm: boolean) {
     try {
       await saveRoute({
-        route: { name, tiers: tiers.map(({ strategy, targets }) => ({ strategy, targets })) },
+        route: {
+          name,
+          capability,
+          tiers: tiers.map(({ strategy, targets }) => ({ strategy, targets })),
+        },
         create: !route,
         confirm_access_expansion: confirm || undefined,
       }).unwrap();
@@ -229,6 +235,38 @@ export function RouteForm({
                 Clients send this as the <span className="font-mono">model</span> field.
               </p>
             )}
+          </div>
+
+          <div>
+            <p className="mb-1.5 text-[12px] font-medium">What should this route do?</p>
+            <Select
+              value={capability}
+              disabled={!!route}
+              onValueChange={(next) => {
+                // Models picked for another capability can't serve this one.
+                setCapability(next);
+                setTiers((list) => list.map((t) => ({ ...t, targets: [] })));
+              }}
+            >
+              <SelectTrigger aria-label="Capability" className="h-9 text-[13px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CAPABILITIES.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Clients call{" "}
+              <span className="font-mono">
+                /ai/v1{CAPABILITIES.find((c) => c.id === capability)?.endpoint}
+              </span>
+              {capability === "embeddings" &&
+                ". Use the same model on every target: other models' vectors aren't comparable."}
+            </p>
           </div>
 
           <div>
@@ -352,6 +390,23 @@ export function RouteForm({
                                 <span className="text-muted-foreground">{labelOf(t.account_id)} · </span>
                                 {t.model}
                               </span>
+                              {capability === "speech" && (
+                                <Input
+                                  aria-label={`Voice for ${t.model}`}
+                                  title="Replaces the requested voice on this model"
+                                  placeholder="voice"
+                                  className="h-6 w-24 shrink-0 px-2 text-[11px]"
+                                  value={t.voice ?? ""}
+                                  onChange={(e) =>
+                                    patchTier(tier.id, {
+                                      targets: tier.targets.map((x, j) =>
+                                        j === k ? { ...x, voice: e.target.value } : x,
+                                      ),
+                                    })
+                                  }
+                                  onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+                                />
+                              )}
                               {tier.strategy === "priority" && (
                                 <>
                                   <IconButton
@@ -408,7 +463,8 @@ export function RouteForm({
 
         {/* Right: model browser for the active tier */}
         <ModelBrowser
-          key={active.id}
+          key={`${active.id}-${capability}`}
+          capability={capability}
           tierNumber={activeIdx + 1}
           accounts={accounts}
           targets={active.targets}
@@ -455,6 +511,7 @@ type Row = { id: string; model?: CatalogModel; tier?: number };
 
 /** Provider picker plus a searchable, virtualized model list that toggles models into a tier. */
 function ModelBrowser({
+  capability,
   tierNumber,
   accounts,
   targets,
@@ -462,6 +519,7 @@ function ModelBrowser({
   room,
   onChange,
 }: {
+  capability: string;
   tierNumber: number;
   accounts: OpenRouterAccountView[];
   targets: LLMRouteTarget[];
@@ -483,8 +541,12 @@ function ModelBrowser({
 
   const rows = React.useMemo<Row[]>(() => {
     const listed = new Map((data?.models ?? []).map((m) => [m.id, m]));
+    // Only models that can do the route's job; those the provider says nothing about stay.
+    const fits = [...listed.values()]
+      .filter((m) => !m.capability || m.capability === capability)
+      .map((m) => m.id);
     // Typed ids the provider doesn't list still need a row, so they can be unticked.
-    const ids = [...new Set([...selected, ...listed.keys()])];
+    const ids = [...new Set([...selected, ...fits])];
     const q = query.trim().toLowerCase();
     return ids
       .filter((id) => {
