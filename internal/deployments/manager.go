@@ -415,6 +415,9 @@ func (m *Manager) resolveEnv(ctx context.Context, vars []EnvVar) ([]string, erro
 			}
 			val = resolved
 		}
+		if v.Key == "" || (v.SecretRef == "" && val == "") {
+			continue
+		}
 		out = append(out, v.Key+"="+val)
 	}
 	return out, nil
