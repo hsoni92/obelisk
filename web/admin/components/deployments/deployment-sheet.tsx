@@ -207,22 +207,6 @@ export function DeploymentSheet({
                   </dd>
                 </div>
                 <div className="col-span-2">
-                  <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Internal URL</dt>
-                  <dd className="mt-0.5 flex items-center gap-1.5 font-mono text-xs">
-                    {d.ports?.[0]?.host_port ? (
-                      <>
-                        <span className="truncate">{`http://127.0.0.1:${d.ports[0].host_port}`}</span>
-                        <CopyButton
-                          value={`http://127.0.0.1:${d.ports[0].host_port}`}
-                          label="Copy internal URL"
-                        />
-                      </>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </dd>
-                </div>
-                <div className="col-span-2">
                   <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Digest</dt>
                   <dd className="mt-0.5 break-all font-mono text-xs">{d.current_digest ?? "—"}</dd>
                 </div>

@@ -105,9 +105,10 @@ export function EnvConfigurator({
   const pickId = useId();
   const { data: vaultStatus } = useGetVaultStatusQuery();
   const vaultReady = vaultStatus?.unlocked === true;
-  const { data: projects = [], isLoading: projectsLoading } = useGetVaultProjectsQuery(undefined, {
+  const { data: projectsData, isLoading: projectsLoading } = useGetVaultProjectsQuery(undefined, {
     skip: !vaultReady,
   });
+  const projects = Array.isArray(projectsData) ? projectsData : [];
 
   const [projectId, setProjectId] = useState(() =>
     typeof window === "undefined" ? "" : (sessionStorage.getItem(LS_PROJECT) ?? ""),
@@ -120,10 +121,11 @@ export function EnvConfigurator({
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
 
   const project = projects.find((p) => p.id === projectId);
-  const { data: environments = [], isLoading: envsLoading } = useGetVaultEnvironmentsQuery(
+  const { data: environmentsData, isLoading: envsLoading } = useGetVaultEnvironmentsQuery(
     { project: projectId },
     { skip: !projectId || !vaultReady },
   );
+  const environments = Array.isArray(environmentsData) ? environmentsData : [];
 
   const sortedEnvs = useMemo(
     () => [...environments].sort((a, b) => a.name.localeCompare(b.name)),
@@ -133,10 +135,11 @@ export function EnvConfigurator({
   const effectiveEnv =
     sortedEnvs.find((e) => e.name === envName)?.name ?? sortedEnvs[0]?.name ?? "";
 
-  const { data: secrets = [], isLoading: secretsLoading } = useGetVaultSecretsQuery(
+  const { data: secretsData, isLoading: secretsLoading } = useGetVaultSecretsQuery(
     { project: projectId, env: effectiveEnv },
     { skip: !projectId || !effectiveEnv || !vaultReady },
   );
+  const secrets = Array.isArray(secretsData) ? secretsData : [];
 
   const filteredSecrets = useMemo(() => {
     const q = secretQ.trim().toLowerCase();
