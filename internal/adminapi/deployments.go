@@ -419,7 +419,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	}
 	// Kick off initial pull & start asynchronously so creation returns immediately.
 	go func(id string) {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
 		_, _ = mgr.UpdateToDigest(ctx, id, "", "manual")
 	}(created.ID)
