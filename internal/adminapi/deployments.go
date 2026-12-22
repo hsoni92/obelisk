@@ -764,7 +764,7 @@ func (s *Server) handleGetDeploymentOpenAPI(w http.ResponseWriter, r *http.Reque
 }
 
 func withDeploymentPublicURL(baseURL string, d deployments.Deployment) deployments.Deployment {
-	if !d.AutoExpose || d.Name == "" || len(d.Ports) == 0 || d.Ports[0].HostPort <= 0 {
+	if d.Name == "" || len(d.Ports) == 0 || d.Ports[0].HostPort <= 0 {
 		return d
 	}
 	if baseURL != "" {
@@ -792,10 +792,6 @@ func (s *Server) handleProxyAppByName(w http.ResponseWriter, r *http.Request) {
 	}
 	if matched == nil {
 		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
-		return
-	}
-	if !matched.AutoExpose {
-		writeDeployJSON(w, http.StatusForbidden, map[string]string{"error": "deployment is not exposed"})
 		return
 	}
 	if len(matched.APIKeys) > 0 {

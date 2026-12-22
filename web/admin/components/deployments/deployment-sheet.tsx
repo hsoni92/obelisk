@@ -162,7 +162,7 @@ export function DeploymentSheet({
                   ["Updates", POLICY_LABEL[d.update_policy]],
                   ["Last checked", timeAgo(d.last_checked_at)],
                   ["Last updated", timeAgo(d.last_updated_at)],
-                  ["Exposure", d.auto_expose ? "Via project" : "Internal"],
+                  ["Exposure", "Always enabled"],
                   ["Ports", d.ports?.map((p) => `${p.host_port}→${p.container_port}`).join(", ") || "—"],
                 ].map(([k, v]) => (
                   <div key={k}>
@@ -179,9 +179,7 @@ export function DeploymentSheet({
                         <CopyButton value={d.public_url} label="Copy external URL" />
                       </>
                     ) : (
-                      <span className="text-muted-foreground">
-                        {d.auto_expose ? "Pending port mapping" : "Internal only"}
-                      </span>
+                      <span className="text-muted-foreground">Pending port mapping</span>
                     )}
                   </dd>
                 </div>

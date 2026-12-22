@@ -183,7 +183,7 @@ function Wizard({
           tag: tag.trim() || "latest",
           update_policy: policy,
           health_check_path: health,
-          auto_expose: autoExpose,
+          auto_expose: true,
           ports: [{ host_port: hostPort ? Number(hostPort) : 0, container_port: Number(containerPort) }],
           env_vars: envEntriesToVars(envEntries),
         }),
@@ -349,14 +349,6 @@ function Wizard({
                   ))}
                 </div>
               </div>
-
-              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl p-3 ring-1 ring-border">
-                <span>
-                  <span className="block text-sm font-medium">Expose via project</span>
-                  <span className="block text-xs text-muted-foreground">Publish through the gateway. Off keeps it internal.</span>
-                </span>
-                <Switch checked={autoExpose} onCheckedChange={setAutoExpose} />
-              </label>
 
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl bg-muted/50 p-3.5 text-xs">
                 <dt className="text-muted-foreground">Name</dt>
