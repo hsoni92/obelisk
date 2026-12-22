@@ -44,6 +44,21 @@ func TestRewriteSetCookiePath(t *testing.T) {
 	}
 }
 
+func TestPeerSessionCookieIsolation(t *testing.T) {
+	peerCookie := peerSessionCookieName("obelisk-b6cb3a0ebb4e")
+	setCookie := rewriteSetCookieName("obelisk_session=peer-sid; Path=/; HttpOnly", "obelisk_session", peerCookie)
+	if !strings.HasPrefix(setCookie, peerCookie+"=peer-sid;") {
+		t.Fatalf("unexpected Set-Cookie: %q", setCookie)
+	}
+	reqCookie := rewritePeerRequestCookies("obelisk_session=gw-sid; "+peerCookie+"=peer-sid; theme=dark", peerCookie)
+	if strings.Contains(reqCookie, "gw-sid") {
+		t.Fatalf("gateway cookie leaked to peer: %q", reqCookie)
+	}
+	if !strings.Contains(reqCookie, "obelisk_session=peer-sid") || !strings.Contains(reqCookie, "theme=dark") {
+		t.Fatalf("unexpected forwarded Cookie header: %q", reqCookie)
+	}
+}
+
 func TestInjectPeerUIShim(t *testing.T) {
 	prefix := "/api/v1/peers/home/ui"
 	out := string(injectPeerUIShim([]byte("<html><head><title>x</title></head></html>"), prefix))

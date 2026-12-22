@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hsoni92/obelisk/internal/blueprint"
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/peer"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
@@ -63,6 +64,7 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	peerCookieName := peerSessionCookieName(peerID)
 	targetURL := &url.URL{Scheme: "http", Host: upstreamHost}
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
 	proxy.Transport = rt
@@ -72,6 +74,14 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 		req.URL.Path = trimmed
 		req.URL.RawPath = ""
 		req.Header.Del("Accept-Encoding")
+		// Isolate peer session cookies from the gateway's own obelisk_session.
+		if raw := req.Header.Get("Cookie"); raw != "" {
+			if rewritten := rewritePeerRequestCookies(raw, peerCookieName); rewritten != "" {
+				req.Header.Set("Cookie", rewritten)
+			} else {
+				req.Header.Del("Cookie")
+			}
+		}
 		// Avoid origin/referer mismatches rejecting proxied peer mutations.
 		if req.Header.Get("Origin") != "" {
 			req.Header.Set("Origin", "http://"+upstreamHost)
@@ -97,6 +107,7 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 		if cookies := resp.Header.Values("Set-Cookie"); len(cookies) > 0 {
 			resp.Header.Del("Set-Cookie")
 			for _, c := range cookies {
+				c = rewriteSetCookieName(c, blueprint.CookieName, peerCookieName)
 				resp.Header.Add("Set-Cookie", rewriteSetCookiePath(c, prefix+"/"))
 			}
 		}
@@ -172,6 +183,56 @@ func (s *Server) peerAdminProxyRoundTripper(peerID, trimmed string) (http.RoundT
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 	}, hostPort, nil
+}
+
+func peerSessionCookieName(peerID string) string {
+	var b strings.Builder
+	b.WriteString("obelisk_peer_")
+	for _, r := range peerID {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	b.WriteString("_session")
+	return b.String()
+}
+
+func rewriteSetCookieName(cookie, oldName, newName string) string {
+	prefix := oldName + "="
+	if strings.HasPrefix(cookie, prefix) {
+		return newName + "=" + cookie[len(prefix):]
+	}
+	return cookie
+}
+
+func rewritePeerRequestCookies(rawCookie, peerCookieName string) string {
+	parts := strings.Split(rawCookie, ";")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		eq := strings.IndexByte(trimmed, '=')
+		if eq <= 0 {
+			out = append(out, trimmed)
+			continue
+		}
+		name := trimmed[:eq]
+		val := trimmed[eq+1:]
+		if name == blueprint.CookieName {
+			// Never leak the gateway session cookie to the peer.
+			continue
+		}
+		if name == peerCookieName {
+			out = append(out, blueprint.CookieName+"="+val)
+			continue
+		}
+		out = append(out, trimmed)
+	}
+	return strings.Join(out, "; ")
 }
 
 func rewriteSetCookiePath(cookie, newPath string) string {
