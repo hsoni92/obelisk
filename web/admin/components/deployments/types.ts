@@ -119,3 +119,21 @@ export interface UnmanagedContainer {
   stage: boolean;
   created_at?: string;
 }
+
+export interface MetricSample {
+  t: number;
+  cpu: number;
+  mem_mb: number;
+  mem_limit_mb: number;
+  mem_pct: number;
+  disk_mb: number;
+  uptime_s: number;
+}
+
+export interface DeploymentMetrics {
+  deployment_id: string;
+  container_id?: string;
+  uptime_s: number;
+  latest?: MetricSample;
+  history: MetricSample[];
+}
