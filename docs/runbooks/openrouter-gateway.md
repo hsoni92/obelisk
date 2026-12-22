@@ -50,15 +50,19 @@ Deleting a route leaves its name in key allowlists; it is then treated as a dire
 
 An attempt on **401, 402, 429, 500, 502, 503, 504** or a transport error moves on to the next provider (each provider is tried at most once per request, streaming included because no bytes are sent yet). A failing provider is then skipped for a cooldown: `Retry-After` (max 10 min, default 30 s) on 429, 60 s on 401/402, 10 s on 5xx/network. If every provider is cooling, they are tried anyway.
 
-## Metrics (24h rolling window)
+## Activity (last 1h, 6h or 24h)
 
-The **LLM gateway activity** panel on the Exposure page shows calls, error %, p50/p95 latency and token usage, per provider (with a 24-bar hourly health strip and live "cooling down" state) and per model. Error kinds: rate limit, auth, no credit, timeout, 5xx, network, bad request (4xx client errors do not count against provider health).
+The **Activity** pane on the Exposure page is one table, so it stays the same size however many providers you add.
 
+- **View by** Route, Provider or Model regroups the chart, table and recent calls together. The choice and time range are remembered in the browser.
+- Opening a row focuses the pane on it and shows its breakdown: a route's targets by tier, a provider's models, or a model's providers. In the route view, a target's share is its share of answered requests.
+- Rows with problems sort first; rows with no traffic collapse into one line. A banner names any provider that is unhealthy or cooling down.
+- **Requests served** (totals and routes) counts what clients saw, so a failover that succeeded is not a failure. **Success** (providers and models) counts every upstream attempt. 4xx client errors don't count against provider health.
 - Per-model rows are keyed by the **requested** model, with the models that actually **answered** nested under it (so a router like `openrouter/free` breaks down into the real models; dated snapshots of the requested id are not listed separately). Failed calls have no answering model and count only on the requested row.
-- Data comes from `GET /api/v1/openrouter/metrics` (admin API).
-- Aggregated in memory in 5-minute buckets and appended to hourly JSONL files in `<credentials dir>/llm-metrics/` (about 100–200 bytes per call, files older than 24h are deleted, window is rebuilt on restart). No prompt content is stored.
+- Data comes from `GET /api/v1/openrouter/metrics?window=1|6|24` (admin API).
+- Aggregated in memory in 5-minute buckets and appended to hourly JSONL files in `<credentials dir>/llm-metrics/` (about 100–200 bytes per call, files older than 24h are deleted, window is rebuilt on restart). No prompt content is stored. Calls recorded before retries were tracked count each attempt as a request until they age out.
 - Latency percentiles are histogram-approximate (upper bucket bound). Token counts are read from the upstream `usage` field (including the final SSE chunk); they are zero when the provider does not report usage for streams.
-- Health: **unhealthy** ≥5% provider-side errors, **degraded** ≥1% errors or p95 ≥15 s.
+- Health: **unhealthy** ≥5% provider-side errors, **degraded** ≥1% errors or p95 ≥15 s. Routes are judged on failed requests, not failed attempts.
 
 Direct controller port (cluster): `http://<host>:8081/api/v1`.
 

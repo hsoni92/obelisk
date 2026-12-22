@@ -242,6 +242,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			}
 			kind := classifyUpstream(0, err)
 			event.ErrKind, event.LatencyMs = kind, time.Since(start).Milliseconds()
+			event.Retried = i < len(plan)-1 && !overBudget()
 			s.recordAttempt(event, inference)
 			s.noteFailure(acc.ID, a.model, kind, http.Header{}, routed)
 			lastErr = err
@@ -254,7 +255,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		kind := classifyUpstream(resp.StatusCode, nil)
 		event.Status, event.ErrKind = resp.StatusCode, kind
 		if retryable(resp.StatusCode) && i < len(plan)-1 && !overBudget() {
-			event.LatencyMs = time.Since(start).Milliseconds()
+			event.LatencyMs, event.Retried = time.Since(start).Milliseconds(), true
 			s.recordAttempt(event, inference)
 			s.noteFailure(acc.ID, a.model, kind, resp.Header, routed)
 			_, _ = io.Copy(io.Discard, resp.Body)
@@ -323,45 +324,42 @@ type CoolingModel struct {
 	UntilMs int64  `json:"until_ms"`
 }
 
-// ProviderMetrics is a configured provider joined with its 24h stats and live cooldown.
+// ProviderMetrics is a configured provider joined with its stats and live cooldown.
 type ProviderMetrics struct {
 	ProviderInfo
 	llmmetrics.Stats
-	Status          string                  `json:"status"` // healthy | degraded | unhealthy | idle | cooling | disabled
-	CooldownUntilMs int64                   `json:"cooldown_until_ms,omitempty"`
-	CooldownReason  string                  `json:"cooldown_reason,omitempty"`
-	CoolingModels   []CoolingModel          `json:"cooling_models,omitempty"`
-	Hourly          []llmmetrics.Hour       `json:"hourly"`
-	Models          []llmmetrics.ModelStats `json:"models"`
+	Status          string             `json:"status"` // healthy | degraded | unhealthy | idle | cooling | disabled
+	CooldownUntilMs int64              `json:"cooldown_until_ms,omitempty"`
+	CooldownReason  string             `json:"cooldown_reason,omitempty"`
+	CoolingModels   []CoolingModel     `json:"cooling_models,omitempty"`
+	Series          []llmmetrics.Point `json:"series"`
+	Children        []llmmetrics.Child `json:"children"`
 }
 
-// MetricsView is the admin-facing 24h LLM gateway summary.
+// MetricsView is the admin-facing LLM gateway summary of one window.
 type MetricsView struct {
-	WindowHours int                `json:"window_hours"`
-	Total       llmmetrics.Stats   `json:"total"`
-	Hourly      []llmmetrics.Hour  `json:"hourly"`
-	Providers   []ProviderMetrics  `json:"providers"`
-	Recent      []llmmetrics.Event `json:"recent"`
+	llmmetrics.Summary
+	Providers []ProviderMetrics `json:"providers"` // shadows Summary.Providers
 }
 
-// Metrics returns the rolling 24h metrics for every configured provider.
-func (s *Server) Metrics() MetricsView {
-	sum := s.metrics.Summarize()
+// Metrics returns the last hours (1, 6 or 24) of metrics for every configured provider.
+func (s *Server) Metrics(hours int) MetricsView {
+	sum := s.metrics.Summarize(hours)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	byID := make(map[string]llmmetrics.ProviderStats, len(sum.Providers))
+	byID := make(map[string]llmmetrics.Group, len(sum.Providers))
 	for _, p := range sum.Providers {
-		byID[p.Provider] = p
+		byID[p.Key] = p
 	}
 	now := time.Now()
-	out := MetricsView{WindowHours: sum.WindowHours, Total: sum.Total, Hourly: sum.Hourly, Recent: sum.Recent, Providers: []ProviderMetrics{}}
+	out := MetricsView{Summary: sum, Providers: []ProviderMetrics{}}
 	for _, info := range s.providers {
 		pm := ProviderMetrics{ProviderInfo: info, Status: llmmetrics.IdleStatus}
-		if ps, ok := byID[info.ID]; ok {
-			pm.Stats, pm.Status, pm.Hourly, pm.Models = ps.Stats, ps.Status, ps.Hourly, ps.Models
+		if g, ok := byID[info.ID]; ok {
+			pm.Stats, pm.Status, pm.Series, pm.Children = g.Stats, g.Status, g.Series, g.Children
 		} else {
-			pm.Hourly = s.metrics.EmptyHourly()
-			pm.Models = []llmmetrics.ModelStats{}
+			pm.Series = s.metrics.EmptySeries(sum.WindowHours)
+			pm.Children = []llmmetrics.Child{}
 		}
 		if c, ok := s.cooldowns[cooldownKey{account: info.ID}]; ok && c.until.After(now) {
 			pm.Status = "cooling"

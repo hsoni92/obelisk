@@ -59,7 +59,7 @@ func TestFailoverCooldownAndMetrics(t *testing.T) {
 		t.Fatalf("rate-limited provider hit %d times, want 1 (cooldown)", limitedHits.Load())
 	}
 
-	m := s.Metrics()
+	m := s.Metrics(24)
 	if m.Total.Calls != 4 || m.Total.Errors != 1 {
 		t.Fatalf("total=%+v", m.Total)
 	}
@@ -74,8 +74,12 @@ func TestFailoverCooldownAndMetrics(t *testing.T) {
 	if a.Status != "cooling" || a.CooldownReason != llmmetrics.KindRateLimit || a.ErrorKinds[llmmetrics.KindRateLimit] != 1 {
 		t.Fatalf("provider a=%+v", a)
 	}
-	if b.Calls != 3 || b.PromptTok != 36 || b.CompTok != 102 || len(b.Models) != 1 || b.Models[0].Model != "gpt-x" {
+	if b.Calls != 3 || b.PromptTok != 36 || b.CompTok != 102 || len(b.Children) != 1 || b.Children[0].Model != "gpt-x" {
 		t.Fatalf("provider b=%+v", b)
+	}
+	// The retried 429 is one failed attempt, not a failed request.
+	if m.Total.Requests != 3 || m.Total.Served != 3 || m.Total.Retries != 1 {
+		t.Fatalf("requests=%+v", m.Total)
 	}
 }
 
@@ -92,7 +96,7 @@ func TestAllProvidersFailReturnsLastUpstreamError(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status=%d", rec.Code)
 	}
-	if got := s.Metrics().Total.Errors; got != 2 {
+	if got := s.Metrics(24).Total.Errors; got != 2 {
 		t.Fatalf("errors=%d want 2", got)
 	}
 }
@@ -131,7 +135,7 @@ func TestMetricsRecordServedModel(t *testing.T) {
 	} {
 		reply = tc.reply
 		do(t, s.Handler(), http.MethodPost, "/v1/chat/completions", "obk_open", `{"model":"`+tc.requested+`"}`, false)
-		last := s.metrics.Summarize().Recent[0]
+		last := s.metrics.Summarize(24).Recent[0]
 		wantRequested := ""
 		if tc.served != tc.requested {
 			wantRequested = tc.requested

@@ -542,8 +542,8 @@ export const obeliskApi = createApi({
       query: () => "/openrouter/config",
       providesTags: ["OpenRouter"],
     }),
-    getLLMMetrics: builder.query<LLMMetricsResponse, void>({
-      query: () => "/openrouter/metrics",
+    getLLMMetrics: builder.query<LLMMetricsResponse, number>({
+      query: (windowHours) => `/openrouter/metrics?window=${windowHours}`,
     }),
     patchOpenRouterConfig: builder.mutation<
       OpenRouterConfigResponse | { gateway_token: string },

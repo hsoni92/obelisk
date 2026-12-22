@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -633,10 +634,11 @@ func (s *Server) handlePatchOpenRouterAccessKey(w http.ResponseWriter, r *http.R
 	writeJSON(w, s.buildOpenRouterConfig(cfg, spec))
 }
 
-func (s *Server) handleGetLLMMetrics(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleGetLLMMetrics(w http.ResponseWriter, r *http.Request) {
 	if s.Gateway == nil {
 		http.Error(w, "gateway not running", http.StatusServiceUnavailable)
 		return
 	}
-	writeJSON(w, s.Gateway.Metrics())
+	window, _ := strconv.Atoi(r.URL.Query().Get("window"))
+	writeJSON(w, s.Gateway.Metrics(window))
 }

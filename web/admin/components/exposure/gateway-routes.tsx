@@ -91,8 +91,9 @@ export function GatewayRoutes({
   const [editing, setEditing] = React.useState<LLMRoute | "new" | null>(null);
   const [removing, setRemoving] = React.useState<string | null>(null);
   const [deleteRoute] = useDeleteLLMRouteMutation();
-  const { data: metrics } = useGetLLMMetricsQuery(undefined, {
+  const { data: metrics } = useGetLLMMetricsQuery(24, {
     skip: routes.length === 0,
+    pollingInterval: 15_000,
   });
 
   const byId = new Map(accounts.map((a) => [a.id, a]));

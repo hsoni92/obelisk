@@ -641,8 +641,13 @@ export type OpenRouterConfigResponse = {
 };
 
 export type LLMStats = {
+  /** Upstream attempts. */
   calls: number;
   errors: number;
+  retries: number;
+  /** What clients saw: a failover that succeeded is one served request. */
+  requests: number;
+  served: number;
   error_rate: number;
   p50_ms: number;
   p95_ms: number;
@@ -652,12 +657,12 @@ export type LLMStats = {
   error_kinds?: Record<string, number>;
 };
 
-export type LLMHour = {
-  hour: number;
+export type LLMPoint = {
+  /** Unix ms at the start of the step. */
+  t: number;
   calls: number;
   errors: number;
   top_error?: string;
-  tokens: number;
   prompt_tokens: number;
   completion_tokens: number;
   p50_ms: number;
@@ -666,7 +671,21 @@ export type LLMHour = {
 
 export type LLMModelStats = LLMStats & {
   model: string;
+};
+
+export type LLMChild = LLMModelStats & {
+  provider?: string;
   served?: LLMModelStats[];
+};
+
+export type LLMHealth = "healthy" | "degraded" | "unhealthy" | "idle";
+
+/** One row of a pivot; key is a provider id, model id or route name ("" = no route). */
+export type LLMGroup = LLMStats & {
+  key: string;
+  status: LLMHealth;
+  series: LLMPoint[];
+  children: LLMChild[];
 };
 
 export type LLMProviderMetrics = LLMStats & {
@@ -675,12 +694,12 @@ export type LLMProviderMetrics = LLMStats & {
   kind: "openrouter" | "openai_compat";
   base_url: string;
   enabled: boolean;
-  status: "healthy" | "degraded" | "unhealthy" | "idle" | "cooling" | "disabled";
+  status: LLMHealth | "cooling" | "disabled";
   cooldown_until_ms?: number;
   cooldown_reason?: string;
   cooling_models?: { model: string; reason: string; until_ms: number }[];
-  hourly: LLMHour[];
-  models: LLMModelStats[];
+  series: LLMPoint[];
+  children: LLMChild[];
 };
 
 export type LLMRecentCall = {
@@ -704,9 +723,12 @@ export type LLMRecentCall = {
 
 export type LLMMetricsResponse = {
   window_hours: number;
+  bucket_minutes: number;
   total: LLMStats;
-  hourly: LLMHour[];
+  series: LLMPoint[];
   providers: LLMProviderMetrics[];
+  models: LLMGroup[];
+  routes: LLMGroup[];
   recent: LLMRecentCall[];
 };
 

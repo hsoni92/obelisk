@@ -92,7 +92,7 @@ func TestRouteRoundRobinThenFallbackTier(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Header().Get(headerTarget) != "c/m2" || rec.Header().Get(headerAttempts) != "3" {
 		t.Fatalf("status=%d headers=%v", rec.Code, rec.Header())
 	}
-	recent := s.Metrics().Recent
+	recent := s.Metrics(24).Recent
 	if recent[0].Route != "free-chat" || recent[0].Model != "m2" || recent[0].ReqID != recent[2].ReqID || recent[2].Attempt != 0 {
 		t.Fatalf("trace=%+v", recent[:3])
 	}
@@ -103,7 +103,7 @@ func TestRouteRoundRobinThenFallbackTier(t *testing.T) {
 	if got, want := up.take(), "kb m1"; got != want {
 		t.Fatalf("cooldown: got %q want %q", got, want)
 	}
-	for _, p := range s.Metrics().Providers {
+	for _, p := range s.Metrics(24).Providers {
 		if p.ID == "a" && (p.Status == "cooling" || len(p.CoolingModels) != 1 || p.CoolingModels[0].Model != "m1") {
 			t.Fatalf("provider a=%+v", p)
 		}
