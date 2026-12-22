@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   rtkErrorMessage,
   useGetMCPConfigQuery,
+  useDeleteMCPAccessKeyMutation,
   usePatchMCPAccessKeyMutation,
   usePatchMCPConfigMutation,
   usePostMCPAccessKeyMutation,
@@ -69,6 +70,7 @@ export function MCPPanel({ onBusy }: { onBusy: (key: string | null) => void }) {
   const [patchConfig] = usePatchMCPConfigMutation();
   const [postAccessKey] = usePostMCPAccessKeyMutation();
   const [patchAccessKey] = usePatchMCPAccessKeyMutation();
+  const [deleteAccessKey] = useDeleteMCPAccessKeyMutation();
   const [testMCP, { isLoading: testing }] = useTestMCPMutation();
   const [tokenReveal, setTokenReveal] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -203,6 +205,17 @@ export function MCPPanel({ onBusy }: { onBusy: (key: string | null) => void }) {
               } catch (e) {
                 toast.error(rtkErrorMessage(e));
                 throw e;
+              } finally {
+                setPending(null);
+              }
+            }}
+            onDelete={async (id) => {
+              setPending(`key-${id}`);
+              try {
+                await deleteAccessKey(id).unwrap();
+                toast.success("Key deleted");
+              } catch (e) {
+                toast.error(rtkErrorMessage(e));
               } finally {
                 setPending(null);
               }

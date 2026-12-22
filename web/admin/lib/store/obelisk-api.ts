@@ -689,6 +689,21 @@ export const obeliskApi = createApi({
       extraOptions: { maxRetries: 0 },
       invalidatesTags: ["OpenRouter"],
     }),
+    deleteOpenRouterAccessKey: builder.mutation<{ deleted: string }, string>({
+      query: (id) => ({ url: `/openrouter/access-keys/${id}`, method: "DELETE" }),
+      extraOptions: { maxRetries: 0 },
+      invalidatesTags: ["OpenRouter"],
+    }),
+    deleteMailAccessKey: builder.mutation<{ deleted: string }, string>({
+      query: (id) => ({ url: `/mail/access-keys/${id}`, method: "DELETE" }),
+      extraOptions: { maxRetries: 0 },
+      invalidatesTags: ["Mail"],
+    }),
+    deleteMCPAccessKey: builder.mutation<{ deleted: string }, string>({
+      query: (id) => ({ url: `/mcp/access-keys/${id}`, method: "DELETE" }),
+      extraOptions: { maxRetries: 0 },
+      invalidatesTags: ["MCP"],
+    }),
     getMailConfig: builder.query<MailConfigResponse, void>({
       query: () => "/mail/config",
       providesTags: ["Mail"],
@@ -1259,6 +1274,9 @@ export const {
   useDeleteOpenRouterAccountMutation,
   usePostOpenRouterAccessKeyMutation,
   usePatchOpenRouterAccessKeyMutation,
+  useDeleteOpenRouterAccessKeyMutation,
+  useDeleteMailAccessKeyMutation,
+  useDeleteMCPAccessKeyMutation,
   useTestOpenRouterMutation,
   useValidateProviderMutation,
   useGetOpenRouterModelsQuery,

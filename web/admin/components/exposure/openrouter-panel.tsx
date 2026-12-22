@@ -11,6 +11,7 @@ import {
   useDeleteOpenRouterAccountMutation,
   useGetOpenRouterConfigQuery,
   useGetProviderCatalogQuery,
+  useDeleteOpenRouterAccessKeyMutation,
   usePatchOpenRouterAccessKeyMutation,
   usePatchOpenRouterAccountMutation,
   usePatchOpenRouterConfigMutation,
@@ -47,6 +48,7 @@ export function OpenRouterPanel({
   const [patchConfig] = usePatchOpenRouterConfigMutation();
   const [postAccessKey] = usePostOpenRouterAccessKeyMutation();
   const [patchAccessKey] = usePatchOpenRouterAccessKeyMutation();
+  const [deleteAccessKey] = useDeleteOpenRouterAccessKeyMutation();
   const [postAccount] = usePostOpenRouterAccountMutation();
   const [validateProvider] = useValidateProviderMutation();
   const validateAccount = useCallback(
@@ -246,6 +248,12 @@ export function OpenRouterPanel({
         act(`or-key-${id}`, async () => {
           await patchAccessKey({ id, body: { enabled } }).unwrap();
           toast.success(`Key ${enabled ? "enabled" : "disabled"}`);
+        })
+      }
+      onDeleteAccessKey={(id) =>
+        act(`or-key-${id}`, async () => {
+          await deleteAccessKey(id).unwrap();
+          toast.success("Key deleted");
         })
       }
       onTest={() =>

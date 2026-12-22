@@ -9,6 +9,7 @@ import {
   rtkErrorMessage,
   useDeleteMailAccountMutation,
   useGetMailConfigQuery,
+  useDeleteMailAccessKeyMutation,
   usePatchMailAccessKeyMutation,
   usePatchMailAccountMutation,
   usePatchMailConfigMutation,
@@ -29,6 +30,7 @@ export function MailPanel({
   const [patchConfig] = usePatchMailConfigMutation();
   const [postAccessKey] = usePostMailAccessKeyMutation();
   const [patchAccessKey] = usePatchMailAccessKeyMutation();
+  const [deleteAccessKey] = useDeleteMailAccessKeyMutation();
   const [postAccount] = usePostMailAccountMutation();
   const [patchAccount] = usePatchMailAccountMutation();
   const [deleteAccount] = useDeleteMailAccountMutation();
@@ -118,6 +120,12 @@ export function MailPanel({
         act(`mail-key-${id}`, async () => {
           await patchAccessKey({ id, body: { enabled } }).unwrap();
           toast.success(`Key ${enabled ? "enabled" : "disabled"}`);
+        })
+      }
+      onDeleteAccessKey={(id) =>
+        act(`mail-key-${id}`, async () => {
+          await deleteAccessKey(id).unwrap();
+          toast.success("Key deleted");
         })
       }
       onTest={() =>
