@@ -247,16 +247,53 @@ func (s *Server) serveGeneration(w http.ResponseWriter, r *http.Request, key gat
 	s.lookup(w, r, accounts, rest)
 }
 
-// batchCapability is the capability of the endpoint a batch runs.
+// batchCapability is the capability of the endpoint a batch runs, "" for one the gateway doesn't
+// know (which capability-limited keys may then not use).
 func batchCapability(body []byte) string {
 	var doc struct {
 		Endpoint string `json:"endpoint"`
 	}
 	_ = json.Unmarshal(body, &doc)
-	if strings.HasSuffix(doc.Endpoint, "/embeddings") {
-		return obelisk.CapabilityEmbeddings
+	ep, ok := findEndpoint(strings.TrimPrefix(doc.Endpoint, "/v1"))
+	if !ok || ep.class == classJob {
+		return ""
 	}
-	return obelisk.CapabilityChat
+	return ep.capability
+}
+
+// batchInputField returns the field naming an input the gateway can't inspect, or "".
+func batchInputField(body []byte) string {
+	var doc map[string]json.RawMessage
+	_ = json.Unmarshal(body, &doc)
+	for _, field := range []string{"input", "input_file_id"} {
+		if _, ok := doc[field]; ok {
+			return field
+		}
+	}
+	return ""
+}
+
+// directAccounts orders the accounts for a model that names no route: the ones that serve it,
+// taking turns.
+func (s *Server) directAccounts(selector *Selector, model string) []upstreamAccount {
+	all := selector.RotateList()
+	if model == "" {
+		return all
+	}
+	serving := s.serving(selector.Snapshot(), model)
+	if len(serving) == len(all) {
+		return all
+	}
+	// A subset needs its own turn counter; rotating the whole pool and filtering would skew it.
+	key := "direct"
+	for _, a := range serving {
+		key += "/" + a.ID
+	}
+	s.mu.Lock()
+	start := int(s.cursors[key] % uint64(len(serving)))
+	s.cursors[key]++
+	s.mu.Unlock()
+	return append(serving[start:len(serving):len(serving)], serving[:start]...)
 }
 
 func (s *Server) serveInference(w http.ResponseWriter, r *http.Request, key gatewaykeys.AccessKey, ep endpoint, rest string, selector *Selector, routes []obelisk.LLMRoute) {
@@ -275,12 +312,21 @@ func (s *Server) serveInference(w http.ResponseWriter, r *http.Request, key gate
 		writeGatewayJSON(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// Uploads only where files belong; elsewhere a provider might read the body as JSON.
+	if body.boundary != "" && ep.path != "/audio/transcriptions" && ep.path != "/videos" {
+		writeGatewayJSON(w, http.StatusBadRequest, "send a JSON body to "+rest)
+		return
+	}
 	capability := ep.capability
 	if ep.path == "/batches" {
 		capability = batchCapability(raw)
+		if field := batchInputField(raw); field != "" && len(key.AllowedModels) > 0 {
+			writeGatewayJSON(w, http.StatusForbidden, `"`+field+`" can name other models and is not allowed for this access key`)
+			return
+		}
 	}
 	if !capabilityAllowed(key, capability) {
-		writeGatewayJSON(w, http.StatusForbidden, capability+" is not allowed for this access key")
+		writeGatewayJSON(w, http.StatusForbidden, "this kind of call is not allowed for this access key")
 		return
 	}
 	if len(key.AllowedModels) > 0 {
@@ -312,11 +358,7 @@ func (s *Server) serveInference(w http.ResponseWriter, r *http.Request, key gate
 			return
 		}
 	} else {
-		accounts := selector.RotateList()
-		if body.model != "" {
-			accounts = s.serving(accounts, body.model)
-		}
-		for _, acc := range s.preferAvailable(accounts, body.model) {
+		for _, acc := range s.preferAvailable(s.directAccounts(selector, body.model), body.model) {
 			plan = append(plan, attempt{acc: acc, model: body.model, body: body.raw})
 		}
 	}

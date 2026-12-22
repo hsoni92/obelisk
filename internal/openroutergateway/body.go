@@ -32,6 +32,10 @@ func parseBody(contentType string, raw []byte) (requestBody, error) {
 	mediaType, params, _ := mime.ParseMediaType(contentType)
 	if mediaType == "multipart/form-data" {
 		b.boundary = params["boundary"]
+		// Text before the first boundary is ignored by multipart readers but not by others.
+		if b.boundary == "" || !bytes.HasPrefix(raw, []byte("--"+b.boundary)) {
+			return b, errBadBody
+		}
 		r := multipart.NewReader(bytes.NewReader(raw), b.boundary)
 		for {
 			part, err := r.NextPart()

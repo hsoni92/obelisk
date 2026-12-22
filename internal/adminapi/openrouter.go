@@ -168,6 +168,7 @@ func (s *Server) handlePatchOpenRouterConfig(w http.ResponseWriter, r *http.Requ
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer openrouter.LockCredentials()()
 	spec, err := config.Load(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -249,6 +250,7 @@ func (s *Server) handlePostOpenRouterAccount(w http.ResponseWriter, r *http.Requ
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer openrouter.LockCredentials()()
 	spec, err := config.Load(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -360,6 +362,7 @@ func (s *Server) handlePatchOpenRouterAccount(w http.ResponseWriter, r *http.Req
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer openrouter.LockCredentials()()
 	spec, err := config.Load(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -459,6 +462,7 @@ func (s *Server) handleDeleteOpenRouterAccount(w http.ResponseWriter, r *http.Re
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer openrouter.LockCredentials()()
 	spec, err := config.Load(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -592,6 +596,7 @@ func (s *Server) handlePostOpenRouterAccessKey(w http.ResponseWriter, r *http.Re
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer openrouter.LockCredentials()()
 	creds, _, err := openrouter.LoadCredentials(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -655,6 +660,7 @@ func (s *Server) handlePatchOpenRouterAccessKey(w http.ResponseWriter, r *http.R
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer openrouter.LockCredentials()()
 	creds, _, err := openrouter.LoadCredentials(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

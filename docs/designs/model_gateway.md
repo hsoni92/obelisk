@@ -73,8 +73,8 @@ batch request bodies) is refused.
 
 ## Limits
 
-Request bodies are capped at 100 MB. Upstream response headers are awaited for 5 minutes; Kong
-allows 10.
+Request bodies are capped at 100 MB; multipart is accepted only on `/audio/transcriptions` and
+`/videos`. Upstream response headers are awaited for 5 minutes; Kong allows 10.
 
 ## Not included
 

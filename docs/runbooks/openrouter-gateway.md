@@ -28,7 +28,8 @@ curl https://<vps>/ai/v1/decisions -H "Authorization: Bearer $KEY" -H "Content-T
 - Errors are `{"error":{"message","type","code"}}`. A provider's own error body is passed through.
 - A direct model id goes only to providers that list it.
 - Video and batch ids are gateway ids. Only the access key that created a job can read it, and it stays on the provider that runs it. Jobs can't be listed. The signing secret is `model-gateway-jobs.key` in the credentials directory; deleting it invalidates outstanding ids.
-- Bodies are limited to 100 MB.
+- Bodies are limited to 100 MB. File uploads (multipart) are accepted only on `/audio/transcriptions` and `/videos`.
+- A batch counts as the capability of the endpoint it runs. Model-restricted keys can't name an external batch input (`input`, `input_file_id`).
 - `/responses` and `/messages` work only on providers that support them. There is no files API, and OpenAI-style file-based batches aren't translated.
 
 ## Enable

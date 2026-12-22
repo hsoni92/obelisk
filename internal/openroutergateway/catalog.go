@@ -75,6 +75,10 @@ func (s *Server) listModels(ctx context.Context, acc upstreamAccount) ([]listedM
 	if ok && time.Since(cached.at) < catalogTTL {
 		return cached.models, nil
 	}
+	return s.fetchListing(ctx, acc)
+}
+
+func (s *Server) fetchListing(ctx context.Context, acc upstreamAccount) ([]listedModel, *listingError) {
 	ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
 	defer cancel()
 	url := acc.BaseURL + "/models"
@@ -111,15 +115,21 @@ func (s *Server) listModels(ctx context.Context, acc upstreamAccount) ([]listedM
 	return models, nil
 }
 
-// serving narrows accounts to those known to list the model. It never fetches, and keeps every
-// account when none is known to have it.
+// serving narrows accounts to those known to list the model. It never waits for a listing (a
+// stale one is refreshed in the background), and keeps every account when none is known to have it.
 func (s *Server) serving(accounts []upstreamAccount, model string) []upstreamAccount {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	base, _, _ := strings.Cut(model, ":")
 	var out []upstreamAccount
 	for _, a := range accounts {
 		listing, ok := s.listings[a.ID]
+		if ok && time.Since(listing.at) >= catalogTTL {
+			// Marked fresh first, so a burst of requests starts one refresh.
+			listing.at = time.Now()
+			s.listings[a.ID] = listing
+			go s.fetchListing(context.Background(), a)
+		}
 		if !ok || slices.ContainsFunc(listing.models, func(m listedModel) bool { return m.id == model || m.id == base }) {
 			out = append(out, a)
 		}

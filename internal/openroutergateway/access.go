@@ -64,8 +64,7 @@ func hiddenModelField(body []byte) string {
 		}
 		for _, entry := range list {
 			object, ok := entry.(map[string]any)
-			// Client functions describe the caller's own code; their schemas may say "model".
-			if !ok || object["type"] == "function" || object["role"] != nil {
+			if !ok || isClientTool(object) || object["role"] != nil {
 				continue
 			}
 			if namesModel(object) {
@@ -74,6 +73,18 @@ func hiddenModelField(body []byte) string {
 		}
 	}
 	return ""
+}
+
+// isClientTool reports a tool that describes the caller's own code, whose schema may well have a
+// "model" parameter: OpenAI's function type, or Anthropic's untyped name plus input_schema.
+func isClientTool(tool map[string]any) bool {
+	switch tool["type"] {
+	case "function", "custom":
+		return true
+	case nil:
+		return tool["input_schema"] != nil
+	}
+	return false
 }
 
 func namesModel(v any) bool {

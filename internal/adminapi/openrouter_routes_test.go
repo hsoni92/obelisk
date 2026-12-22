@@ -3,8 +3,10 @@ package adminapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/openrouter"
@@ -45,6 +47,38 @@ func TestLLMGatewayRejectsLookAlikeNames(t *testing.T) {
 	} {
 		if got := call(tc.method, tc.path, tc.body); got != tc.want {
 			t.Errorf("%s: status=%d want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+// The gateway flushes usage counts into the same file the admin handlers edit.
+func TestUsageFlushDoesNotUndoKeyEdits(t *testing.T) {
+	s, cfg := newOpenRouterKeyTestServer(t)
+	rec := httptest.NewRecorder()
+	s.handlePostOpenRouterAccessKey(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"k"}`)))
+	id := decodeAccessKeyView(t, rec).AccessKey.ID
+
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = openrouter.RecordAccessKeyUsage(cfg, map[string]int64{id: 1})
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for i := range 40 {
+		name := "k" + strconv.Itoa(i)
+		if rec := patchAccessKey(t, s, id, `{"name":"`+name+`"}`); rec.Code != http.StatusOK {
+			t.Fatalf("patch %d: %d %s", i, rec.Code, rec.Body)
+		}
+		time.Sleep(time.Millisecond)
+		if creds, _, err := openrouter.LoadCredentials(cfg); err != nil || creds.AccessKeys[0].Name != name {
+			t.Fatalf("edit %d was undone by a usage flush: %v", i, err)
 		}
 	}
 }

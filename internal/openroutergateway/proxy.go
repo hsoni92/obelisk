@@ -76,6 +76,9 @@ func writeGatewayJSON(w http.ResponseWriter, code int, msg string) {
 func forwardResponse(w http.ResponseWriter, resp *http.Response) {
 	defer resp.Body.Close()
 	for k, vals := range resp.Header {
+		if k == "Set-Cookie" {
+			continue // a provider's cookies must not land on the Obelisk origin
+		}
 		for _, v := range vals {
 			w.Header().Add(k, v)
 		}

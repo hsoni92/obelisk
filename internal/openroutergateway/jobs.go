@@ -1,6 +1,7 @@
 package openroutergateway
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -136,6 +137,11 @@ func (s *Server) serveJob(w http.ResponseWriter, r *http.Request, key gatewaykey
 func (s *Server) writeJob(w http.ResponseWriter, resp *http.Response, ref jobRef) {
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxJobReply))
+	// Deleting or cancelling may answer with no body at all.
+	if err == nil && len(bytes.TrimSpace(data)) == 0 {
+		w.WriteHeader(resp.StatusCode)
+		return
+	}
 	var doc map[string]any
 	if err != nil || json.Unmarshal(data, &doc) != nil {
 		writeGatewayJSON(w, http.StatusBadGateway, "unreadable job response from provider")
