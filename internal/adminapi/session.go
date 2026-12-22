@@ -2,16 +2,53 @@ package adminapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"net/http"
 	"strings"
+
+	"github.com/hsoni92/obelisk/internal/peer"
 )
+
+const peerTokenHashHeader = "X-Obelisk-Peer-Token-Hash"
+
+func localPeerTokenHash(configPath string) string {
+	tok := peer.ReadLocalToken(configPath)
+	if tok == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(tok))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Server) isAuthorizedPeerRequest(r *http.Request) bool {
+	got := strings.TrimSpace(r.Header.Get(peerTokenHashHeader))
+	if got == "" {
+		return false
+	}
+	// Only allow peer-authenticated access to read-only local deployment listing
+	// and app proxy endpoints.
+	if r.URL.Path == "/api/v1/deployments" && r.Method == http.MethodGet && r.URL.Query().Get("local_only") == "1" {
+		// allowed
+	} else if strings.HasPrefix(r.URL.Path, "/apps/") && r.URL.Query().Get("local_only") == "1" {
+		// allowed
+	} else {
+		return false
+	}
+	want := localPeerTokenHash(s.ConfigPath)
+	if want == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
 
 type githubLoginKey struct{}
 
 func (s *Server) requireGitHub(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = withNormalizedPath(r)
-		if s.Blueprint == nil || isPublic(r) {
+		if s.Blueprint == nil || isPublic(r) || s.isAuthorizedPeerRequest(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
