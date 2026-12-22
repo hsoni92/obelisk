@@ -910,6 +910,9 @@ func extractBearerToken(header string) string {
 }
 
 func (s *Server) handleListDeploymentAPIKeys(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -924,6 +927,9 @@ func (s *Server) handleListDeploymentAPIKeys(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleCreateDeploymentAPIKey(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -952,6 +958,9 @@ func (s *Server) handleCreateDeploymentAPIKey(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) handleRevokeDeploymentAPIKey(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
