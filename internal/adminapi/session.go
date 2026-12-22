@@ -27,10 +27,12 @@ func (s *Server) isAuthorizedPeerRequest(r *http.Request) bool {
 	if got == "" {
 		return false
 	}
-	// Only allow peer-authenticated access to read-only local deployment listing
-	// and app proxy endpoints.
+	// Only allow peer-authenticated access to local deployment endpoints and
+	// app proxy endpoints.
 	if r.URL.Path == "/api/v1/deployments" && r.Method == http.MethodGet && r.URL.Query().Get("local_only") == "1" {
 		// allowed
+	} else if strings.HasPrefix(r.URL.Path, "/api/v1/deployments/") {
+		// allowed (detail/openapi/logs/proxy forwarded from gateway)
 	} else if strings.HasPrefix(r.URL.Path, "/apps/") && r.URL.Query().Get("local_only") == "1" {
 		// allowed
 	} else {
@@ -64,6 +66,9 @@ func (s *Server) requireGitHub(next http.Handler) http.Handler {
 
 func isPublic(r *http.Request) bool {
 	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/discover/v1/projects/") {
+		return true
+	}
+	if strings.HasPrefix(r.URL.Path, "/apps/") {
 		return true
 	}
 	switch r.URL.Path {

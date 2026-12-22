@@ -7,6 +7,9 @@ services:
       - name: admin-api
         paths: ["/api"]
         strip_path: false
+      - name: deployment-apps
+        paths: ["/apps"]
+        strip_path: false
       - name: project-discovery
         paths: ["/discover"]
         strip_path: false
