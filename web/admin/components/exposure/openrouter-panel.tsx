@@ -142,21 +142,26 @@ export function OpenRouterPanel({
     ),
   ).map((c) => c.id);
 
-  const accounts: GatewayAccount[] = (config?.accounts ?? []).map((a) => ({
-    id: a.id,
-    label: a.label,
-    provider: a.provider,
-    subtitle: [
-      a.kind === "openai_compat" ? hostOf(a.base_url) : a.upstream_label,
-      a.key_tail ? `…${a.key_tail}` : undefined,
-      capabilitiesOf(a.id).map((c) => c.label.toLowerCase()).join(", "),
-    ]
-      .filter(Boolean)
-      .join(" · "),
-    enabled: a.enabled,
-    warning: a.has_api_key ? undefined : "no key",
-    removeNote: routeNote(a.id),
-  }));
+  const accounts: GatewayAccount[] = (config?.accounts ?? []).map((a) => {
+    const openRouter = a.kind !== "openai_compat";
+    const offers = capabilitiesOf(a.id).map((c) => c.label.toLowerCase());
+    const details = [
+      { label: "Endpoint", value: hostOf(a.base_url) },
+      { label: "Key", value: a.key_tail ? `…${a.key_tail}` : "" },
+      // OpenRouter's own name for the key; for other providers there is none.
+      { label: "Key name", value: (openRouter && a.upstream_label) || "" },
+      { label: "Offers", value: offers.join(", ") },
+    ].filter((d) => d.value);
+    return {
+      id: a.id,
+      label: a.label,
+      namespace: (a.provider || hostOf(a.base_url)).toLowerCase().replace(/\s+/g, "-"),
+      details,
+      enabled: a.enabled,
+      warning: a.has_api_key ? undefined : "no key",
+      removeNote: routeNote(a.id),
+    };
+  });
 
   if (isLoading) return <GatewayCardSkeleton />;
 

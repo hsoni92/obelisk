@@ -35,6 +35,12 @@ import {
 import { StatusDot } from "@/components/ui/status-dot";
 import { Switch } from "@/components/ui/switch";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   GatewayAccessKeys,
   type KeyModelScope,
 } from "@/components/exposure/gateway-access-keys";
@@ -47,6 +53,7 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import {
   FlaskConical,
+  Info,
   Link2,
   Plus,
   Trash2,
@@ -66,6 +73,12 @@ export type GatewayAccount = {
   warning?: string;
   /** Extra consequence shown when removing the account. */
   removeNote?: string;
+  /**
+   * Compact row: shown as "namespace/label" on one line, with `details` behind an info icon
+   * instead of a subtitle and vendor pill.
+   */
+  namespace?: string;
+  details?: { label: string; value: string }[];
 };
 
 export type AddField = {
@@ -297,6 +310,7 @@ export function GatewayCard(p: GatewayCardProps) {
                   </span>
                 </button>
               ) : (
+                <TooltipProvider delayDuration={100}>
                 <ul className="max-h-44 divide-y divide-border/60 overflow-y-auto rounded-lg bg-muted/30 ring-1 ring-border/60">
                   {p.accounts.map((a) => (
                     <li
@@ -304,12 +318,17 @@ export function GatewayCard(p: GatewayCardProps) {
                       className="flex items-center gap-2.5 px-2.5 py-1.5"
                     >
                       <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-background text-[10px] font-bold uppercase text-muted-foreground ring-1 ring-border/60">
-                        {a.label.slice(0, 2)}
+                        {a.label.slice(0, a.namespace ? 1 : 2)}
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="flex items-center gap-1.5 text-[13px] font-medium leading-4">
-                          <span className="truncate">{a.label}</span>
-                          {a.provider && (
+                          <span className="truncate" title={a.label}>
+                            {a.namespace && (
+                              <span className="font-semibold text-link">{a.namespace}/</span>
+                            )}
+                            {a.label}
+                          </span>
+                          {!a.namespace && a.provider && (
                             <span className="shrink-0 rounded-full bg-foreground/[0.07] px-1.5 py-px text-[10px] font-semibold text-muted-foreground ring-1 ring-border">
                               {a.provider}
                             </span>
@@ -323,6 +342,29 @@ export function GatewayCard(p: GatewayCardProps) {
                       </div>
                       {a.warning && (
                         <Badge variant="warning">{a.warning}</Badge>
+                      )}
+                      {a.details && a.details.length > 0 && (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={`Details for ${a.label}`}
+                              className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <Info className="size-3.5" />
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top" className="max-w-xs px-3 py-2">
+                            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[11px]">
+                              {a.details.map((d) => (
+                                <React.Fragment key={d.label}>
+                                  <dt className="text-muted-foreground">{d.label}</dt>
+                                  <dd className="break-all font-mono">{d.value}</dd>
+                                </React.Fragment>
+                              ))}
+                            </dl>
+                          </TooltipContent>
+                        </Tooltip>
                       )}
                       <Switch
                         aria-label={`${a.enabled ? "Disable" : "Enable"} ${a.label}`}
@@ -345,6 +387,7 @@ export function GatewayCard(p: GatewayCardProps) {
                     </li>
                   ))}
                 </ul>
+                </TooltipProvider>
               )}
             </Block>
 
