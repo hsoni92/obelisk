@@ -69,30 +69,42 @@ type VolumeMount struct {
 	ContainerPath string `json:"container_path"`
 }
 
+// DeploymentAPIKey represents a scoped bearer token protecting /apps/{name}.
+type DeploymentAPIKey struct {
+	ID           string     `json:"id"`
+	Label        string     `json:"label"`
+	Prefix       string     `json:"prefix"`
+	Hash         string     `json:"hash,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
+	RequestCount int64      `json:"request_count"`
+}
+
 // Deployment defines a managed single-container Docker deployment.
 type Deployment struct {
-	ID                   string           `json:"id"`
-	Name                 string           `json:"name"`
-	ProjectID            string           `json:"project_id,omitempty"`
-	RegistryCredentialID string           `json:"registry_credential_id,omitempty"`
-	Image                string           `json:"image"`
-	Tag                  string           `json:"tag"`
-	CurrentDigest        string           `json:"current_digest,omitempty"`
-	ContainerID          string           `json:"container_id,omitempty"`
-	UpdatePolicy         UpdatePolicy     `json:"update_policy"`
-	PollIntervalSeconds  int              `json:"poll_interval_seconds"`
-	HealthCheckPath      string           `json:"health_check_path,omitempty"`
-	OpenAPIPath          string           `json:"openapi_path,omitempty"`
-	Ports                []PortMapping    `json:"ports,omitempty"`
-	EnvVars              []EnvVar         `json:"env_vars,omitempty"`
-	Volumes              []VolumeMount    `json:"volumes,omitempty"`
-	AutoExpose           bool             `json:"auto_expose"`
-	PublicURL            string           `json:"public_url,omitempty"`
-	Status               DeploymentStatus `json:"status"`
-	LastError            string           `json:"last_error,omitempty"`
-	LastCheckedAt        *time.Time       `json:"last_checked_at,omitempty"`
-	LastUpdatedAt        *time.Time       `json:"last_updated_at,omitempty"`
-	CreatedAt            time.Time        `json:"created_at"`
+	ID                   string             `json:"id"`
+	Name                 string             `json:"name"`
+	ProjectID            string             `json:"project_id,omitempty"`
+	RegistryCredentialID string             `json:"registry_credential_id,omitempty"`
+	Image                string             `json:"image"`
+	Tag                  string             `json:"tag"`
+	CurrentDigest        string             `json:"current_digest,omitempty"`
+	ContainerID          string             `json:"container_id,omitempty"`
+	UpdatePolicy         UpdatePolicy       `json:"update_policy"`
+	PollIntervalSeconds  int                `json:"poll_interval_seconds"`
+	HealthCheckPath      string             `json:"health_check_path,omitempty"`
+	OpenAPIPath          string             `json:"openapi_path,omitempty"`
+	Ports                []PortMapping      `json:"ports,omitempty"`
+	EnvVars              []EnvVar           `json:"env_vars,omitempty"`
+	Volumes              []VolumeMount      `json:"volumes,omitempty"`
+	APIKeys              []DeploymentAPIKey `json:"api_keys,omitempty"`
+	AutoExpose           bool               `json:"auto_expose"`
+	PublicURL            string             `json:"public_url,omitempty"`
+	Status               DeploymentStatus   `json:"status"`
+	LastError            string             `json:"last_error,omitempty"`
+	LastCheckedAt        *time.Time         `json:"last_checked_at,omitempty"`
+	LastUpdatedAt        *time.Time         `json:"last_updated_at,omitempty"`
+	CreatedAt            time.Time          `json:"created_at"`
 }
 
 // RolloutEvent records an update or rollback attempt for a deployment.

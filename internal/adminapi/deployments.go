@@ -764,7 +764,7 @@ func (s *Server) handleGetDeploymentOpenAPI(w http.ResponseWriter, r *http.Reque
 }
 
 func withDeploymentPublicURL(baseURL string, d deployments.Deployment) deployments.Deployment {
-	if !d.AutoExpose || d.Name == "" || len(d.Ports) == 0 || d.Ports[0].HostPort <= 0 {
+	if d.Name == "" || len(d.Ports) == 0 || d.Ports[0].HostPort <= 0 {
 		return d
 	}
 	if baseURL != "" {
@@ -794,12 +794,78 @@ func (s *Server) handleProxyAppByName(w http.ResponseWriter, r *http.Request) {
 		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
 		return
 	}
-	if !matched.AutoExpose {
-		writeDeployJSON(w, http.StatusForbidden, map[string]string{"error": "deployment is not exposed"})
-		return
+	if len(matched.APIKeys) > 0 {
+		token := extractBearerToken(r.Header.Get("Authorization"))
+		if !mgr.Store.VerifyAPIKey(matched.ID, token) {
+			writeDeployJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or missing bearer token"})
+			return
+		}
 	}
 	targetPath := "/" + strings.TrimPrefix(r.PathValue("path"), "/")
 	proxyToDeployment(w, r, *matched, targetPath)
+}
+
+func extractBearerToken(header string) string {
+	const prefix = "Bearer "
+	if len(header) > len(prefix) && strings.EqualFold(header[:len(prefix)], prefix) {
+		return strings.TrimSpace(header[len(prefix):])
+	}
+	return ""
+}
+
+func (s *Server) handleListDeploymentAPIKeys(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	keys, err := mgr.Store.ListAPIKeys(r.PathValue("id"))
+	if err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, map[string]any{"api_keys": keys})
+}
+
+func (s *Server) handleCreateDeploymentAPIKey(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	var req struct {
+		Label string `json:"label"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
+		return
+	}
+	label := strings.TrimSpace(req.Label)
+	if label == "" {
+		label = "Default"
+	}
+	key, token, err := mgr.Store.CreateAPIKey(r.PathValue("id"), label)
+	if err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusCreated, map[string]any{
+		"api_key": key,
+		"token":   token,
+	})
+}
+
+func (s *Server) handleRevokeDeploymentAPIKey(w http.ResponseWriter, r *http.Request) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := mgr.Store.RevokeAPIKey(r.PathValue("id"), r.PathValue("keyId")); err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleProxyDeploymentRequest(w http.ResponseWriter, r *http.Request) {
