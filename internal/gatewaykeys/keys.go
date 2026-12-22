@@ -29,9 +29,11 @@ type AccessKey struct {
 	ExpiresAt    string `json:"expires_at,omitempty"`
 	LastUsedAt   string `json:"last_used_at,omitempty"`
 	RequestCount int64  `json:"request_count"`
-	// AllowedModels restricts which upstream models the key may see and call (OpenRouter only).
+	// AllowedModels restricts which models and routes the key may see and call.
 	// Empty means every model is allowed.
 	AllowedModels []string `json:"allowed_models,omitempty"`
+	// AllowedCapabilities restricts the key to kinds of calls; empty means all.
+	AllowedCapabilities []string `json:"allowed_capabilities,omitempty"`
 }
 
 // View is the admin API shape (no secret value).
@@ -46,7 +48,8 @@ type View struct {
 	Expired      bool   `json:"expired"`
 	KeyTail      string `json:"key_tail,omitempty"`
 	// AllowedModels is the model allowlist; empty means all models.
-	AllowedModels []string `json:"allowed_models,omitempty"`
+	AllowedModels       []string `json:"allowed_models,omitempty"`
+	AllowedCapabilities []string `json:"allowed_capabilities,omitempty"`
 }
 
 // NewToken returns a random bearer token with the given prefix (e.g. obk_, obk_mcp_).
@@ -248,6 +251,15 @@ func SetAllowedModels(keys []AccessKey, id string, models []string) bool {
 	return false
 }
 
+// SetAllowedCapabilities replaces the capability list for key id (already validated).
+func SetAllowedCapabilities(keys []AccessKey, id string, capabilities []string) {
+	for i := range keys {
+		if keys[i].ID == id {
+			keys[i].AllowedCapabilities = capabilities
+		}
+	}
+}
+
 // ActiveValues returns bearer strings for enabled, non-expired keys.
 func ActiveValues(keys []AccessKey) []string {
 	var out []string
@@ -282,6 +294,8 @@ func Views(keys []AccessKey) []View {
 			Expired:       IsExpired(k, now),
 			KeyTail:       tail,
 			AllowedModels: k.AllowedModels,
+
+			AllowedCapabilities: k.AllowedCapabilities,
 		})
 	}
 	return out

@@ -12,7 +12,7 @@ const nextConfig: NextConfig = {
   // Kong routes these prefixes to the gateway in a deployed appliance; `next dev` has no Kong.
   async rewrites() {
     if (!isDev) return [];
-    return ["llm", "openrouter"].map((prefix) => ({
+    return ["ai", "llm", "openrouter"].map((prefix) => ({
       source: `/${prefix}/:path*`,
       destination: `${llmGatewayURL}/:path*`,
     }));

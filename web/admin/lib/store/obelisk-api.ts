@@ -542,8 +542,9 @@ export const obeliskApi = createApi({
       query: () => "/openrouter/config",
       providesTags: ["OpenRouter"],
     }),
-    getLLMMetrics: builder.query<LLMMetricsResponse, number>({
-      query: (windowHours) => `/openrouter/metrics?window=${windowHours}`,
+    getLLMMetrics: builder.query<LLMMetricsResponse, { window: number; capability: string }>({
+      query: ({ window, capability }) =>
+        `/openrouter/metrics?window=${window}&capability=${capability}`,
     }),
     patchOpenRouterConfig: builder.mutation<
       OpenRouterConfigResponse | { gateway_token: string },
@@ -658,7 +659,7 @@ export const obeliskApi = createApi({
     }),
     postOpenRouterAccessKey: builder.mutation<
       { token: string },
-      { name: string; expires_in: string; allowed_models?: string[] }
+      { name: string; expires_in: string; allowed_models?: string[]; allowed_capabilities?: string[] }
     >({
       query: (body) => ({
         url: "/openrouter/access-keys",
@@ -672,7 +673,12 @@ export const obeliskApi = createApi({
       import("@/lib/types").OpenRouterConfigResponse,
       {
         id: string;
-        body: { enabled?: boolean; name?: string; allowed_models?: string[] };
+        body: {
+          enabled?: boolean;
+          name?: string;
+          allowed_models?: string[];
+          allowed_capabilities?: string[];
+        };
       }
     >({
       query: ({ id, body }) => ({

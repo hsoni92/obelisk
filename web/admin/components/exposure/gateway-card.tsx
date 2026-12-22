@@ -107,6 +107,7 @@ export type GatewayCardProps = {
     name: string,
     expiresIn: string,
     allowedModels?: string[],
+    allowedCapabilities?: string[],
   ) => Promise<void>;
   /** OpenRouter only: per-key model allowlists. */
   keyModels?: KeyModelScope;
@@ -244,9 +245,9 @@ export function GatewayCard(p: GatewayCardProps) {
               pending={pending}
               tokenReveal={p.tokenReveal}
               onDismissToken={p.onDismissToken}
-              onCreate={(name, expiresIn, allowedModels) =>
+              onCreate={(name, expiresIn, allowedModels, allowedCapabilities) =>
                 run("access-key", () =>
-                  p.onCreateAccessKey(name, expiresIn, allowedModels),
+                  p.onCreateAccessKey(name, expiresIn, allowedModels, allowedCapabilities),
                 )
               }
               models={p.keyModels}

@@ -533,6 +533,8 @@ export type GatewayAccessKeyView = {
   key_tail?: string;
   /** OpenRouter only: model allowlist. Empty or absent means all models. */
   allowed_models?: string[];
+  /** Kinds of calls the key may make; absent means all. */
+  allowed_capabilities?: string[];
 };
 
 export type OpenRouterModelOption = {
@@ -610,6 +612,8 @@ export type MCPConfigResponse = {
 export type LLMRouteTarget = {
   account_id: string;
   model: string;
+  /** Speech routes: replaces the requested voice. */
+  voice?: string;
 };
 
 export type LLMRouteTier = {
@@ -620,6 +624,8 @@ export type LLMRouteTier = {
 /** A client-facing model name backed by ordered fallback tiers. */
 export type LLMRoute = {
   name: string;
+  /** What the route does; absent means chat. */
+  capability?: string;
   tiers: LLMRouteTier[];
 };
 
@@ -654,6 +660,8 @@ export type LLMStats = {
   avg_ms: number;
   prompt_tokens: number;
   completion_tokens: number;
+  /** As reported by providers; zero when they don't say. */
+  cost_usd: number;
   error_kinds?: Record<string, number>;
 };
 
@@ -730,6 +738,8 @@ export type LLMMetricsResponse = {
   models: LLMGroup[];
   routes: LLMGroup[];
   recent: LLMRecentCall[];
+  /** Capabilities with traffic in the window, regardless of the filter. */
+  capabilities: string[];
 };
 
 export type OverviewComponent = {
@@ -1080,6 +1090,8 @@ export type CatalogModel = {
   /** The provider's own tier name, e.g. "plan". */
   access?: string;
   vision?: boolean;
+  /** What the model does; absent when the provider gives no clue. */
+  capability?: string;
   tools?: boolean;
   quota?: {
     weekly_usd: number;

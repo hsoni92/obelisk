@@ -45,27 +45,31 @@ type Event struct {
 	Provider  string `json:"p"`
 	Model     string `json:"m,omitempty"`  // model that served the call, else the requested one
 	Requested string `json:"rm,omitempty"` // requested model, when it differs from Model
-	Status    int    `json:"s"`
-	ErrKind   string `json:"e,omitempty"` // empty means success
-	LatencyMs int64  `json:"l"`
-	TTFBMs    int64  `json:"t,omitempty"`
-	Stream    bool   `json:"st,omitempty"`
-	PromptTok int64  `json:"pt,omitempty"`
-	CompTok   int64  `json:"ct,omitempty"`
-	Attempt   int    `json:"a,omitempty"`  // 0 = first attempt, >0 = failover
-	Route     string `json:"r,omitempty"`  // route the client asked for
-	ReqID     string `json:"q,omitempty"`  // groups the attempts of one request
-	Retried   bool   `json:"rt,omitempty"` // the gateway moved on, so the client never saw this result
+	// Capability is empty for calls recorded before it was tracked, which were all chat.
+	Capability string  `json:"cap,omitempty"`
+	Cost       float64 `json:"usd,omitempty"`
+	Status     int     `json:"s"`
+	ErrKind    string  `json:"e,omitempty"` // empty means success
+	LatencyMs  int64   `json:"l"`
+	TTFBMs     int64   `json:"t,omitempty"`
+	Stream     bool    `json:"st,omitempty"`
+	PromptTok  int64   `json:"pt,omitempty"`
+	CompTok    int64   `json:"ct,omitempty"`
+	Attempt    int     `json:"a,omitempty"`  // 0 = first attempt, >0 = failover
+	Route      string  `json:"r,omitempty"`  // route the client asked for
+	ReqID      string  `json:"q,omitempty"`  // groups the attempts of one request
+	Retried    bool    `json:"rt,omitempty"` // the gateway moved on, so the client never saw this result
 }
 
 func (e Event) OK() bool { return e.ErrKind == "" }
 
 type bucketKey struct {
-	route     string
-	provider  string
-	model     string
-	requested string // set only when the request was answered by a different model
-	slot      int64
+	capability string
+	route      string
+	provider   string
+	model      string
+	requested  string // set only when the request was answered by a different model
+	slot       int64
 }
 
 type agg struct {
@@ -78,6 +82,7 @@ type agg struct {
 	compTok       int64
 	hist          []int64
 	latSum        int64
+	cost          float64
 }
 
 func newAgg() *agg {
@@ -99,6 +104,7 @@ func (a *agg) add(e Event) {
 	a.promptTok += e.PromptTok
 	a.compTok += e.CompTok
 	a.latSum += e.LatencyMs
+	a.cost += e.Cost
 	a.hist[histIndex(e.LatencyMs)]++
 }
 
@@ -113,6 +119,7 @@ func (a *agg) merge(o *agg) {
 	a.promptTok += o.promptTok
 	a.compTok += o.compTok
 	a.latSum += o.latSum
+	a.cost += o.cost
 	for i, v := range o.hist {
 		a.hist[i] += v
 	}
@@ -179,7 +186,10 @@ func slotOf(ts int64) int64 { return ts / bucketSize.Milliseconds() }
 func hourOf(ts int64) int64 { return ts / time.Hour.Milliseconds() }
 
 func (r *Recorder) addLocked(e Event) {
-	k := bucketKey{route: e.Route, provider: e.Provider, model: e.Model, requested: e.Requested, slot: slotOf(e.TS)}
+	if e.Capability == "" {
+		e.Capability = "chat"
+	}
+	k := bucketKey{capability: e.Capability, route: e.Route, provider: e.Provider, model: e.Model, requested: e.Requested, slot: slotOf(e.TS)}
 	a := r.buckets[k]
 	if a == nil {
 		a = newAgg()

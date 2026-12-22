@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { RouteForm } from "@/components/exposure/gateway-route-form";
 import { Badge } from "@/components/ui/badge";
+import { capabilityLabel } from "@/lib/capabilities";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -51,10 +52,10 @@ export function GatewayRoutes({
   const [editing, setEditing] = React.useState<LLMRoute | "new" | null>(null);
   const [removing, setRemoving] = React.useState<string | null>(null);
   const [deleteRoute] = useDeleteLLMRouteMutation();
-  const { data: metrics } = useGetLLMMetricsQuery(24, {
-    skip: routes.length === 0,
-    pollingInterval: 15_000,
-  });
+  const { data: metrics } = useGetLLMMetricsQuery(
+    { window: 24, capability: "" },
+    { skip: routes.length === 0, pollingInterval: 15_000 },
+  );
 
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const keysFor = (name: string) =>
@@ -110,6 +111,7 @@ export function GatewayRoutes({
                 <p className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium">
                   {r.name}
                 </p>
+                <Badge variant="default">{capabilityLabel(r.capability)}</Badge>
                 <IconButton label={`Edit ${r.name}`} onClick={() => setEditing(r)}>
                   <Pencil className="size-3.5" />
                 </IconButton>

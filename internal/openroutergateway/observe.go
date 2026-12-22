@@ -27,6 +27,7 @@ var (
 	promptTokRe = regexp.MustCompile(`"(?:prompt|input)_tokens"\s*:\s*(\d+)`)
 	compTokRe   = regexp.MustCompile(`"(?:completion|output)_tokens"\s*:\s*(\d+)`)
 	modelRe     = regexp.MustCompile(`"model"\s*:\s*"([^"\\]{1,200})"`)
+	costRe      = regexp.MustCompile(`"cost"\s*:\s*(\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)`)
 	// snapshotRe matches the date suffix providers append to a model id (-2024-08-06, -20250101, -0613).
 	snapshotRe = regexp.MustCompile(`^-(\d{4}-\d{2}-\d{2}|\d{8}|\d{4})$`)
 )
@@ -40,6 +41,22 @@ type captureWriter struct {
 	ttfb  time.Duration
 	head  []byte
 	tail  []byte
+}
+
+// textual reports whether the response can name a model and usage; audio and video can't.
+func (c *captureWriter) textual() bool {
+	ct := c.Header().Get("Content-Type")
+	return ct == "" || strings.Contains(ct, "json") || strings.HasPrefix(ct, "text/")
+}
+
+// cost is what the provider says the call cost in USD, when it says.
+func (c *captureWriter) cost() float64 {
+	all := costRe.FindAllSubmatch(c.tail, -1)
+	if len(all) == 0 || !c.textual() {
+		return 0
+	}
+	v, _ := strconv.ParseFloat(string(all[len(all)-1][1]), 64)
+	return v
 }
 
 func (c *captureWriter) Write(p []byte) (int, error) {
@@ -75,6 +92,9 @@ func lastInt(re *regexp.Regexp, b []byte) int64 {
 
 // usage extracts (prompt, completion) token counts from the captured tail; zero when absent.
 func (c *captureWriter) usage() (int64, int64) {
+	if !c.textual() {
+		return 0, 0
+	}
 	return lastInt(promptTokRe, c.tail), lastInt(compTokRe, c.tail)
 }
 
@@ -85,7 +105,7 @@ func (c *captureWriter) servedModel(requested string) string {
 	if m == nil {
 		m = modelRe.FindSubmatch(c.tail)
 	}
-	if m == nil || isSnapshotOf(string(m[1]), requested) {
+	if m == nil || !c.textual() || isSnapshotOf(string(m[1]), requested) {
 		return requested
 	}
 	return string(m[1])
@@ -227,9 +247,9 @@ func (s *Server) preferAvailable(accounts []upstreamAccount, model string) []ups
 	return append(ready, cooling...)
 }
 
-// recordAttempt stores one upstream attempt in the metrics window (inference calls only).
-func (s *Server) recordAttempt(ev llmmetrics.Event, inference bool) {
-	if !inference || s.metrics == nil {
+// recordAttempt stores one upstream attempt in the metrics window.
+func (s *Server) recordAttempt(ev llmmetrics.Event) {
+	if s.metrics == nil {
 		return
 	}
 	s.metrics.Record(ev)

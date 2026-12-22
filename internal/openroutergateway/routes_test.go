@@ -15,6 +15,11 @@ import (
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
+func requestModel(body []byte) string {
+	b, _ := parseBody("application/json", body)
+	return b.model
+}
+
 // routeUpstream is a fake provider that records which models it was asked for and fails the
 // ones listed in status.
 type routeUpstream struct {
@@ -202,14 +207,6 @@ func TestShorterCooldownDoesNotReplaceLonger(t *testing.T) {
 	s.noteFailure("a", "m", llmmetrics.KindServer, http.Header{}, true)
 	if got := time.Until(s.cooldowns[cooldownKey{account: "a", model: "m"}].until); got < 4*time.Minute {
 		t.Fatalf("cooldown shortened to %s", got)
-	}
-}
-
-func TestRoutesMergeIntoBareArrayModelList(t *testing.T) {
-	routes := []obelisk.LLMRoute{{Name: "free-chat"}}
-	out, err := mergeModelsBody([]byte(`[{"id":"meta/llama"}]`), routes, nil)
-	if err != nil || !strings.HasPrefix(string(out), `[{"id":"free-chat"`) || !strings.Contains(string(out), "meta/llama") {
-		t.Fatalf("out=%s err=%v", out, err)
 	}
 }
 

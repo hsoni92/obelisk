@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+
+	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
 // parseModelList reads an OpenAI-style {"data": [...]} listing, or a bare array. There is no
@@ -97,7 +99,14 @@ func parseModel(item map[string]any) catalogModel {
 	m.Access = str(item["access"])
 	m.Free = m.Access == "free" ||
 		(m.InputPrice != nil && m.OutputPrice != nil && *m.InputPrice == 0 && *m.OutputPrice == 0)
-	m.Vision = item["vision"] == true || has(object(item["architecture"])["input_modalities"], "image")
+	architecture := object(item["architecture"])
+	var outputs []string
+	list, _ := architecture["output_modalities"].([]any)
+	for _, o := range list {
+		outputs = append(outputs, str(o))
+	}
+	m.Capability = obelisk.InferCapability(m.ID, outputs)
+	m.Vision = item["vision"] == true || has(architecture["input_modalities"], "image")
 	m.Tools = has(item["supported_parameters"], "tools")
 
 	ration := object(item["ration"])

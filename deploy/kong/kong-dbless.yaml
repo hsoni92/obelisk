@@ -28,11 +28,14 @@ services:
           - /
   - name: openrouter-gateway
     url: http://obelisk-controller:8081
+    read_timeout: 600000
+    write_timeout: 600000
     routes:
       - name: openrouter
         paths:
           - /openrouter
           - /llm
+          - /ai
         strip_path: true
   - name: mail-gateway
     url: http://obelisk-controller:8082

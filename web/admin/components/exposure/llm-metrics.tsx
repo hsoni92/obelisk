@@ -1,7 +1,15 @@
 "use client";
 
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useGetLLMMetricsQuery, useGetOpenRouterConfigQuery } from "@/lib/api";
+import { capabilityLabel } from "@/lib/capabilities";
 import type { LLMStats } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Activity, AlertTriangle, ChevronRight, X } from "lucide-react";
@@ -103,11 +111,19 @@ function Tiles({ stats, byRequest }: { stats: LLMStats; byRequest: boolean }) {
         sub={`p50 ${fmtMs(stats.p50_ms)} · avg ${fmtMs(stats.avg_ms)}`}
         tone={stats.p95_ms >= 15_000 ? "warn" : undefined}
       />
-      <Tile
-        label="Tokens"
-        value={fmtNum(stats.prompt_tokens + stats.completion_tokens)}
-        sub={`${fmtNum(stats.prompt_tokens)} in · ${fmtNum(stats.completion_tokens)} out`}
-      />
+      {stats.cost_usd > 0 ? (
+        <Tile
+          label="Cost"
+          value={`$${stats.cost_usd < 0.01 ? stats.cost_usd.toPrecision(2) : stats.cost_usd.toFixed(2)}`}
+          sub={`${fmtNum(stats.prompt_tokens + stats.completion_tokens)} tokens`}
+        />
+      ) : (
+        <Tile
+          label="Tokens"
+          value={fmtNum(stats.prompt_tokens + stats.completion_tokens)}
+          sub={`${fmtNum(stats.prompt_tokens)} in · ${fmtNum(stats.completion_tokens)} out`}
+        />
+      )}
       {byRequest ? (
         <Tile label="Retries" value={fmtNum(stats.retries)} sub="attempts moved to another target" />
       ) : (
@@ -151,13 +167,15 @@ export function LLMMetricsPanel({ className }: { className?: string }) {
   const [storedView, setStoredView] = useStored("llm-activity-view");
   const [storedWindow, setStoredWindow] = useStored("llm-activity-window");
   const [focus, setFocus] = React.useState<string | null>(null);
+  const [capability, setCapability] = React.useState("");
 
   const windowHours = WINDOWS.includes(Number(storedWindow)) ? Number(storedWindow) : 24;
   const { data: config } = useGetOpenRouterConfigQuery();
   const routes = React.useMemo(() => config?.routes ?? [], [config?.routes]);
-  const { data, isLoading, isError } = useGetLLMMetricsQuery(windowHours, {
-    pollingInterval: POLL_MS,
-  });
+  const { data, isLoading, isError } = useGetLLMMetricsQuery(
+    { window: windowHours, capability },
+    { pollingInterval: POLL_MS },
+  );
   const view: ActivityView =
     VIEWS.find((v) => v.id === storedView)?.id ?? (routes.length ? "route" : "provider");
   const now = useCountdownNow(!!data?.providers.some((p) => p.status === "cooling"));
@@ -208,6 +226,27 @@ export function LLMMetricsPanel({ className }: { className?: string }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {title}
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {(data.capabilities.length > 1 || capability) && (
+            <Select
+              value={capability || "all"}
+              onValueChange={(v) => {
+                setFocus(null);
+                setCapability(v === "all" ? "" : v);
+              }}
+            >
+              <SelectTrigger aria-label="Capability" className="h-7 w-auto gap-2 px-2.5 text-[11px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All types</SelectItem>
+                {[...new Set([...data.capabilities, ...(capability ? [capability] : [])])].map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {capabilityLabel(c)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <span className="text-[11px] text-muted-foreground">View by</span>
           <Segmented label="View by" value={view} options={VIEWS} onChange={changeView} />
           <Segmented

@@ -21,6 +21,7 @@ import {
 } from "@/lib/api";
 import { LLMMetricsPanel } from "@/components/exposure/llm-metrics";
 import { GatewayRoutes } from "@/components/exposure/gateway-routes";
+import { CAPABILITIES } from "@/lib/capabilities";
 import { toast } from "@/lib/toast";
 import { Sparkles } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
@@ -32,6 +33,9 @@ function hostOf(url: string): string {
     return url;
   }
 }
+
+/** The catalog is already loading with the page, so opening a dialog needs nothing more. */
+const ignoreOpen = () => {};
 
 export function OpenRouterPanel({
   onBusy,
@@ -63,12 +67,8 @@ export function OpenRouterPanel({
 
   const [tokenReveal, setTokenReveal] = useState<string | null>(null);
 
-  // The model catalog is only fetched once a key dialog needs it.
-  const [catalogRequested, setCatalogRequested] = useState(false);
-  const requestCatalog = useCallback(() => setCatalogRequested(true), []);
-  const modelsQuery = useGetProviderCatalogQuery(undefined, {
-    skip: !catalogRequested,
-  });
+  // Fetched with the page: provider rows and the endpoint list show what each one offers.
+  const modelsQuery = useGetProviderCatalogQuery();
   const routes = useMemo(() => config?.routes ?? [], [config?.routes]);
   const keyModels: KeyModelScope = useMemo(
     () => ({
@@ -76,23 +76,16 @@ export function OpenRouterPanel({
         routes: routes.map((r) => ({ name: r.name })),
         providers: modelsQuery.data?.providers ?? [],
       },
-      loading: catalogRequested && modelsQuery.isLoading,
-      error:
-        catalogRequested && modelsQuery.error
-          ? rtkErrorMessage(modelsQuery.error)
-          : undefined,
-      onOpen: requestCatalog,
-      onSave: async (id, models) => {
+      loading: modelsQuery.isLoading,
+      error: modelsQuery.error ? rtkErrorMessage(modelsQuery.error) : undefined,
+      onOpen: ignoreOpen,
+      onSave: async (id, models, capabilities) => {
         try {
           await patchAccessKey({
             id,
-            body: { allowed_models: models },
+            body: { allowed_models: models, allowed_capabilities: capabilities },
           }).unwrap();
-          toast.success(
-            models.length === 0
-              ? "Key can use all models"
-              : `Key limited to ${models.length} model${models.length === 1 ? "" : "s"}`,
-          );
+          toast.success("Key access updated");
         } catch (e) {
           toast.error(rtkErrorMessage(e));
           throw e;
@@ -104,14 +97,12 @@ export function OpenRouterPanel({
       modelsQuery.data,
       modelsQuery.isLoading,
       modelsQuery.error,
-      catalogRequested,
-      requestCatalog,
       patchAccessKey,
     ],
   );
 
   const baseURL = useMemo(() => {
-    const path = config?.gateway_public_path ?? "/llm/v1";
+    const path = config?.gateway_public_path ?? "/ai/v1";
     return typeof window === "undefined"
       ? path
       : `${window.location.origin}${path}`;
@@ -137,6 +128,19 @@ export function OpenRouterPanel({
       : undefined;
   }
 
+  /** Capabilities a provider's models cover; models it says nothing about don't count. */
+  function capabilitiesOf(accountId: string) {
+    const models =
+      modelsQuery.data?.providers.find((p) => p.account_id === accountId)?.models ?? [];
+    const found = new Set(models.map((m) => m.capability));
+    return CAPABILITIES.filter((c) => found.has(c.id));
+  }
+  const offered = CAPABILITIES.filter((c) =>
+    (config?.accounts ?? []).some(
+      (a) => a.enabled && capabilitiesOf(a.id).some((x) => x.id === c.id),
+    ),
+  );
+
   const accounts: GatewayAccount[] = (config?.accounts ?? []).map((a) => ({
     id: a.id,
     label: a.label,
@@ -144,6 +148,7 @@ export function OpenRouterPanel({
     subtitle: [
       a.kind === "openai_compat" ? hostOf(a.base_url) : a.upstream_label,
       a.key_tail ? `…${a.key_tail}` : undefined,
+      capabilitiesOf(a.id).map((c) => c.label.toLowerCase()).join(", "),
     ]
       .filter(Boolean)
       .join(" · "),
@@ -159,14 +164,32 @@ export function OpenRouterPanel({
       icon={Sparkles}
       aside={<LLMMetricsPanel />}
       extra={
-        <GatewayRoutes
-          routes={routes}
-          accounts={config?.accounts ?? []}
-          accessKeys={config?.access_keys ?? []}
-        />
+        <>
+          {offered.length > 0 && (
+            <div className="space-y-1.5">
+              <h3 className="text-eyebrow text-muted-foreground">Endpoints under the base URL</h3>
+              <ul className="flex flex-wrap gap-1">
+                {offered.map((c) => (
+                  <li
+                    key={c.id}
+                    title={c.label}
+                    className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-border/60"
+                  >
+                    {c.endpoint}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <GatewayRoutes
+            routes={routes}
+            accounts={config?.accounts ?? []}
+            accessKeys={config?.access_keys ?? []}
+          />
+        </>
       }
-      title="LLM Gateway"
-      description="One OpenAI-compatible endpoint: named routes with fallbacks, or direct models"
+      title="Model Gateway"
+      description="One OpenAI-style API for chat, images, speech, decisions and more: named routes with fallbacks, or direct models"
       baseURL={baseURL}
       noun="provider"
       enabled={config?.enabled ?? false}
@@ -217,12 +240,13 @@ export function OpenRouterPanel({
         })
       }
       keyModels={keyModels}
-      onCreateAccessKey={(name, expiresIn, allowedModels) =>
+      onCreateAccessKey={(name, expiresIn, allowedModels, allowedCapabilities) =>
         act("or-key", async () => {
           const res = await postAccessKey({
             name,
             expires_in: expiresIn,
             allowed_models: allowedModels,
+            allowed_capabilities: allowedCapabilities,
           }).unwrap();
           setTokenReveal(res.token);
           toast.info(`Access key “${name}” created`);

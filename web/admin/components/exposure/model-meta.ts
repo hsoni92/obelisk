@@ -1,3 +1,4 @@
+import { capabilityLabel } from "@/lib/capabilities";
 import type { CatalogModel } from "@/lib/types";
 
 function formatTokens(n: number): string {
@@ -24,6 +25,7 @@ export function modelCost(m: CatalogModel): string {
 
 export function modelLimits(m: CatalogModel): string {
   return [
+    m.capability && m.capability !== "chat" ? capabilityLabel(m.capability) : "",
     m.context_length ? `${formatTokens(m.context_length)} ctx` : "",
     m.max_output ? `${formatTokens(m.max_output)} out` : "",
     m.vision ? "vision" : "",
