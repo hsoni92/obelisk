@@ -332,6 +332,16 @@ func (s *Server) proxyDeploymentToPeerIfRequested(w http.ResponseWriter, r *http
 	return true
 }
 
+func (s *Server) setPeerAuthHeader(req *http.Request, peerID string) {
+	reg, err := peer.LoadRegistry(config.EnsureReadablePath(s.ConfigPath))
+	if err != nil {
+		return
+	}
+	if rec, ok := reg.Peer(peerID); ok && rec.TokenHash != "" {
+		req.Header.Set(peerTokenHashHeader, rec.TokenHash)
+	}
+}
+
 func (s *Server) fetchPeerDeployments(ctx context.Context, peerID string) ([]deployments.Deployment, error) {
 	rt, upstreamHost, err := s.peerAdminProxyRoundTripper(peerID, "/api/v1/deployments")
 	if err != nil {
@@ -343,6 +353,7 @@ func (s *Server) fetchPeerDeployments(ctx context.Context, peerID string) ([]dep
 	if err != nil {
 		return nil, err
 	}
+	s.setPeerAuthHeader(req, peerID)
 	resp, err := (&http.Client{Transport: rt, Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
 		return nil, err
@@ -857,6 +868,7 @@ func (s *Server) proxyAppToPeerByName(w http.ResponseWriter, r *http.Request, na
 			writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return true
 		}
+		s.setPeerAuthHeader(req, p.ID)
 		for k, vals := range r.Header {
 			switch strings.ToLower(k) {
 			case "host", "connection", "content-length", "accept-encoding":
