@@ -132,6 +132,7 @@ export type GatewayCardProps = {
   /** OpenRouter only: per-key model allowlists. */
   keyModels?: KeyModelScope;
   onToggleAccessKey: (id: string, enabled: boolean) => Promise<void>;
+  onDeleteAccessKey: (id: string) => Promise<void>;
   onTest: () => Promise<void>;
   onAdd: (values: Record<string, string>) => Promise<void>;
   /** Optional live pre-check of the entered values (debounced); gates the Add button. */
@@ -277,6 +278,7 @@ export function GatewayCard(p: GatewayCardProps) {
               onToggle={(id, enabled) =>
                 run(`key-${id}`, () => p.onToggleAccessKey(id, enabled))
               }
+              onDelete={(id) => run(`key-${id}`, () => p.onDeleteAccessKey(id))}
             />
 
             <Block

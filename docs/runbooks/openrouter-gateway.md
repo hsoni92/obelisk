@@ -110,6 +110,8 @@ Local `make dev-api` uses **:18081** by default (`OBELISK_GATEWAY_LISTEN` / `GAT
 
 ## Limit a key to specific models
 
+Delete a key with the trash icon on its row. It stops working immediately and can't be restored; switch it off instead to pause it. Deleting the only key stops the gateway until you add another. Mail and MCP keys work the same way.
+
 A key can also be limited by **capability** (for example decisions only). For model-restricted keys, request fields that can name other models (`plugins`, hosted tools, `fallbacks`, `preset`, batch request bodies) are refused.
 
 Each access key can carry a **model allowlist**. Set it in the admin UI when creating a key, or later via the **Allowed models** button on the key row.

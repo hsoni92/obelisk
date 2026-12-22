@@ -2,6 +2,16 @@
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CodeBlock } from "@/components/ui/code-block";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,7 +33,7 @@ import { CapabilityPicker } from "@/components/exposure/capability-picker";
 import { ModelPicker } from "@/components/exposure/model-picker";
 import type { GatewayAccessKeyView } from "@/lib/types";
 import { capabilityLabel } from "@/lib/capabilities";
-import { KeyRound, Layers, Plus, X } from "lucide-react";
+import { KeyRound, Layers, Plus, Trash2, X } from "lucide-react";
 import * as React from "react";
 
 const EXPIRY_OPTIONS = [
@@ -69,6 +79,7 @@ export type GatewayAccessKeysProps = {
     allowedCapabilities?: string[],
   ) => Promise<void>;
   onToggle: (id: string, enabled: boolean) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
   models?: KeyModelScope;
 };
 
@@ -86,9 +97,11 @@ export function GatewayAccessKeys({
   onDismissToken,
   onCreate,
   onToggle,
+  onDelete,
   models,
 }: GatewayAccessKeysProps) {
   const [addOpen, setAddOpen] = React.useState(false);
+  const [deleting, setDeleting] = React.useState<GatewayAccessKeyView | null>(null);
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const editing = keys.find((k) => k.id === editingId) ?? null;
   const active = keys.filter((k) => k.enabled && !k.expired).length;
@@ -153,6 +166,15 @@ export function GatewayAccessKeys({
                   disabled={k.expired}
                   onCheckedChange={(v) => void onToggle(k.id, v)}
                 />
+                <button
+                  type="button"
+                  aria-label={`Delete ${k.name}`}
+                  title="Delete"
+                  onClick={() => setDeleting(k)}
+                  className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
               </div>
               <p className="text-[10px] text-muted-foreground">
                 {k.request_count.toLocaleString()} calls
@@ -188,6 +210,31 @@ export function GatewayAccessKeys({
           <CodeBlock inline language="text" code={tokenReveal} copyLabel="Copy access key" />
         </div>
       )}
+
+      <AlertDialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete key {deleting?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Anything using it stops working immediately, and it can’t be restored.
+              {keys.length === 1
+                ? " This is the only key, so the gateway stops serving requests until you add another."
+                : " To pause it instead, switch it off."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                // Callers report their own errors.
+                if (deleting) void onDelete(deleting.id).catch(() => {});
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AddKeyDialog
         // Only the LLM gateway (which scopes models) requires unique names.
