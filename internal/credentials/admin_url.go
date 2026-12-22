@@ -22,6 +22,9 @@ func DefaultAdminPublicURL(ctx context.Context) string {
 	if base := kongURLFromKubectl(ctx); base != "" {
 		return strings.TrimRight(base, "/")
 	}
+	if ip := strings.TrimSpace(os.Getenv("OBELISK_HOST_IP")); ip != "" {
+		return fmt.Sprintf("http://%s:%s", ip, obelisk.AdminHTTPPortString())
+	}
 	if ip := firstHostIP(); ip != "" {
 		return fmt.Sprintf("http://%s:%s", ip, obelisk.AdminHTTPPortString())
 	}
@@ -78,10 +81,6 @@ func firstHostIP() string {
 			continue
 		}
 		return ip
-	}
-	fields := strings.Fields(string(out))
-	if len(fields) > 0 {
-		return fields[0]
 	}
 	return ""
 }
