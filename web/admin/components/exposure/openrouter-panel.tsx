@@ -288,6 +288,14 @@ export function OpenRouterPanel({
           toast.success(`Provider ${enabled ? "enabled" : "disabled"}`);
         })
       }
+      onEditAccount={async (id, edit) => {
+        try {
+          await patchAccount({ id, body: edit }).unwrap();
+          toast.success(edit.api_key ? "Provider key updated" : "Provider renamed");
+        } catch (e) {
+          throw new Error(rtkErrorMessage(e));
+        }
+      }}
       onRemoveAccount={(id) =>
         act(`or-del-${id}`, async () => {
           await deleteAccount({ id }).unwrap();

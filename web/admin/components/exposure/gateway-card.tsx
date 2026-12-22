@@ -41,6 +41,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  EditAccountDialog,
+  type AccountEdit,
+} from "@/components/exposure/edit-account-dialog";
+import {
   GatewayAccessKeys,
   type KeyModelScope,
 } from "@/components/exposure/gateway-access-keys";
@@ -55,6 +59,7 @@ import {
   FlaskConical,
   Info,
   Link2,
+  Pencil,
   Plus,
   Trash2,
   Users,
@@ -132,12 +137,15 @@ export type GatewayCardProps = {
   /** Optional live pre-check of the entered values (debounced); gates the Add button. */
   validateAccount?: (values: Record<string, string>) => Promise<ProviderValidation>;
   onToggleAccount: (id: string, enabled: boolean) => Promise<void>;
+  /** Enables renaming and key replacement. Reject to keep the dialog open. */
+  onEditAccount?: (id: string, edit: AccountEdit) => Promise<void>;
   onRemoveAccount: (id: string) => Promise<void>;
 };
 
 export function GatewayCard(p: GatewayCardProps) {
   const [pending, setPending] = React.useState<string | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
+  const [editTarget, setEditTarget] = React.useState<GatewayAccount | null>(null);
   const [removeTarget, setRemoveTarget] = React.useState<GatewayAccount | null>(
     null,
   );
@@ -375,6 +383,17 @@ export function GatewayCard(p: GatewayCardProps) {
                           )
                         }
                       />
+                      {p.onEditAccount && (
+                        <button
+                          type="button"
+                          aria-label={`Edit ${a.label}`}
+                          title="Edit"
+                          onClick={() => setEditTarget(a)}
+                          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                          <Pencil className="size-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         aria-label={`Remove ${a.label}`}
@@ -428,6 +447,18 @@ export function GatewayCard(p: GatewayCardProps) {
         onAdd={p.onAdd}
         validate={p.validateAccount}
       />
+
+      {p.onEditAccount && editTarget && (
+        <EditAccountDialog
+          account={editTarget}
+          noun={p.noun}
+          takenLabels={p.accounts
+            .filter((a) => a.id !== editTarget.id)
+            .map((a) => a.label.toLowerCase())}
+          onSave={p.onEditAccount}
+          onClose={() => setEditTarget(null)}
+        />
+      )}
 
       <AlertDialog
         open={!!removeTarget}

@@ -39,6 +39,7 @@ curl https://<vps>/ai/v1/decisions -H "Authorization: Bearer $KEY" -H "Content-T
    - **OpenAI-compatible** (OpenAI, Groq, Together, Fireworks, DeepSeek, vLLM, Ollama, Azure…) — needs a **Base URL** such as `https://api.openai.com/v1`; the key is stored but not validated upstream.
    - **Duplicate keys are rejected** (stored fingerprint in `obelisk.yaml`).
 3. Turn **Enable gateway** on.
+   - To rename a provider or replace its key, use the pencil on its row. Routes and access keys keep working. The URL can't be changed; add a new provider instead.
 4. Point clients at `{origin}/ai/v1` (OpenAI `base_url`) with the access key as `api_key`. The older `{origin}/llm/v1`, `{origin}/openrouter/api/v1` and the controller's `/api/v1/*` keep working.
 
 A request whose `model` is not a route name is round-robined across enabled providers with no model matching, so direct model ids only work reliably when every provider serves them. Use a route otherwise. Providers in `obelisk.yaml` are `openrouter_gateway.accounts[]` with optional `kind` (`openrouter` | `openai_compat`) and `base_url`; existing accounts default to OpenRouter.

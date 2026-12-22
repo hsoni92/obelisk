@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/openrouter"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
@@ -45,6 +46,50 @@ func TestLLMGatewayRejectsLookAlikeNames(t *testing.T) {
 		if got := call(tc.method, tc.path, tc.body); got != tc.want {
 			t.Errorf("%s: status=%d want %d", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestProviderRenameAndKeyReplacement(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer bad" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer up.Close()
+	s, cfg := newOpenRouterKeyTestServer(t)
+	spec, err := config.Load(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.OpenRouterGateway.Accounts = []obelisk.OpenRouterAccount{{ID: "a", Label: "Old", Kind: obelisk.ProviderKindOpenAICompat, BaseURL: up.URL, Enabled: true}}
+	if err := config.Save(cfg, spec); err != nil {
+		t.Fatal(err)
+	}
+	patch := func(body string) int {
+		req := httptest.NewRequest(http.MethodPatch, "/", strings.NewReader(body))
+		req.SetPathValue("id", "a")
+		rec := httptest.NewRecorder()
+		s.handlePatchOpenRouterAccount(rec, req)
+		return rec.Code
+	}
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"label":"  "}`, http.StatusBadRequest},
+		{`{"label":"Renamed","api_key":"bad"}`, http.StatusBadRequest},
+		{`{"label":"New","api_key":"good-key"}`, http.StatusOK},
+	} {
+		if got := patch(tc.body); got != tc.want {
+			t.Errorf("%s: status=%d want %d", tc.body, got, tc.want)
+		}
+	}
+	spec, _ = config.Load(cfg)
+	creds, _, _ := openrouter.LoadCredentials(cfg)
+	if a := spec.OpenRouterGateway.Accounts[0]; a.Label != "New" || a.BaseURL != up.URL || creds.Accounts["a"] != "good-key" {
+		t.Fatalf("account=%+v", a)
 	}
 }
 

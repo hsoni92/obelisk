@@ -373,6 +373,10 @@ func (s *Server) handlePatchOpenRouterAccount(w http.ResponseWriter, r *http.Req
 		found = true
 		if req.Label != nil {
 			label := strings.TrimSpace(*req.Label)
+			if label == "" {
+				http.Error(w, "name can't be empty", http.StatusBadRequest)
+				return
+			}
 			if providerLabelTaken(spec.OpenRouterGateway.Accounts, label, id) {
 				http.Error(w, fmt.Sprintf("a provider labelled %q already exists", label), http.StatusConflict)
 				return
@@ -402,10 +406,18 @@ func (s *Server) handlePatchOpenRouterAccount(w http.ResponseWriter, r *http.Req
 	}
 	if req.APIKey != nil && strings.TrimSpace(*req.APIKey) != "" {
 		newKey := strings.TrimSpace(*req.APIKey)
-		var kind string
+		var kind, base string
 		for _, a := range spec.OpenRouterGateway.Accounts {
 			if a.ID == id {
-				kind = obelisk.NormalizeProviderKind(a.Kind)
+				kind, base = obelisk.NormalizeProviderKind(a.Kind), obelisk.ProviderBaseURL(a)
+			}
+		}
+		// OpenRouter keys are checked by the lookup below; others only reveal themselves on use,
+		// so refuse a replacement the provider rejects rather than break a working one.
+		if kind == obelisk.ProviderKindOpenAICompat {
+			if _, status, _ := fetchModelEntries(r.Context(), base, newKey); status == http.StatusUnauthorized || status == http.StatusForbidden {
+				http.Error(w, "the provider rejected this API key", http.StatusBadRequest)
+				return
 			}
 		}
 		meta, err := lookupProviderKey(kind, newKey)

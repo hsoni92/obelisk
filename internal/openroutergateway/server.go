@@ -97,6 +97,18 @@ func (s *Server) Reload() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.providers = infos
+	// A replaced key starts fresh: what failed with the old one says nothing about it.
+	for _, old := range s.selector.Snapshot() {
+		for _, acc := range upstream {
+			if acc.ID == old.ID && acc.Key != old.Key {
+				for k := range s.cooldowns {
+					if k.account == acc.ID {
+						delete(s.cooldowns, k)
+					}
+				}
+			}
+		}
+	}
 	s.enabled = spec.OpenRouterGateway.Enabled && len(upstream) > 0 && gatewaykeys.AnyConfigured(creds.AccessKeys)
 	s.accessKeys = creds.AccessKeys
 	s.selector = NewSelector(upstream)
