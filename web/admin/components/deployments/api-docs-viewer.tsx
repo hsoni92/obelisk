@@ -386,7 +386,7 @@ export function ApiDocsViewer({
             <RefreshCw className="size-3.5" />
           </Button>
         </div>
-        {(deployment.public_url || deployment.ports?.[0]?.host_port) && (
+        {(deployment.public_url || (deployment.ports?.[0]?.host_port ?? 0) > 0) && (
           <div className="grid w-full grid-cols-1 gap-2 border-t border-border/60 pt-2.5 sm:grid-cols-2">
             {deployment.public_url && (
               <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-2.5 py-1.5">
@@ -397,14 +397,14 @@ export function ApiDocsViewer({
                 <CopyButton value={deployment.public_url} label="Copy external URL" />
               </div>
             )}
-            {deployment.ports?.[0]?.host_port && (
+            {(deployment.ports?.[0]?.host_port ?? 0) > 0 && (
               <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-2.5 py-1.5">
                 <div className="min-w-0">
                   <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Internal URL</p>
-                  <p className="truncate font-mono text-xs">{`http://127.0.0.1:${deployment.ports[0].host_port}`}</p>
+                  <p className="truncate font-mono text-xs">{`http://127.0.0.1:${deployment.ports![0].host_port}`}</p>
                 </div>
                 <CopyButton
-                  value={`http://127.0.0.1:${deployment.ports[0].host_port}`}
+                  value={`http://127.0.0.1:${deployment.ports![0].host_port}`}
                   label="Copy internal URL"
                 />
               </div>

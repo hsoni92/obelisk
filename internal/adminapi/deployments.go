@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
@@ -905,7 +906,10 @@ func pickFreeHostPort(used map[int]bool) (int, error) {
 				_ = conn.Close()
 				continue
 			}
-			return candidate, nil
+			if errors.Is(err, syscall.ECONNREFUSED) {
+				return candidate, nil
+			}
+			continue
 		}
 		ln, err := net.Listen("tcp", fmt.Sprintf(":%d", candidate))
 		if err != nil {
