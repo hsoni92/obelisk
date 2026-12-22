@@ -3,8 +3,11 @@ package openroutergateway
 import "sync"
 
 type upstreamAccount struct {
-	ID  string
-	Key string
+	ID      string
+	Key     string
+	Label   string
+	Kind    string
+	BaseURL string
 }
 
 // Selector round-robins across enabled accounts with upstream keys.

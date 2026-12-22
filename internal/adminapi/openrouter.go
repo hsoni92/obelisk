@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,12 +23,16 @@ type openRouterAccountView struct {
 	ID             string `json:"id"`
 	Label          string `json:"label"`
 	Enabled        bool   `json:"enabled"`
+	Kind           string `json:"kind"`
+	BaseURL        string `json:"base_url"`
 	Notes          string `json:"notes,omitempty"`
 	HasAPIKey      bool   `json:"has_api_key"`
 	UpstreamLabel  string `json:"upstream_label,omitempty"`
 	KeyTail        string `json:"key_tail,omitempty"`
 	UpstreamUserID string `json:"upstream_user_id,omitempty"`
 	KeyFingerprint string `json:"key_fingerprint,omitempty"`
+	// Provider is the detected upstream vendor name (e.g. "Groq"); empty when unrecognised.
+	Provider string `json:"provider,omitempty"`
 }
 
 type openRouterConfigResponse struct {
@@ -37,6 +43,7 @@ type openRouterConfigResponse struct {
 	GatewayLocalBaseURL string                   `json:"gateway_local_base_url"`
 	AccessKeys          []gatewaykeys.View       `json:"access_keys"`
 	Accounts            []openRouterAccountView  `json:"accounts"`
+	Routes              []obelisk.LLMRoute       `json:"routes"`
 	Runtime             openroutergateway.Status `json:"runtime"`
 }
 
@@ -48,6 +55,8 @@ type patchOpenRouterConfigRequest struct {
 type postOpenRouterAccountRequest struct {
 	Label   string `json:"label"`
 	APIKey  string `json:"api_key"`
+	Kind    string `json:"kind,omitempty"`
+	BaseURL string `json:"base_url,omitempty"`
 	Enabled *bool  `json:"enabled,omitempty"`
 	Notes   string `json:"notes,omitempty"`
 }
@@ -57,6 +66,7 @@ type patchOpenRouterAccountRequest struct {
 	Enabled *bool   `json:"enabled,omitempty"`
 	Notes   *string `json:"notes,omitempty"`
 	APIKey  *string `json:"api_key,omitempty"`
+	BaseURL *string `json:"base_url,omitempty"`
 }
 
 func (s *Server) buildOpenRouterConfig(cfg string, spec obelisk.Spec) openRouterConfigResponse {
@@ -65,10 +75,17 @@ func (s *Server) buildOpenRouterConfig(cfg string, spec obelisk.Spec) openRouter
 	for _, a := range spec.OpenRouterGateway.Accounts {
 		_, has := creds.Accounts[a.ID]
 		key := strings.TrimSpace(creds.Accounts[a.ID])
+		provider := ""
+		if d := detectOrDomain(obelisk.ProviderBaseURL(a), key); d != nil {
+			provider = d.Name
+		}
 		views = append(views, openRouterAccountView{
+			Provider:       provider,
 			ID:             a.ID,
 			Label:          a.Label,
 			Enabled:        a.Enabled,
+			Kind:           obelisk.NormalizeProviderKind(a.Kind),
+			BaseURL:        obelisk.ProviderBaseURL(a),
 			Notes:          a.Notes,
 			HasAPIKey:      has && key != "",
 			UpstreamLabel:  a.UpstreamLabel,
@@ -85,11 +102,12 @@ func (s *Server) buildOpenRouterConfig(cfg string, spec obelisk.Spec) openRouter
 	return openRouterConfigResponse{
 		Enabled:             spec.OpenRouterGateway.Enabled,
 		GatewayConfigured:   openrouter.GatewayConfigured(cfg),
-		GatewayPublicPath:   "/openrouter/api/v1",
+		GatewayPublicPath:   "/llm/v1",
 		GatewayListenHint:   "http://<host>" + localListenSuffix(s.GatewayListenAddr) + "/api/v1",
 		GatewayLocalBaseURL: localBase,
 		AccessKeys:          gatewaykeys.Views(creds.AccessKeys),
 		Accounts:            views,
+		Routes:              append([]obelisk.LLMRoute{}, spec.OpenRouterGateway.Routes...),
 		Runtime:             rt,
 	}
 }
@@ -205,19 +223,28 @@ func (s *Server) handlePostOpenRouterAccount(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	label := strings.TrimSpace(req.Label)
-	if label == "" {
-		label = "account"
-	}
 	enabled := true
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
-	meta, err := openrouter.LookupKey(apiKey)
+	kind := obelisk.NormalizeProviderKind(req.Kind)
+	baseURL := strings.TrimRight(strings.TrimSpace(req.BaseURL), "/")
+	if kind == obelisk.ProviderKindOpenRouter && baseURL == obelisk.OpenRouterAPIBase {
+		baseURL = ""
+	}
+	if err := validateProviderBaseURL(kind, baseURL); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	meta, err := lookupProviderKey(kind, apiKey)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	id := fmt.Sprintf("or-%d", time.Now().UnixNano())
+	if label == "" {
+		label = id
+	}
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -230,8 +257,12 @@ func (s *Server) handlePostOpenRouterAccount(w http.ResponseWriter, r *http.Requ
 		writeDuplicateKey(w, dup, meta)
 		return
 	}
+	if providerLabelTaken(spec.OpenRouterGateway.Accounts, label, "") {
+		http.Error(w, fmt.Sprintf("a provider labelled %q already exists", label), http.StatusConflict)
+		return
+	}
 	acc := obelisk.OpenRouterAccount{
-		ID: id, Label: label, Enabled: enabled, Notes: strings.TrimSpace(req.Notes),
+		ID: id, Label: label, Enabled: enabled, Kind: kind, BaseURL: baseURL, Notes: strings.TrimSpace(req.Notes),
 	}
 	applyKeyMetadata(&acc, meta)
 	spec.OpenRouterGateway.Accounts = append(spec.OpenRouterGateway.Accounts, acc)
@@ -255,6 +286,8 @@ func (s *Server) handlePostOpenRouterAccount(w http.ResponseWriter, r *http.Requ
 			ID:             id,
 			Label:          label,
 			Enabled:        enabled,
+			Kind:           kind,
+			BaseURL:        obelisk.ProviderBaseURL(acc),
 			HasAPIKey:      true,
 			UpstreamLabel:  acc.UpstreamLabel,
 			KeyTail:        acc.KeyTail,
@@ -262,6 +295,34 @@ func (s *Server) handlePostOpenRouterAccount(w http.ResponseWriter, r *http.Requ
 			KeyFingerprint: acc.KeyFingerprint,
 		},
 	})
+}
+
+// validateProviderBaseURL checks the upstream URL; openrouter defaults when empty, others require one.
+func validateProviderBaseURL(kind, baseURL string) error {
+	if baseURL == "" {
+		if kind == obelisk.ProviderKindOpenAICompat {
+			return fmt.Errorf("base_url required for openai_compat providers (e.g. https://api.openai.com/v1)")
+		}
+		return nil
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("base_url must be an http(s) URL")
+	}
+	return nil
+}
+
+// lookupProviderKey validates an openrouter key upstream; other providers have no common
+// key-introspection endpoint, so only a fingerprint and tail are kept.
+func lookupProviderKey(kind, apiKey string) (openrouter.KeyMetadata, error) {
+	if kind == obelisk.ProviderKindOpenRouter {
+		return openrouter.LookupKey(apiKey)
+	}
+	tail := apiKey
+	if len(tail) > 4 {
+		tail = tail[len(tail)-4:]
+	}
+	return openrouter.KeyMetadata{Fingerprint: openrouter.FingerprintKey(apiKey), KeyTail: tail}, nil
 }
 
 func applyKeyMetadata(acc *obelisk.OpenRouterAccount, meta openrouter.KeyMetadata) {
@@ -310,13 +371,27 @@ func (s *Server) handlePatchOpenRouterAccount(w http.ResponseWriter, r *http.Req
 		}
 		found = true
 		if req.Label != nil {
-			spec.OpenRouterGateway.Accounts[i].Label = strings.TrimSpace(*req.Label)
+			label := strings.TrimSpace(*req.Label)
+			if providerLabelTaken(spec.OpenRouterGateway.Accounts, label, id) {
+				http.Error(w, fmt.Sprintf("a provider labelled %q already exists", label), http.StatusConflict)
+				return
+			}
+			spec.OpenRouterGateway.Accounts[i].Label = label
 		}
 		if req.Enabled != nil {
 			spec.OpenRouterGateway.Accounts[i].Enabled = *req.Enabled
 		}
 		if req.Notes != nil {
 			spec.OpenRouterGateway.Accounts[i].Notes = strings.TrimSpace(*req.Notes)
+		}
+		if req.BaseURL != nil {
+			base := strings.TrimRight(strings.TrimSpace(*req.BaseURL), "/")
+			kind := obelisk.NormalizeProviderKind(a.Kind)
+			if err := validateProviderBaseURL(kind, base); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			spec.OpenRouterGateway.Accounts[i].BaseURL = base
 		}
 		break
 	}
@@ -326,7 +401,13 @@ func (s *Server) handlePatchOpenRouterAccount(w http.ResponseWriter, r *http.Req
 	}
 	if req.APIKey != nil && strings.TrimSpace(*req.APIKey) != "" {
 		newKey := strings.TrimSpace(*req.APIKey)
-		meta, err := openrouter.LookupKey(newKey)
+		var kind string
+		for _, a := range spec.OpenRouterGateway.Accounts {
+			if a.ID == id {
+				kind = obelisk.NormalizeProviderKind(a.Kind)
+			}
+		}
+		meta, err := lookupProviderKey(kind, newKey)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -478,6 +559,10 @@ func (s *Server) handlePostOpenRouterAccessKey(w http.ResponseWriter, r *http.Re
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if accessKeyNameTaken(creds.AccessKeys, req.Name, "") {
+		http.Error(w, "an access key with this name already exists", http.StatusConflict)
+		return
+	}
 	tok, k, err := gatewaykeys.CreateKey(&creds.AccessKeys, "or-key", "obk_", req.Name, req.ExpiresIn)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -529,6 +614,10 @@ func (s *Server) handlePatchOpenRouterAccessKey(w http.ResponseWriter, r *http.R
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if req.Name != nil && accessKeyNameTaken(creds.AccessKeys, *req.Name, id) {
+		http.Error(w, "an access key with this name already exists", http.StatusConflict)
+		return
+	}
 	if !patchAccessKeysFromBody(w, &creds.AccessKeys, id, patchGatewayAccessKeyRequest{Name: req.Name, Enabled: req.Enabled}) {
 		return
 	}
@@ -543,4 +632,13 @@ func (s *Server) handlePatchOpenRouterAccessKey(w http.ResponseWriter, r *http.R
 	s.reloadGateway()
 	spec, _ := config.Load(cfg)
 	writeJSON(w, s.buildOpenRouterConfig(cfg, spec))
+}
+
+func (s *Server) handleGetLLMMetrics(w http.ResponseWriter, r *http.Request) {
+	if s.Gateway == nil {
+		http.Error(w, "gateway not running", http.StatusServiceUnavailable)
+		return
+	}
+	window, _ := strconv.Atoi(r.URL.Query().Get("window"))
+	writeJSON(w, s.Gateway.Metrics(window))
 }

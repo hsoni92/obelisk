@@ -1,4 +1,6 @@
-# OpenRouter Gateway
+# OpenRouter Gateway → LLM Gateway
+
+> **Update (2026-12):** the gateway is now the **LLM Gateway**. Accounts became *providers* of kind `openrouter` or `openai_compat` (any OpenAI-compatible upstream via `base_url`), the public endpoint is `/llm/v1` (legacy `/openrouter/api/v1` retained), failover covers 401/402/429/5xx/transport errors with per-provider cooldown, and a 24h rolling metrics view (per-provider/per-model latency, tokens, errors, rate-limit detection) was added. NG1 is superseded by **routes**: operator-defined model names backed by ordered fallback tiers. Models that don't name a route still round-robin across providers. Details: [runbook](../runbooks/openrouter-gateway.md). The sections below describe the original OpenRouter-only design.
 
 * **Author:** hsoni92
 * **Status:** Draft

@@ -4,19 +4,22 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/gatewaykeys"
+	"github.com/hsoni92/obelisk/internal/llmmetrics"
 	"github.com/hsoni92/obelisk/internal/openrouter"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
-const openRouterBase = "https://openrouter.ai"
-
-// Server is the OpenRouter-compatible reverse proxy (separate listen port from admin API).
+// Server is the LLM gateway: an OpenAI-compatible reverse proxy (separate listen port from
+// admin API). Route names follow their tiers; other models round-robin across providers.
 type Server struct {
 	ConfigPath string
 
@@ -25,9 +28,13 @@ type Server struct {
 	accessKeys    []gatewaykeys.AccessKey
 	selector      *Selector
 	client        *http.Client
-	upstreamBase  string
 	lastAccountID string
 	usage         *gatewaykeys.UsageTracker
+	providers     []ProviderInfo
+	cooldowns     map[cooldownKey]cooldown
+	metrics       *llmmetrics.Recorder
+	routes        []obelisk.LLMRoute
+	cursors       map[string]uint64 // round-robin position per route tier
 }
 
 func NewServer(configPath string) *Server {
@@ -40,9 +47,14 @@ func NewServer(configPath string) *Server {
 				ResponseHeaderTimeout: 120 * time.Second,
 			},
 		},
-		selector:     NewSelector(nil),
-		upstreamBase: openRouterBase,
+		selector: NewSelector(nil),
+		cursors:  map[string]uint64{},
 	}
+	metricsDir := ""
+	if configPath != "" {
+		metricsDir = filepath.Join(config.CredentialsDir(config.EnsureReadablePath(configPath)), "llm-metrics")
+	}
+	s.metrics = llmmetrics.New(metricsDir)
 	path := configPath
 	s.usage = gatewaykeys.NewUsageTracker(func(counts map[string]int64) error {
 		return openrouter.RecordAccessKeyUsage(path, counts)
@@ -62,21 +74,24 @@ func (s *Server) Reload() error {
 		return err
 	}
 	var upstream []upstreamAccount
+	var infos []ProviderInfo
 	for _, a := range spec.OpenRouterGateway.Accounts {
-		if !a.Enabled {
-			continue
-		}
 		key := strings.TrimSpace(creds.Accounts[a.ID])
-		if key == "" {
+		kind := obelisk.NormalizeProviderKind(a.Kind)
+		base := obelisk.ProviderBaseURL(a)
+		infos = append(infos, ProviderInfo{ID: a.ID, Label: a.Label, Kind: kind, BaseURL: base, Enabled: a.Enabled && key != "" && base != ""})
+		if !a.Enabled || key == "" || base == "" {
 			continue
 		}
-		upstream = append(upstream, upstreamAccount{ID: a.ID, Key: key})
+		upstream = append(upstream, upstreamAccount{ID: a.ID, Key: key, Label: a.Label, Kind: kind, BaseURL: base})
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.providers = infos
 	s.enabled = spec.OpenRouterGateway.Enabled && len(upstream) > 0 && gatewaykeys.AnyConfigured(creds.AccessKeys)
 	s.accessKeys = creds.AccessKeys
 	s.selector = NewSelector(upstream)
+	s.routes = spec.OpenRouterGateway.Routes
 	return nil
 }
 
@@ -99,8 +114,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	urlPath := r.URL.Path
-	if !strings.HasPrefix(urlPath, "/api/v1/") {
+	urlPath, rest, ok := canonicalPath(r.URL.Path)
+	if !ok {
 		writeGatewayJSON(w, http.StatusNotFound, "not found")
 		return
 	}
@@ -112,11 +127,12 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	enabled := s.enabled
 	keys := s.accessKeys
-	accounts := s.selector.RotateList()
+	selector := s.selector
+	routes := s.routes
 	s.mu.RUnlock()
 
 	if !enabled {
-		writeGatewayJSON(w, http.StatusServiceUnavailable, "openrouter gateway disabled or not configured")
+		writeGatewayJSON(w, http.StatusServiceUnavailable, "llm gateway disabled or not configured")
 		return
 	}
 	clientTok := bearerToken(r)
@@ -128,9 +144,22 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	if s.usage != nil {
 		s.usage.Record(key.ID)
 	}
-	if len(accounts) == 0 {
-		writeGatewayJSON(w, http.StatusServiceUnavailable, "no enabled openrouter accounts")
+	if selector.Len() == 0 {
+		writeGatewayJSON(w, http.StatusServiceUnavailable, "no enabled providers")
 		return
+	}
+
+	// Retrieving a route by name is answered here; no provider knows it.
+	if name, isModel := strings.CutPrefix(urlPath, pathModels+"/"); isModel && r.Method == http.MethodGet {
+		if _, ok := findRoute(routes, name); ok {
+			if !gatewaykeys.ModelAllowed(key.AllowedModels, name) {
+				writeGatewayJSON(w, http.StatusNotFound, "model not found")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(newRouteModel(name))
+			return
+		}
 	}
 
 	body, err := io.ReadAll(r.Body)
@@ -143,6 +172,12 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 
 	var decision modelRequestDecision
 	if len(key.AllowedModels) > 0 {
+		if isInferencePath(urlPath) {
+			if body, err = canonicalModelBody(body); err != nil {
+				writeGatewayJSON(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
 		decision = checkModelAccess(r.Method, urlPath, body, key.AllowedModels)
 		if decision.status != 0 {
 			writeGatewayJSON(w, decision.status, decision.msg)
@@ -150,33 +185,199 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var lastStatus int
-	for i, acc := range accounts {
-		resp, err := s.doUpstream(r, body, acc, urlPath, decision.filterModels)
+	inference := isInferencePath(urlPath)
+	listModels := urlPath == pathModels && r.Method == http.MethodGet && len(routes) > 0
+	model := ""
+	var route obelisk.LLMRoute
+	routed := false
+	if inference {
+		if models, _ := requestedModels(body); len(models) > 0 {
+			model = models[0]
+		}
+		route, routed = findRoute(routes, requestModel(body))
+	}
+
+	var plan []attempt
+	if routed {
+		if hasModelFallbacks(body) {
+			writeGatewayJSON(w, http.StatusBadRequest, `"models" fallbacks cannot be combined with a route`)
+			return
+		}
+		plan, err = s.planRoute(route, selector.Snapshot(), body)
 		if err != nil {
-			if i == len(accounts)-1 {
-				writeGatewayJSON(w, http.StatusBadGateway, err.Error())
-				return
+			writeGatewayJSON(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		if len(plan) == 0 {
+			writeGatewayJSON(w, http.StatusServiceUnavailable, "route "+route.Name+" has no enabled targets")
+			return
+		}
+	} else {
+		for _, acc := range s.preferAvailable(selector.RotateList(), model) {
+			plan = append(plan, attempt{acc: acc, model: model, body: body})
+		}
+	}
+	retryable := retryUpstreamStatus
+	if routed {
+		retryable = retryRouteStatus
+	}
+
+	reqStart := time.Now()
+	reqID := strconv.FormatInt(reqStart.UnixNano(), 36)
+	overBudget := func() bool { return routed && time.Since(reqStart) >= routeFailoverBudget }
+	var lastErr error
+	for i, a := range plan {
+		if i > 0 && overBudget() {
+			break
+		}
+		acc := a.acc
+		start := time.Now()
+		event := llmmetrics.Event{
+			Provider: acc.ID, Model: a.model, Route: route.Name, ReqID: reqID, Stream: streaming, Attempt: i,
+		}
+		resp, err := s.doUpstream(r, a.body, acc, rest)
+		if err != nil {
+			if r.Context().Err() != nil {
+				return // client went away; not a provider failure
 			}
+			kind := classifyUpstream(0, err)
+			event.ErrKind, event.LatencyMs = kind, time.Since(start).Milliseconds()
+			event.Retried = i < len(plan)-1 && !overBudget()
+			s.recordAttempt(event, inference)
+			s.noteFailure(acc.ID, a.model, kind, http.Header{}, routed)
+			lastErr = err
 			continue
 		}
 		s.mu.Lock()
 		s.lastAccountID = acc.ID
 		s.mu.Unlock()
 
-		if !retryUpstreamStatus(resp.StatusCode) || i == len(accounts)-1 || streaming {
-			if decision.filterModels {
-				writeFilteredModels(w, resp, key.AllowedModels)
-			} else {
-				forwardResponse(w, resp)
-			}
-			return
+		kind := classifyUpstream(resp.StatusCode, nil)
+		event.Status, event.ErrKind = resp.StatusCode, kind
+		if retryable(resp.StatusCode) && i < len(plan)-1 && !overBudget() {
+			event.LatencyMs, event.Retried = time.Since(start).Milliseconds(), true
+			s.recordAttempt(event, inference)
+			s.noteFailure(acc.ID, a.model, kind, resp.Header, routed)
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			continue
 		}
-		lastStatus = resp.StatusCode
-		_, _ = io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
+
+		if routed {
+			w.Header().Set(headerRoute, route.Name)
+			w.Header().Set(headerTarget, acc.ID+"/"+a.model)
+			w.Header().Set(headerAttempts, strconv.Itoa(i+1))
+		}
+		cw := &captureWriter{ResponseWriter: w, start: start}
+		switch {
+		case listModels:
+			writeMergedModels(cw, resp, routes, key.AllowedModels)
+		case decision.filterModels:
+			writeFilteredModels(cw, resp, key.AllowedModels)
+		default:
+			forwardResponse(cw, resp)
+		}
+		if kind == "" {
+			s.clearCooldown(acc.ID, a.model)
+		} else {
+			s.noteFailure(acc.ID, a.model, kind, resp.Header, routed)
+		}
+		event.PromptTok, event.CompTok = cw.usage()
+		if kind == "" {
+			if served := cw.servedModel(a.model); served != a.model {
+				event.Model, event.Requested = served, a.model
+			}
+		}
+		event.LatencyMs, event.TTFBMs = time.Since(start).Milliseconds(), cw.ttfb.Milliseconds()
+		s.recordAttempt(event, inference)
+		return
 	}
-	writeGatewayJSON(w, lastStatus, "upstream failed for all accounts")
+	msg := "upstream failed for all providers"
+	if lastErr != nil {
+		msg = lastErr.Error()
+	}
+	writeGatewayJSON(w, http.StatusBadGateway, msg)
+}
+
+func findRoute(routes []obelisk.LLMRoute, name string) (obelisk.LLMRoute, bool) {
+	for _, r := range routes {
+		if r.Name == name {
+			return r, true
+		}
+	}
+	return obelisk.LLMRoute{}, false
+}
+
+// ProviderInfo is the configured identity of a provider, used to label metrics.
+type ProviderInfo struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Kind    string `json:"kind"`
+	BaseURL string `json:"base_url"`
+	Enabled bool   `json:"enabled"`
+}
+
+// CoolingModel is a model on a provider that routes are temporarily skipping.
+type CoolingModel struct {
+	Model   string `json:"model"`
+	Reason  string `json:"reason"`
+	UntilMs int64  `json:"until_ms"`
+}
+
+// ProviderMetrics is a configured provider joined with its stats and live cooldown.
+type ProviderMetrics struct {
+	ProviderInfo
+	llmmetrics.Stats
+	Status          string             `json:"status"` // healthy | degraded | unhealthy | idle | cooling | disabled
+	CooldownUntilMs int64              `json:"cooldown_until_ms,omitempty"`
+	CooldownReason  string             `json:"cooldown_reason,omitempty"`
+	CoolingModels   []CoolingModel     `json:"cooling_models,omitempty"`
+	Series          []llmmetrics.Point `json:"series"`
+	Children        []llmmetrics.Child `json:"children"`
+}
+
+// MetricsView is the admin-facing LLM gateway summary of one window.
+type MetricsView struct {
+	llmmetrics.Summary
+	Providers []ProviderMetrics `json:"providers"` // shadows Summary.Providers
+}
+
+// Metrics returns the last hours (1, 6 or 24) of metrics for every configured provider.
+func (s *Server) Metrics(hours int) MetricsView {
+	sum := s.metrics.Summarize(hours)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	byID := make(map[string]llmmetrics.Group, len(sum.Providers))
+	for _, p := range sum.Providers {
+		byID[p.Key] = p
+	}
+	now := time.Now()
+	out := MetricsView{Summary: sum, Providers: []ProviderMetrics{}}
+	for _, info := range s.providers {
+		pm := ProviderMetrics{ProviderInfo: info, Status: llmmetrics.IdleStatus}
+		if g, ok := byID[info.ID]; ok {
+			pm.Stats, pm.Status, pm.Series, pm.Children = g.Stats, g.Status, g.Series, g.Children
+		} else {
+			pm.Series = s.metrics.EmptySeries(sum.WindowHours)
+			pm.Children = []llmmetrics.Child{}
+		}
+		if c, ok := s.cooldowns[cooldownKey{account: info.ID}]; ok && c.until.After(now) {
+			pm.Status = "cooling"
+			pm.CooldownUntilMs = c.until.UnixMilli()
+			pm.CooldownReason = c.reason
+		}
+		for k, c := range s.cooldowns {
+			if k.account == info.ID && k.model != "" && c.until.After(now) {
+				pm.CoolingModels = append(pm.CoolingModels, CoolingModel{Model: k.model, Reason: c.reason, UntilMs: c.until.UnixMilli()})
+			}
+		}
+		slices.SortFunc(pm.CoolingModels, func(a, b CoolingModel) int { return strings.Compare(a.Model, b.Model) })
+		if !info.Enabled {
+			pm.Status = "disabled"
+		}
+		out.Providers = append(out.Providers, pm)
+	}
+	return out
 }
 
 // Status returns a snapshot for admin API.
@@ -222,7 +423,7 @@ func BuildSelectorFromSpec(spec obelisk.Spec, creds openrouter.CredentialsFile) 
 			continue
 		}
 		if key := strings.TrimSpace(creds.Accounts[a.ID]); key != "" {
-			upstream = append(upstream, upstreamAccount{ID: a.ID, Key: key})
+			upstream = append(upstream, upstreamAccount{ID: a.ID, Key: key, BaseURL: obelisk.ProviderBaseURL(a)})
 		}
 	}
 	return NewSelector(upstream)

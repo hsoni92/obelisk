@@ -38,15 +38,28 @@ func bodyStreams(body []byte) bool {
 	return ok && b
 }
 
+// retryUpstreamStatus reports statuses worth retrying on the next provider: bad credentials,
+// exhausted credit, rate limits and upstream outages.
 func retryUpstreamStatus(code int) bool {
 	switch code {
-	case http.StatusPaymentRequired, http.StatusTooManyRequests:
+	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusTooManyRequests,
+		http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return true
-	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return false
 	default:
 		return false
 	}
+}
+
+// canonicalPath maps the public /v1/* and /api/v1/* layouts to the canonical /api/v1/* form
+// used for allowlist checks, and returns the suffix to append to a provider's base URL.
+func canonicalPath(path string) (canon, rest string, ok bool) {
+	for _, prefix := range []string{"/api/v1", "/v1"} {
+		if strings.HasPrefix(path, prefix+"/") {
+			rest = strings.TrimPrefix(path, prefix)
+			return "/api/v1" + rest, rest, true
+		}
+	}
+	return "", "", false
 }
 
 func copyHeaders(dst, src http.Header, upstreamKey string) {
@@ -62,10 +75,11 @@ func copyHeaders(dst, src http.Header, upstreamKey string) {
 	dst.Set("Authorization", "Bearer "+upstreamKey)
 }
 
-// doUpstream forwards the request to OpenRouter. When filterModels is set, Accept-Encoding is
-// dropped so the transport negotiates gzip itself and decodes it, leaving the body readable for filtering.
-func (s *Server) doUpstream(r *http.Request, body []byte, acc upstreamAccount, urlPath string, filterModels bool) (*http.Response, error) {
-	upstreamURL := s.upstreamBase + urlPath
+// doUpstream forwards the request to the provider. Accept-Encoding is dropped so the transport
+// negotiates gzip itself and decodes it, leaving the body readable for model filtering and
+// token-usage extraction.
+func (s *Server) doUpstream(r *http.Request, body []byte, acc upstreamAccount, rest string) (*http.Response, error) {
+	upstreamURL := acc.BaseURL + rest
 	if r.URL.RawQuery != "" {
 		upstreamURL += "?" + r.URL.RawQuery
 	}
@@ -74,9 +88,7 @@ func (s *Server) doUpstream(r *http.Request, body []byte, acc upstreamAccount, u
 		return nil, err
 	}
 	copyHeaders(req.Header, r.Header, acc.Key)
-	if filterModels {
-		req.Header.Del("Accept-Encoding")
-	}
+	req.Header.Del("Accept-Encoding")
 	return s.client.Do(req)
 }
 
@@ -94,5 +106,23 @@ func forwardResponse(w http.ResponseWriter, resp *http.Response) {
 		}
 	}
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		_, _ = io.Copy(w, resp.Body)
+		return
+	}
+	// SSE: flush every chunk so tokens reach the client as they arrive.
+	f, _ := w.(http.Flusher)
+	buf := make([]byte, 4096)
+	for {
+		n, err := resp.Body.Read(buf)
+		if n > 0 {
+			_, _ = w.Write(buf[:n])
+			if f != nil {
+				f.Flush()
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
 }

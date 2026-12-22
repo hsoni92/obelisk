@@ -22,6 +22,9 @@ type KeyMetadata struct {
 	WorkspaceID       string `json:"workspace_id,omitempty"`
 	IsProvisioningKey bool   `json:"is_provisioning_key,omitempty"`
 	IsManagementKey   bool   `json:"is_management_key,omitempty"`
+	// Limit and Usage are the key's credit cap and spend in USD; nil when unset.
+	Limit *float64 `json:"limit,omitempty"`
+	Usage *float64 `json:"usage,omitempty"`
 }
 
 type keyInfoResponse struct {
@@ -106,5 +109,7 @@ func LookupKey(apiKey string) (KeyMetadata, error) {
 		WorkspaceID:       strings.TrimSpace(parsed.Data.WorkspaceID),
 		IsProvisioningKey: parsed.Data.IsProvisioningKey,
 		IsManagementKey:   parsed.Data.IsManagementKey,
+		Limit:             parsed.Data.Limit,
+		Usage:             parsed.Data.Usage,
 	}, nil
 }

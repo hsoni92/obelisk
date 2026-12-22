@@ -10,17 +10,28 @@ import {
   rtkErrorMessage,
   useDeleteOpenRouterAccountMutation,
   useGetOpenRouterConfigQuery,
-  useGetOpenRouterModelsQuery,
+  useGetProviderCatalogQuery,
   usePatchOpenRouterAccessKeyMutation,
   usePatchOpenRouterAccountMutation,
   usePatchOpenRouterConfigMutation,
   usePostOpenRouterAccessKeyMutation,
   usePostOpenRouterAccountMutation,
+  useValidateProviderMutation,
   useTestOpenRouterMutation,
 } from "@/lib/api";
+import { LLMMetricsPanel } from "@/components/exposure/llm-metrics";
+import { GatewayRoutes } from "@/components/exposure/gateway-routes";
 import { toast } from "@/lib/toast";
 import { Sparkles } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
 
 export function OpenRouterPanel({
   onBusy,
@@ -32,6 +43,20 @@ export function OpenRouterPanel({
   const [postAccessKey] = usePostOpenRouterAccessKeyMutation();
   const [patchAccessKey] = usePatchOpenRouterAccessKeyMutation();
   const [postAccount] = usePostOpenRouterAccountMutation();
+  const [validateProvider] = useValidateProviderMutation();
+  const validateAccount = useCallback(
+    (v: Record<string, string>) =>
+      validateProvider({
+        kind: v.kind,
+        base_url: v.base_url || undefined,
+        api_key: v.api_key,
+      })
+        .unwrap()
+        .catch((e: unknown) => {
+          throw new Error(rtkErrorMessage(e));
+        }),
+    [validateProvider],
+  );
   const [patchAccount] = usePatchOpenRouterAccountMutation();
   const [deleteAccount] = useDeleteOpenRouterAccountMutation();
   const [testOpenRouter] = useTestOpenRouterMutation();
@@ -41,16 +66,16 @@ export function OpenRouterPanel({
   // The model catalog is only fetched once a key dialog needs it.
   const [catalogRequested, setCatalogRequested] = useState(false);
   const requestCatalog = useCallback(() => setCatalogRequested(true), []);
-  const modelsQuery = useGetOpenRouterModelsQuery(undefined, {
+  const modelsQuery = useGetProviderCatalogQuery(undefined, {
     skip: !catalogRequested,
   });
+  const routes = useMemo(() => config?.routes ?? [], [config?.routes]);
   const keyModels: KeyModelScope = useMemo(
     () => ({
-      catalog: (modelsQuery.data?.models ?? []).map((m) => ({
-        value: m.id,
-        label: m.name,
-        description: m.id,
-      })),
+      catalog: {
+        routes: routes.map((r) => ({ name: r.name })),
+        providers: modelsQuery.data?.providers ?? [],
+      },
       loading: catalogRequested && modelsQuery.isLoading,
       error:
         catalogRequested && modelsQuery.error
@@ -59,7 +84,10 @@ export function OpenRouterPanel({
       onOpen: requestCatalog,
       onSave: async (id, models) => {
         try {
-          await patchAccessKey({ id, body: { allowed_models: models } }).unwrap();
+          await patchAccessKey({
+            id,
+            body: { allowed_models: models },
+          }).unwrap();
           toast.success(
             models.length === 0
               ? "Key can use all models"
@@ -72,6 +100,7 @@ export function OpenRouterPanel({
       },
     }),
     [
+      routes,
       modelsQuery.data,
       modelsQuery.isLoading,
       modelsQuery.error,
@@ -82,7 +111,7 @@ export function OpenRouterPanel({
   );
 
   const baseURL = useMemo(() => {
-    const path = config?.gateway_public_path ?? "/openrouter/api/v1";
+    const path = config?.gateway_public_path ?? "/llm/v1";
     return typeof window === "undefined"
       ? path
       : `${window.location.origin}${path}`;
@@ -99,16 +128,28 @@ export function OpenRouterPanel({
     }
   }
 
+  function routeNote(accountId: string) {
+    const names = routes
+      .filter((r) => r.tiers.some((t) => t.targets.some((x) => x.account_id === accountId)))
+      .map((r) => r.name);
+    return names.length
+      ? `Routes using it (${names.join(", ")}) will skip its targets.`
+      : undefined;
+  }
+
   const accounts: GatewayAccount[] = (config?.accounts ?? []).map((a) => ({
     id: a.id,
     label: a.label,
-    subtitle: a.upstream_label
-      ? `${a.upstream_label}${a.key_tail ? ` · …${a.key_tail}` : ""}`
-      : a.key_tail
-        ? `…${a.key_tail}`
-        : undefined,
+    provider: a.provider,
+    subtitle: [
+      a.kind === "openai_compat" ? hostOf(a.base_url) : a.upstream_label,
+      a.key_tail ? `…${a.key_tail}` : undefined,
+    ]
+      .filter(Boolean)
+      .join(" · "),
     enabled: a.enabled,
     warning: a.has_api_key ? undefined : "no key",
+    removeNote: routeNote(a.id),
   }));
 
   if (isLoading) return <GatewayCardSkeleton />;
@@ -116,21 +157,47 @@ export function OpenRouterPanel({
   return (
     <GatewayCard
       icon={Sparkles}
-      title="OpenRouter gateway"
-      description="OpenAI-compatible endpoint, round-robin across accounts"
+      aside={<LLMMetricsPanel />}
+      extra={
+        <GatewayRoutes
+          routes={routes}
+          accounts={config?.accounts ?? []}
+          accessKeys={config?.access_keys ?? []}
+        />
+      }
+      title="LLM Gateway"
+      description="One OpenAI-compatible endpoint: named routes with fallbacks, or direct models"
       baseURL={baseURL}
-      noun="account"
+      noun="provider"
       enabled={config?.enabled ?? false}
       tokenConfigured={config?.gateway_token_configured ?? false}
       accessKeys={config?.access_keys ?? []}
       accounts={accounts}
       addFields={[
+        {
+          name: "kind",
+          label: "Provider",
+          options: [
+            { value: "openrouter", label: "OpenRouter" },
+            {
+              value: "openai_compat",
+              label: "OpenAI-compatible (OpenAI, Groq, Together, vLLM…)",
+            },
+          ],
+        },
         { name: "label", label: "Label", placeholder: "e.g. team-a" },
         {
+          name: "base_url",
+          label: "Base URL",
+          placeholder: "https://api.openai.com/v1",
+          visible: (v) => v.kind === "openai_compat",
+        },
+        {
           name: "api_key",
-          label: "OpenRouter API key",
+          label: "API key",
           type: "password",
-          placeholder: "sk-or-…",
+          placeholder: "sk-…",
+          placeholderFor: (v) => (v.kind === "openrouter" ? "sk-or-…" : "sk-…"),
         },
       ]}
       tokenReveal={tokenReveal}
@@ -141,14 +208,12 @@ export function OpenRouterPanel({
           ? "Turn the gateway on first"
           : !config?.gateway_token_configured
             ? "Add an access key first"
-            : "Add and enable an account with a key"
+            : "Add and enable a provider with a key"
       }
       onToggle={(enabled) =>
         act("or-enable", async () => {
           await patchConfig({ enabled }).unwrap();
-          toast.success(
-            enabled ? "Gateway enabled" : "Gateway disabled",
-          );
+          toast.success(enabled ? "Gateway enabled" : "Gateway disabled");
         })
       }
       keyModels={keyModels}
@@ -190,10 +255,16 @@ export function OpenRouterPanel({
           }
         })
       }
+      validateAccount={validateAccount}
       onAdd={async (v) => {
         try {
-          await postAccount({ label: v.label, api_key: v.api_key }).unwrap();
-          toast.success("Account added");
+          await postAccount({
+            label: v.label,
+            api_key: v.api_key,
+            kind: v.kind,
+            base_url: v.base_url || undefined,
+          }).unwrap();
+          toast.success("Provider added");
         } catch (e) {
           throw new Error(rtkErrorMessage(e));
         }
@@ -201,13 +272,13 @@ export function OpenRouterPanel({
       onToggleAccount={(id, enabled) =>
         act(`or-acc-${id}`, async () => {
           await patchAccount({ id, body: { enabled } }).unwrap();
-          toast.success(`Account ${enabled ? "enabled" : "disabled"}`);
+          toast.success(`Provider ${enabled ? "enabled" : "disabled"}`);
         })
       }
       onRemoveAccount={(id) =>
         act(`or-del-${id}`, async () => {
           await deleteAccount({ id }).unwrap();
-          toast.success("Account removed");
+          toast.success("Provider removed");
         })
       }
     />

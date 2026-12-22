@@ -30,3 +30,8 @@ Typical workflow:
 **Product note:** Tailscale is **optional** on `deployment.role: local` when internet reachability is needed. Standalone `profile: vps` still skips Tailscale. **`deployment.role: gateway`** requires Tailscale for mesh backhaul to local peers.
 
 For an existing codebase, use `/egm-bootstrap`. Use `/egm-drift-report docs/designs/` to compare docs and code.
+## Admin UI rules (web/admin) — STRICT
+
+- **NEVER use native `<select>` / `<option>` or `NativeSelect` in `web/admin`.** Always use the design-system Radix select from `@/components/ui/select` (`Select`, `SelectTrigger`, `SelectValue`, `SelectContent`, `SelectItem`). Size it via `className` on `SelectTrigger` (e.g. `h-7 text-[11px]` for compact toolbars). Reference usage: `components/exposure/gateway-access-keys.tsx`.
+- Do not hand-roll other native form controls or `<details>` accordions when a design-system primitive exists in `web/admin/components/ui/` (e.g. `Dialog` for long lists that would stretch a card). Check that folder first.
+- Any new or modified `web/admin` code that introduces a native `<select>` is a defect and must be fixed before finishing.

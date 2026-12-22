@@ -118,13 +118,12 @@ func newTestGateway(t *testing.T, upstreamURL string) *Server {
 	t.Helper()
 	s := NewServer("")
 	s.usage = nil
-	s.upstreamBase = upstreamURL
 	s.enabled = true
 	s.accessKeys = []gatewaykeys.AccessKey{
 		{ID: "restricted", Value: "obk_restricted", Enabled: true, AllowedModels: []string{"openai/gpt-4o", "anthropic/claude"}},
 		{ID: "open", Value: "obk_open", Enabled: true},
 	}
-	s.selector = NewSelector([]upstreamAccount{{ID: "acc", Key: "sk-upstream"}})
+	s.selector = NewSelector([]upstreamAccount{{ID: "acc", Key: "sk-upstream", BaseURL: upstreamURL + "/api/v1"}})
 	return s
 }
 

@@ -15,7 +15,10 @@ import {
 } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
-import type { MultiSelectOption } from "@/components/ui/multi-select";
+import {
+  ModelAccessPicker,
+  type ModelCatalog,
+} from "@/components/exposure/model-access-picker";
 import { ModelPicker } from "@/components/exposure/model-picker";
 import type { GatewayAccessKeyView } from "@/lib/types";
 import { KeyRound, Layers, Plus, X } from "lucide-react";
@@ -40,8 +43,8 @@ function formatWhen(iso?: string) {
 
 /** Per-key model allowlists (OpenRouter). Omit the prop for gateways without model scoping. */
 export type KeyModelScope = {
-  /** Catalog entries; filled once `onOpen` has triggered the request. */
-  catalog: MultiSelectOption[];
+  /** Routes and per-provider models; filled once `onOpen` has triggered the request. */
+  catalog: ModelCatalog;
   loading: boolean;
   error?: string;
   /** Called when a dialog that needs the catalog opens. Must be stable across renders. */
@@ -181,6 +184,8 @@ export function GatewayAccessKeys({
       )}
 
       <AddKeyDialog
+        // Only the LLM gateway (which scopes models) requires unique names.
+        takenNames={models ? keys.filter((k) => !k.expired).map((k) => k.name.toLowerCase()) : []}
         open={addOpen}
         onOpenChange={setAddOpen}
         onAdd={onCreate}
@@ -205,7 +210,9 @@ function AddKeyDialog({
   onOpenChange,
   onAdd,
   models,
+  takenNames,
 }: {
+  takenNames: string[];
   open: boolean;
   onOpenChange: (o: boolean) => void;
   onAdd: (
@@ -221,6 +228,8 @@ function AddKeyDialog({
   const [allowedModels, setAllowedModels] = React.useState<string[]>([]);
   const [submitting, setSubmitting] = React.useState(false);
   const onOpenCatalog = models?.onOpen;
+  // Not while submitting: the refetched list already holds the key being created.
+  const taken = !submitting && takenNames.includes(name.trim().toLowerCase());
 
   React.useEffect(() => {
     if (!open) {
@@ -264,6 +273,11 @@ function AddKeyDialog({
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
+            {taken && (
+              <p role="alert" className="mt-1 text-[11px] text-destructive">
+                A key with this name already exists.
+              </p>
+            )}
             <label className="mt-3 block text-[13px] font-medium" htmlFor="key-expiry">
               Expiration
             </label>
@@ -291,7 +305,7 @@ function AddKeyDialog({
                   <ModelPicker
                     value={allowedModels}
                     onChange={setAllowedModels}
-                    options={models.catalog}
+                    catalog={models.catalog}
                     loading={models.loading}
                     error={models.error}
                   />
@@ -307,7 +321,7 @@ function AddKeyDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!name.trim() || submitting}>
+            <Button type="submit" disabled={!name.trim() || taken || submitting}>
               {submitting ? "Generating…" : "Generate"}
             </Button>
           </DialogFooter>
@@ -355,26 +369,29 @@ function KeyModelsDialog({
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="h-[min(86dvh,680px)] max-w-2xl">
         <form onSubmit={(e) => void save(e)} className="contents">
           <DialogHeader>
             <DialogTitle>Allowed models</DialogTitle>
             <DialogDescription>
               For “{keyView.name}”. Models outside the selection are hidden from
-              this key&apos;s model list and rejected if requested. Leave empty
-              to allow all models.
+              this key and rejected if requested.
             </DialogDescription>
           </DialogHeader>
-          <DialogBody>
-            <ModelPicker
+          <DialogBody className="flex min-h-0 flex-1 flex-col space-y-0 overflow-hidden p-0">
+            <ModelAccessPicker
               value={value}
               onChange={setValue}
-              options={models.catalog}
+              catalog={models.catalog}
               loading={models.loading}
               error={models.error}
+              className="flex-1"
             />
           </DialogBody>
           <DialogFooter>
+            <span className="mr-auto text-[11px] text-muted-foreground">
+              {dirty ? "Unsaved changes" : "No changes"}
+            </span>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>

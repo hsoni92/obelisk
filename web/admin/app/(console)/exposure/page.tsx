@@ -13,7 +13,7 @@ export default function ExposurePage() {
     <>
       <PageHeader section="exposure" />
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4">
         <OpenRouterPanel onBusy={setBusy} />
         <MailPanel onBusy={setBusy} />
         <MCPPanel onBusy={setBusy} />

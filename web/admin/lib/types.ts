@@ -509,12 +509,16 @@ export type OpenRouterAccountView = {
   id: string;
   label: string;
   enabled: boolean;
+  kind: "openrouter" | "openai_compat";
+  base_url: string;
   notes?: string;
   has_api_key: boolean;
   upstream_label?: string;
   key_tail?: string;
   upstream_user_id?: string;
   key_fingerprint?: string;
+  /** Detected upstream vendor, e.g. "Groq". */
+  provider?: string;
 };
 
 export type GatewayAccessKeyView = {
@@ -603,6 +607,22 @@ export type MCPConfigResponse = {
   send_log: MCPSendLogEntry[];
 };
 
+export type LLMRouteTarget = {
+  account_id: string;
+  model: string;
+};
+
+export type LLMRouteTier = {
+  strategy: "round_robin" | "priority";
+  targets: LLMRouteTarget[];
+};
+
+/** A client-facing model name backed by ordered fallback tiers. */
+export type LLMRoute = {
+  name: string;
+  tiers: LLMRouteTier[];
+};
+
 export type OpenRouterConfigResponse = {
   enabled: boolean;
   gateway_token_configured: boolean;
@@ -611,12 +631,105 @@ export type OpenRouterConfigResponse = {
   gateway_local_base_url?: string;
   access_keys: GatewayAccessKeyView[];
   accounts: OpenRouterAccountView[];
+  routes: LLMRoute[];
   runtime: {
     enabled: boolean;
     configured: boolean;
     last_account_id?: string;
     enabled_account_count: number;
   };
+};
+
+export type LLMStats = {
+  /** Upstream attempts. */
+  calls: number;
+  errors: number;
+  retries: number;
+  /** What clients saw: a failover that succeeded is one served request. */
+  requests: number;
+  served: number;
+  error_rate: number;
+  p50_ms: number;
+  p95_ms: number;
+  avg_ms: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  error_kinds?: Record<string, number>;
+};
+
+export type LLMPoint = {
+  /** Unix ms at the start of the step. */
+  t: number;
+  calls: number;
+  errors: number;
+  top_error?: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  p50_ms: number;
+  p95_ms: number;
+};
+
+export type LLMModelStats = LLMStats & {
+  model: string;
+};
+
+export type LLMChild = LLMModelStats & {
+  provider?: string;
+  served?: LLMModelStats[];
+};
+
+export type LLMHealth = "healthy" | "degraded" | "unhealthy" | "idle";
+
+/** One row of a pivot; key is a provider id, model id or route name ("" = no route). */
+export type LLMGroup = LLMStats & {
+  key: string;
+  status: LLMHealth;
+  series: LLMPoint[];
+  children: LLMChild[];
+};
+
+export type LLMProviderMetrics = LLMStats & {
+  id: string;
+  label: string;
+  kind: "openrouter" | "openai_compat";
+  base_url: string;
+  enabled: boolean;
+  status: LLMHealth | "cooling" | "disabled";
+  cooldown_until_ms?: number;
+  cooldown_reason?: string;
+  cooling_models?: { model: string; reason: string; until_ms: number }[];
+  series: LLMPoint[];
+  children: LLMChild[];
+};
+
+export type LLMRecentCall = {
+  ts: number;
+  p: string;
+  m?: string;
+  rm?: string;
+  s: number;
+  e?: string;
+  l: number;
+  t?: number;
+  st?: boolean;
+  pt?: number;
+  ct?: number;
+  a?: number;
+  /** Route the client asked for. */
+  r?: string;
+  /** Groups the attempts of one request. */
+  q?: string;
+};
+
+export type LLMMetricsResponse = {
+  window_hours: number;
+  bucket_minutes: number;
+  total: LLMStats;
+  series: LLMPoint[];
+  providers: LLMProviderMetrics[];
+  models: LLMGroup[];
+  routes: LLMGroup[];
+  recent: LLMRecentCall[];
 };
 
 export type OverviewComponent = {
@@ -920,4 +1033,70 @@ export type UpdateApply = {
   target_build?: number;
   started_at?: string;
   log_tail?: string;
+};
+
+/** Result of dry-running a provider (URL, key, model list) before adding it. */
+export type ProviderValidation = {
+  ok: boolean;
+  error?: string;
+  kind: string;
+  base_url: string;
+  host: string;
+  /** Upstream recognised from the base URL host, key prefix or local port. */
+  provider?: { id: string; name: string; source: "host" | "key_prefix" | "port" | "domain" };
+  checks: {
+    name: string;
+    status: "ok" | "warn" | "fail" | "skipped";
+    message?: string;
+    latency_ms?: number;
+  }[];
+  key?: {
+    label?: string;
+    tail?: string;
+    provisioning?: boolean;
+    management?: boolean;
+    limit?: number | null;
+    usage?: number | null;
+  };
+  models?: {
+    count: number;
+    sample?: string[];
+    vendors?: { name: string; count: number }[];
+  };
+  duplicate?: { id: string; label: string };
+};
+
+/** One model as listed by a specific configured provider. */
+export type CatalogModel = {
+  id: string;
+  name: string;
+  owned_by?: string;
+  context_length?: number;
+  max_output?: number;
+  /** USD per million tokens. */
+  input_price?: number;
+  output_price?: number;
+  free?: boolean;
+  /** The provider's own tier name, e.g. "plan". */
+  access?: string;
+  vision?: boolean;
+  tools?: boolean;
+  quota?: {
+    weekly_usd: number;
+    remaining_usd: number;
+    tokens_left?: number;
+    resets_at?: string;
+  };
+};
+
+/** A configured provider and the models its own key can list. */
+export type CatalogProvider = {
+  account_id: string;
+  label: string;
+  kind: "openrouter" | "openai_compat";
+  host: string;
+  /** Detected vendor name, e.g. "Groq". */
+  provider?: string;
+  models: CatalogModel[];
+  error?: string;
 };

@@ -136,6 +136,43 @@
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
+        "routes": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "Client-facing model names backed by ordered fallback tiers.",
+          "items": {
+            "type": "object",
+            "required": ["name", "tiers"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$" },
+              "tiers": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "required": ["targets"],
+                  "properties": {
+                    "strategy": { "type": "string", "enum": ["round_robin", "priority"] },
+                    "targets": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "items": {
+                        "type": "object",
+                        "required": ["account_id", "model"],
+                        "properties": {
+                          "account_id": { "type": "string" },
+                          "model": { "type": "string" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "accounts": {
           "type": "array",
           "items": {
@@ -145,6 +182,8 @@
               "id": { "type": "string" },
               "label": { "type": "string" },
               "enabled": { "type": "boolean" },
+              "kind": { "type": "string", "enum": ["openrouter", "openai_compat"], "description": "Provider kind; both speak the OpenAI-compatible API." },
+              "base_url": { "type": "string", "description": "Upstream API base URL (e.g. https://api.openai.com/v1). Defaults to OpenRouter for kind openrouter." },
               "notes": { "type": "string" },
               "key_fingerprint": { "type": "string" },
               "upstream_label": { "type": "string" },

@@ -1,95 +1,106 @@
 "use client";
 
-import { MultiSelect, type MultiSelectOption } from "@/components/ui/multi-select";
-import { X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  ModelAccessPicker,
+  type ModelCatalog,
+} from "@/components/exposure/model-access-picker";
+import { Layers, ShieldCheck } from "lucide-react";
+import * as React from "react";
 
 /**
- * Per-key model allowlist. Empty selection means every model is allowed, so the
- * picker says so explicitly rather than showing an empty field.
+ * Compact allowlist field for forms: shows the current scope and opens the full
+ * picker in a dialog. Empty selection means every model is allowed.
  */
 export function ModelPicker({
   value,
   onChange,
-  options,
+  catalog,
   loading = false,
   error,
 }: {
   value: string[];
   onChange: (next: string[]) => void;
-  options: readonly MultiSelectOption[];
+  catalog: ModelCatalog;
   loading?: boolean;
   error?: string;
 }) {
-  // Keep selected ids visible even if the catalog no longer lists them (e.g. a retired model).
-  const known = new Set(options.map((o) => o.value));
-  const merged: MultiSelectOption[] = [
-    ...options,
-    ...value.filter((v) => !known.has(v)).map((v) => ({ value: v, label: v })),
-  ];
-  const labelFor = (id: string) =>
-    merged.find((o) => o.value === id)?.label ?? id;
+  const [open, setOpen] = React.useState(false);
+  const [draft, setDraft] = React.useState<string[]>(value);
 
   return (
-    <div className="space-y-2">
-      <MultiSelect
-        options={merged}
-        value={value}
-        onValueChange={onChange}
-        placeholder={loading ? "Loading models…" : "All models"}
-        noun="models"
-        searchThreshold={0}
-        capitalize={false}
-        disabled={loading && options.length === 0}
-        aria-label="Allowed models"
-        className="h-9"
-      />
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setDraft(value);
+          setOpen(true);
+        }}
+        className="flex w-full items-center gap-2.5 rounded-xl bg-muted/40 px-3 py-2.5 text-left ring-1 ring-border/60 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {value.length === 0 ? (
+          <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden />
+        ) : (
+          <Layers className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-medium">
+            {value.length === 0
+              ? "All models"
+              : `${value.length} model${value.length === 1 ? "" : "s"} allowed`}
+          </span>
+          <span className="block truncate text-[11px] text-muted-foreground">
+            {value.length === 0
+              ? "No restriction. Click to limit this key."
+              : value.slice(0, 3).join(", ") + (value.length > 3 ? ` +${value.length - 3}` : "")}
+          </span>
+        </span>
+        <span className="shrink-0 text-[12px] font-medium text-link">Choose</span>
+      </button>
 
-      {error && (
-        <p role="alert" className="text-[11px] text-destructive">
-          Couldn&apos;t load the model list: {error}
-        </p>
-      )}
-
-      {value.length === 0 ? (
-        <p className="text-[11px] text-muted-foreground">
-          No selection: this key can use every model.
-        </p>
-      ) : (
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            <span>
-              Only {value.length} model{value.length === 1 ? "" : "s"} visible
-              to this key. Others are hidden and rejected.
-            </span>
-            <button
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="h-[min(86dvh,680px)] max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Allowed models</DialogTitle>
+            <DialogDescription>
+              Pick the models this key may call, grouped by the provider that serves them.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody className="flex min-h-0 flex-1 flex-col space-y-0 overflow-hidden p-0">
+            <ModelAccessPicker
+              value={draft}
+              onChange={setDraft}
+              catalog={catalog}
+              loading={loading}
+              error={error}
+              className="flex-1"
+            />
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button
               type="button"
-              onClick={() => onChange([])}
-              className="shrink-0 font-medium text-link hover:underline"
+              onClick={() => {
+                onChange(draft);
+                setOpen(false);
+              }}
             >
-              Allow all
-            </button>
-          </div>
-          <ul className="flex max-h-28 flex-wrap gap-1 overflow-y-auto" aria-label="Selected models">
-            {value.map((id) => (
-              <li
-                key={id}
-                title={labelFor(id)}
-                className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted py-0.5 pl-1.5 pr-0.5 font-mono text-[11px] ring-1 ring-border/60"
-              >
-                <span className="truncate">{id}</span>
-                <button
-                  type="button"
-                  aria-label={`Remove ${id}`}
-                  onClick={() => onChange(value.filter((v) => v !== id))}
-                  className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
-                >
-                  <X className="size-3" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
+              Apply
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
