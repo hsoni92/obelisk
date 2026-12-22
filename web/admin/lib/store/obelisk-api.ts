@@ -11,6 +11,8 @@ import type {
   MailConfigResponse,
   MCPConfigResponse,
   OpenRouterConfigResponse,
+  ProviderValidation,
+  LLMMetricsResponse,
   RestoreChainState,
   ServiceInstance,
   ActivityHistoryResponse,
@@ -540,6 +542,9 @@ export const obeliskApi = createApi({
       query: () => "/openrouter/config",
       providesTags: ["OpenRouter"],
     }),
+    getLLMMetrics: builder.query<LLMMetricsResponse, void>({
+      query: () => "/openrouter/metrics",
+    }),
     patchOpenRouterConfig: builder.mutation<
       OpenRouterConfigResponse | { gateway_token: string },
       { enabled?: boolean; regenerate_gateway_token?: boolean }
@@ -553,13 +558,22 @@ export const obeliskApi = createApi({
     }),
     postOpenRouterAccount: builder.mutation<
       { account: OpenRouterConfigResponse["accounts"][0] },
-      { label: string; api_key: string; enabled?: boolean; notes?: string }
+      {
+        label: string;
+        api_key: string;
+        kind?: string;
+        base_url?: string;
+        enabled?: boolean;
+        notes?: string;
+      }
     >({
       query: (body) => ({
         url: "/openrouter/accounts",
         method: "POST",
         body,
       }),
+      // A rejected save (e.g. duplicate name) is final; retrying only delays the message.
+      extraOptions: { maxRetries: 0 },
       invalidatesTags: ["OpenRouter"],
     }),
     patchOpenRouterAccount: builder.mutation<
@@ -579,6 +593,7 @@ export const obeliskApi = createApi({
         method: "PATCH",
         body,
       }),
+      extraOptions: { maxRetries: 0 },
       invalidatesTags: ["OpenRouter"],
     }),
     deleteOpenRouterAccount: builder.mutation<
@@ -591,6 +606,39 @@ export const obeliskApi = createApi({
       }),
       invalidatesTags: ["OpenRouter"],
     }),
+    getProviderModels: builder.query<
+      { models: import("@/lib/types").CatalogModel[] },
+      string
+    >({
+      query: (id) => `/openrouter/accounts/${id}/models`,
+      keepUnusedDataFor: 300,
+    }),
+    saveLLMRoute: builder.mutation<
+      OpenRouterConfigResponse,
+      {
+        route: import("@/lib/types").LLMRoute;
+        create: boolean;
+        confirm_access_expansion?: boolean;
+      }
+    >({
+      query: ({ route, create, confirm_access_expansion }) => ({
+        url: create
+          ? "/openrouter/routes"
+          : `/openrouter/routes/${encodeURIComponent(route.name)}`,
+        method: create ? "POST" : "PUT",
+        body: { ...route, confirm_access_expansion },
+      }),
+      extraOptions: { maxRetries: 0 },
+      invalidatesTags: ["OpenRouter"],
+    }),
+    deleteLLMRoute: builder.mutation<OpenRouterConfigResponse, string>({
+      query: (name) => ({
+        url: `/openrouter/routes/${encodeURIComponent(name)}`,
+        method: "DELETE",
+      }),
+      extraOptions: { maxRetries: 0 },
+      invalidatesTags: ["OpenRouter"],
+    }),
     getOpenRouterModels: builder.query<
       { models: import("@/lib/types").OpenRouterModelOption[] },
       void
@@ -598,6 +646,15 @@ export const obeliskApi = createApi({
       // Public upstream catalog, cached server-side. Keep it in memory across dialog opens.
       query: () => "/openrouter/models",
       keepUnusedDataFor: 600,
+    }),
+    getProviderCatalog: builder.query<
+      { providers: import("@/lib/types").CatalogProvider[] },
+      void
+    >({
+      // Per-provider model lists; the server caches each for a minute.
+      query: () => "/openrouter/catalog",
+      providesTags: ["OpenRouter"],
+      keepUnusedDataFor: 300,
     }),
     postOpenRouterAccessKey: builder.mutation<
       { token: string },
@@ -608,6 +665,7 @@ export const obeliskApi = createApi({
         method: "POST",
         body,
       }),
+      extraOptions: { maxRetries: 0 },
       invalidatesTags: ["OpenRouter"],
     }),
     patchOpenRouterAccessKey: builder.mutation<
@@ -622,6 +680,7 @@ export const obeliskApi = createApi({
         method: "PATCH",
         body,
       }),
+      extraOptions: { maxRetries: 0 },
       invalidatesTags: ["OpenRouter"],
     }),
     getMailConfig: builder.query<MailConfigResponse, void>({
@@ -1121,6 +1180,12 @@ export const obeliskApi = createApi({
       query: () => "/restore/chain",
       providesTags: ["Restore"],
     }),
+    validateProvider: builder.mutation<
+      ProviderValidation,
+      { kind?: string; base_url?: string; api_key: string }
+    >({
+      query: (body) => ({ url: "/openrouter/validate", method: "POST", body }),
+    }),
     testOpenRouter: builder.mutation<
       {
         ok: boolean;
@@ -1181,6 +1246,7 @@ export const {
   useTestBackupRemoteMutation,
   useRunBackupMutation,
   useGetOpenRouterConfigQuery,
+  useGetLLMMetricsQuery,
   usePatchOpenRouterConfigMutation,
   usePostOpenRouterAccountMutation,
   usePatchOpenRouterAccountMutation,
@@ -1188,7 +1254,12 @@ export const {
   usePostOpenRouterAccessKeyMutation,
   usePatchOpenRouterAccessKeyMutation,
   useTestOpenRouterMutation,
+  useValidateProviderMutation,
   useGetOpenRouterModelsQuery,
+  useGetProviderCatalogQuery,
+  useGetProviderModelsQuery,
+  useSaveLLMRouteMutation,
+  useDeleteLLMRouteMutation,
   useGetMailConfigQuery,
   useGetMCPConfigQuery,
   usePatchMCPConfigMutation,

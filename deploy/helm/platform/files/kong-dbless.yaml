@@ -29,7 +29,7 @@ services:
     url: http://obelisk-controller:8081
     routes:
       - name: openrouter
-        paths: ["/openrouter"]
+        paths: ["/openrouter", "/llm"]
         strip_path: true
   - name: mail-gateway
     url: http://obelisk-controller:8082

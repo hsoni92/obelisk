@@ -3,10 +3,8 @@ package openroutergateway
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/hsoni92/obelisk/internal/gatewaykeys"
@@ -84,6 +82,27 @@ func isInferencePath(path string) bool {
 	return false
 }
 
+// canonicalModelBody re-encodes an inference body so the allowlist check and the provider read
+// the same model. Exact duplicate keys collapse to one; case variants ("Model") are refused,
+// because this gateway would match them case-insensitively while a provider may not.
+func canonicalModelBody(body []byte) ([]byte, error) {
+	if len(strings.TrimSpace(string(body))) == 0 {
+		return body, nil
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, errors.New("invalid JSON body")
+	}
+	for k := range doc {
+		for _, name := range []string{"model", "models"} {
+			if k != name && strings.EqualFold(k, name) {
+				return nil, errors.New(`use lowercase "` + name + `"`)
+			}
+		}
+	}
+	return json.Marshal(doc)
+}
+
 // requestedModels returns the model ids named by a request body: "model" plus any "models" fallbacks.
 func requestedModels(body []byte) ([]string, error) {
 	if len(strings.TrimSpace(string(body))) == 0 {
@@ -146,30 +165,7 @@ func filterModelsBody(body []byte, allowed []string) ([]byte, error) {
 // writeFilteredModels relays an upstream /api/v1/models response with hidden models removed.
 // Non-200 responses pass through unchanged; an unreadable 200 fails closed with 502.
 func writeFilteredModels(w http.ResponseWriter, resp *http.Response, allowed []string) {
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		forwardResponse(w, resp)
-		return
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxModelsRespLen+1))
-	if err != nil || len(data) > maxModelsRespLen {
-		writeGatewayJSON(w, http.StatusBadGateway, "upstream models response unavailable")
-		return
-	}
-	filtered, err := filterModelsBody(data, allowed)
-	if err != nil {
-		writeGatewayJSON(w, http.StatusBadGateway, "upstream models response unavailable")
-		return
-	}
-	for k, vals := range resp.Header {
-		if strings.EqualFold(k, "Content-Length") {
-			continue
-		}
-		for _, v := range vals {
-			w.Header().Add(k, v)
-		}
-	}
-	w.Header().Set("Content-Length", strconv.Itoa(len(filtered)))
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(filtered)
+	rewriteModelsResponse(w, resp, func(data []byte) ([]byte, error) {
+		return filterModelsBody(data, allowed)
+	})
 }

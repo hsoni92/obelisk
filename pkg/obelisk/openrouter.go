@@ -7,10 +7,45 @@ import (
 
 const OpenRouterUpstreamBase = "https://openrouter.ai"
 
-// OpenRouterGateway configures multi-account round-robin proxying to OpenRouter.
+// Provider kinds for the LLM gateway. Every kind speaks the OpenAI-compatible API.
+const (
+	ProviderKindOpenRouter   = "openrouter"
+	ProviderKindOpenAICompat = "openai_compat"
+
+	// OpenRouterAPIBase is the default upstream base URL of the openrouter kind.
+	OpenRouterAPIBase = OpenRouterUpstreamBase + "/api/v1"
+)
+
+// DefaultProviderBaseURL returns the upstream base URL used when a provider sets none.
+func DefaultProviderBaseURL(kind string) string {
+	if kind == ProviderKindOpenAICompat {
+		return ""
+	}
+	return OpenRouterAPIBase
+}
+
+// NormalizeProviderKind maps empty/unknown kinds to openrouter (legacy accounts).
+func NormalizeProviderKind(kind string) string {
+	if strings.TrimSpace(kind) == ProviderKindOpenAICompat {
+		return ProviderKindOpenAICompat
+	}
+	return ProviderKindOpenRouter
+}
+
+// ProviderBaseURL returns the effective upstream base URL (no trailing slash) for an account.
+func ProviderBaseURL(a OpenRouterAccount) string {
+	base := strings.TrimRight(strings.TrimSpace(a.BaseURL), "/")
+	if base == "" {
+		base = DefaultProviderBaseURL(NormalizeProviderKind(a.Kind))
+	}
+	return base
+}
+
+// OpenRouterGateway configures the LLM gateway: providers and the routes built on them.
 type OpenRouterGateway struct {
 	Enabled  bool                `yaml:"enabled" json:"enabled"`
 	Accounts []OpenRouterAccount `yaml:"accounts,omitempty" json:"accounts,omitempty"`
+	Routes   []LLMRoute          `yaml:"routes,omitempty" json:"routes,omitempty"`
 }
 
 // OpenRouterAccount is metadata in obelisk.yaml; API keys live in openrouter.credentials.json.
@@ -18,6 +53,8 @@ type OpenRouterAccount struct {
 	ID             string `yaml:"id" json:"id"`
 	Label          string `yaml:"label" json:"label"`
 	Enabled        bool   `yaml:"enabled" json:"enabled"`
+	Kind           string `yaml:"kind,omitempty" json:"kind,omitempty"`
+	BaseURL        string `yaml:"base_url,omitempty" json:"base_url,omitempty"`
 	Notes          string `yaml:"notes,omitempty" json:"notes,omitempty"`
 	KeyFingerprint string `yaml:"key_fingerprint,omitempty" json:"key_fingerprint,omitempty"`
 	UpstreamLabel  string `yaml:"upstream_label,omitempty" json:"upstream_label,omitempty"`
@@ -44,6 +81,7 @@ func FindAccountByFingerprint(accounts []OpenRouterAccount, fingerprint string, 
 // NormalizeOpenRouter ensures account ids and trims labels.
 func NormalizeOpenRouter(spec *Spec) {
 	spec.OpenRouterGateway.Accounts = trimOpenRouterAccounts(spec.OpenRouterGateway.Accounts)
+	spec.OpenRouterGateway.Routes = normalizeLLMRoutes(spec.OpenRouterGateway.Routes)
 }
 
 func trimOpenRouterAccounts(list []OpenRouterAccount) []OpenRouterAccount {
@@ -60,6 +98,8 @@ func trimOpenRouterAccounts(list []OpenRouterAccount) []OpenRouterAccount {
 		seen[id] = struct{}{}
 		a.ID = id
 		a.Label = strings.TrimSpace(a.Label)
+		a.Kind = NormalizeProviderKind(a.Kind)
+		a.BaseURL = strings.TrimRight(strings.TrimSpace(a.BaseURL), "/")
 		if a.Label == "" {
 			a.Label = id
 		}
@@ -77,6 +117,11 @@ func ValidateOpenRouter(g OpenRouterGateway) error {
 	for _, a := range g.Accounts {
 		if a.Enabled {
 			enabled++
+		}
+	}
+	for _, a := range g.Accounts {
+		if a.Enabled && ProviderBaseURL(a) == "" {
+			return fmt.Errorf("openrouter_gateway: provider %q needs a base_url", a.ID)
 		}
 	}
 	if enabled == 0 {

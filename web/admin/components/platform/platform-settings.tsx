@@ -2,6 +2,13 @@
 
 import { BlueprintPanel } from "@/components/blueprint/blueprint-panel";
 import { SoftwareUpdatePanel } from "@/components/platform/software-update-panel";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
@@ -33,12 +40,19 @@ const MODES: {
 const ACCENTS: {
   id: AccentColor;
   label: string;
+  /** Accent fill, and the deeper tone used for cards and secondary surfaces. */
   swatch: string;
+  deep: string;
 }[] = [
-  { id: "default", label: "Default", swatch: "#d7f249" },
-  { id: "cyan", label: "Cyan", swatch: "#5ef2e6" },
-  { id: "amber", label: "Amber", swatch: "#ffd05c" },
-  { id: "violet", label: "Violet", swatch: "#c8a8ff" },
+  { id: "default", label: "Lime", swatch: "#d7f249", deep: "#587563" },
+  { id: "cyan", label: "Cyan", swatch: "#5ef2e6", deep: "#3a6468" },
+  { id: "amber", label: "Amber", swatch: "#ffd05c", deep: "#6e5640" },
+  { id: "violet", label: "Violet", swatch: "#c8a8ff", deep: "#54466c" },
+  { id: "sapphire", label: "Sapphire", swatch: "#8db4ff", deep: "#3b5287" },
+  { id: "emerald", label: "Emerald", swatch: "#52e0a4", deep: "#2d6a55" },
+  { id: "rose", label: "Rose", swatch: "#ffa3ba", deep: "#7a4455" },
+  { id: "copper", label: "Copper", swatch: "#ffa877", deep: "#7d5040" },
+  { id: "graphite", label: "Graphite", swatch: "#d9dce2", deep: "#3f454e" },
 ];
 
 const PLATFORM_TABS = [
@@ -187,33 +201,25 @@ export function PlatformSettings() {
                   Highlight color for active controls and indicators.
                 </p>
 
-                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {ACCENTS.map((item) => {
-                    const selected = accent === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => setAccent(item.id)}
-                        className={cn(
-                          "flex items-center gap-2.5 rounded-xl border bg-background px-3 py-2.5 text-left transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                          selected
-                            ? "border-broadcast ring-1 ring-broadcast"
-                            : "border-border",
-                        )}
-                      >
-                        <span
-                          aria-hidden
-                          style={{ backgroundColor: item.swatch }}
-                          className="size-4 shrink-0 rounded-full border border-black/15 dark:border-white/20"
-                        />
-                        <span className="text-[13px] font-medium text-foreground">
-                          {item.label}
-                        </span>
-                      </button>
-                    );
-                  })}
+                <div className="mt-4 max-w-xs">
+                  <Select
+                    value={accent}
+                    onValueChange={(v) => setAccent(v as AccentColor)}
+                  >
+                    <SelectTrigger aria-label="Accent color">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ACCENTS.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          <span className="flex items-center gap-2.5">
+                            <AccentSwatch item={item} />
+                            {item.label}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
             </section>
@@ -229,6 +235,18 @@ export function PlatformSettings() {
         </div>
       </div>
     </Tabs>
+  );
+}
+
+function AccentSwatch({ item }: { item: { swatch: string; deep: string } }) {
+  return (
+    <span
+      aria-hidden
+      style={{
+        background: `linear-gradient(135deg, ${item.swatch} 50%, ${item.deep} 50%)`,
+      }}
+      className="inline-block size-4 shrink-0 rounded-full border border-black/15 dark:border-white/20"
+    />
   );
 }
 

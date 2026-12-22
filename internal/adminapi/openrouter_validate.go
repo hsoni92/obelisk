@@ -1,0 +1,249 @@
+package adminapi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/hsoni92/obelisk/internal/config"
+	"github.com/hsoni92/obelisk/internal/openrouter"
+	"github.com/hsoni92/obelisk/pkg/obelisk"
+)
+
+const (
+	validateModelsBytes = 16 << 20
+	validateTimeout     = 12 * time.Second
+	validateSampleSize  = 6
+)
+
+type validateProviderRequest struct {
+	Kind    string `json:"kind"`
+	BaseURL string `json:"base_url"`
+	APIKey  string `json:"api_key"`
+}
+
+// validateCheck is one step of a provider validation, rendered as a checklist row.
+type validateCheck struct {
+	Name      string `json:"name"`
+	Status    string `json:"status"` // ok | warn | fail | skipped
+	Message   string `json:"message,omitempty"`
+	LatencyMS int64  `json:"latency_ms,omitempty"`
+}
+
+type validateKeyInfo struct {
+	Label        string   `json:"label,omitempty"`
+	Tail         string   `json:"tail,omitempty"`
+	Provisioning bool     `json:"provisioning,omitempty"`
+	Management   bool     `json:"management,omitempty"`
+	Limit        *float64 `json:"limit,omitempty"`
+	Usage        *float64 `json:"usage,omitempty"`
+}
+
+type validateVendor struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+type validateModelsInfo struct {
+	Count   int              `json:"count"`
+	Sample  []string         `json:"sample,omitempty"`
+	Vendors []validateVendor `json:"vendors,omitempty"`
+}
+
+type validateProviderResponse struct {
+	OK        bool                `json:"ok"`
+	Error     string              `json:"error,omitempty"`
+	Kind      string              `json:"kind"`
+	BaseURL   string              `json:"base_url"`
+	Host      string              `json:"host"`
+	Provider  *detectedProvider   `json:"provider,omitempty"`
+	Checks    []validateCheck     `json:"checks"`
+	Key       *validateKeyInfo    `json:"key,omitempty"`
+	Models    *validateModelsInfo `json:"models,omitempty"`
+	Duplicate *struct {
+		ID    string `json:"id"`
+		Label string `json:"label"`
+	} `json:"duplicate,omitempty"`
+}
+
+// handleValidateProvider dry-runs a provider before it is added: URL shape, key
+// acceptance upstream, and the model list. Nothing is persisted.
+func (s *Server) handleValidateProvider(w http.ResponseWriter, r *http.Request) {
+	var req validateProviderRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	var existing []obelisk.OpenRouterAccount
+	if spec, err := config.Load(cfg); err == nil {
+		existing = spec.OpenRouterGateway.Accounts
+	}
+	writeJSON(w, validateProvider(r.Context(), req, existing))
+}
+
+func validateProvider(ctx context.Context, req validateProviderRequest, existing []obelisk.OpenRouterAccount) validateProviderResponse {
+	kind := obelisk.NormalizeProviderKind(req.Kind)
+	apiKey := strings.TrimSpace(req.APIKey)
+	baseURL := strings.TrimRight(strings.TrimSpace(req.BaseURL), "/")
+	if kind == obelisk.ProviderKindOpenRouter && baseURL == "" {
+		baseURL = obelisk.OpenRouterAPIBase
+	}
+	resp := validateProviderResponse{Kind: kind, BaseURL: baseURL, Checks: []validateCheck{}}
+	fail := func(msg string) validateProviderResponse {
+		resp.OK = false
+		resp.Error = msg
+		return resp
+	}
+
+	if err := validateProviderBaseURL(kind, baseURL); err != nil {
+		resp.Checks = append(resp.Checks, validateCheck{Name: "Base URL", Status: "fail", Message: err.Error()})
+		return fail(err.Error())
+	}
+	if u, err := url.Parse(baseURL); err == nil {
+		resp.Host = u.Host
+	}
+	resp.Provider = detectOrDomain(baseURL, apiKey)
+	known := detectProvider(baseURL, apiKey) != nil
+	resp.Checks = append(resp.Checks, validateCheck{Name: "Base URL", Status: "ok", Message: resp.Host})
+	// A key prefix that points at a different vendor than the URL is almost always a paste mistake.
+	if kp := detectProvider("", apiKey); kp != nil && known && resp.Provider != nil && kp.ID != resp.Provider.ID {
+		resp.Checks = append(resp.Checks, validateCheck{Name: "Key format", Status: "warn",
+			Message: fmt.Sprintf("Key looks like a %s key, but the URL is %s", kp.Name, resp.Provider.Name)})
+	}
+
+	// Models call doubles as the reachability + auth check for every kind.
+	start := time.Now()
+	models, status, err := fetchProviderModels(ctx, baseURL, apiKey)
+	latency := time.Since(start).Milliseconds()
+	switch {
+	case err != nil && status == 0:
+		resp.Checks = append(resp.Checks, validateCheck{Name: "Reachable", Status: "fail", Message: err.Error()})
+		return fail("Could not reach " + resp.Host)
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		resp.Checks = append(resp.Checks,
+			validateCheck{Name: "Reachable", Status: "ok", LatencyMS: latency},
+			validateCheck{Name: "API key", Status: "fail", Message: fmt.Sprintf("Rejected by provider (HTTP %d)", status)})
+		return fail("The provider rejected this API key")
+	case status == http.StatusNotFound:
+		resp.Checks = append(resp.Checks,
+			validateCheck{Name: "Reachable", Status: "ok", LatencyMS: latency},
+			validateCheck{Name: "Model list", Status: "fail", Message: "No /models endpoint at this base URL. Did you forget a /v1 suffix?"})
+		return fail("No /models endpoint found at this base URL")
+	case err != nil:
+		resp.Checks = append(resp.Checks,
+			validateCheck{Name: "Reachable", Status: "ok", LatencyMS: latency},
+			validateCheck{Name: "Model list", Status: "fail", Message: err.Error()})
+		return fail(err.Error())
+	}
+	resp.Checks = append(resp.Checks,
+		validateCheck{Name: "Reachable", Status: "ok", LatencyMS: latency},
+		validateCheck{Name: "API key", Status: "ok", Message: "Accepted"})
+
+	resp.Models = summarizeModels(models)
+	mc := validateCheck{Name: "Model list", Status: "ok", Message: fmt.Sprintf("%d models available", len(models))}
+	if len(models) == 0 {
+		mc.Status, mc.Message = "warn", "Provider returned an empty model list"
+	}
+	resp.Checks = append(resp.Checks, mc)
+
+	meta := openrouter.KeyMetadata{Fingerprint: openrouter.FingerprintKey(apiKey), KeyTail: lastN(apiKey, 4)}
+	if kind == obelisk.ProviderKindOpenRouter {
+		if m, err := openrouter.LookupKey(apiKey); err == nil {
+			meta = m
+		} else {
+			resp.Checks = append(resp.Checks, validateCheck{Name: "Key details", Status: "warn", Message: err.Error()})
+		}
+	}
+	resp.Key = &validateKeyInfo{
+		Label: meta.UpstreamLabel, Tail: meta.KeyTail,
+		Provisioning: meta.IsProvisioningKey, Management: meta.IsManagementKey,
+		Limit: meta.Limit, Usage: meta.Usage,
+	}
+	if dup, ok := obelisk.FindAccountByFingerprint(existing, meta.Fingerprint, ""); ok {
+		resp.Duplicate = &struct {
+			ID    string `json:"id"`
+			Label string `json:"label"`
+		}{dup.ID, dup.Label}
+		resp.Checks = append(resp.Checks, validateCheck{Name: "Duplicate", Status: "fail", Message: fmt.Sprintf("Already in the pool as %q", dup.Label)})
+		return fail(fmt.Sprintf("This key is already in the pool as %q", dup.Label))
+	}
+	resp.OK = true
+	return resp
+}
+
+func lastN(s string, n int) string {
+	if len(s) > n {
+		return s[len(s)-n:]
+	}
+	return s
+}
+
+// fetchProviderModels GETs {base}/models. status is 0 when the request itself failed.
+func fetchProviderModels(ctx context.Context, baseURL, apiKey string) ([]string, int, error) {
+	entries, status, err := fetchModelEntries(ctx, baseURL, apiKey)
+	ids := make([]string, 0, len(entries))
+	for _, m := range entries {
+		ids = append(ids, m.ID)
+	}
+	return ids, status, err
+}
+
+// fetchModelEntries GETs {base}/models and keeps the metadata OpenRouter and OpenAI-style
+// providers expose. status is 0 when the request itself failed.
+func fetchModelEntries(ctx context.Context, baseURL, apiKey string) ([]catalogModel, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/models", nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Accept", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, validateModelsBytes))
+	if err != nil {
+		return nil, resp.StatusCode, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, resp.StatusCode, fmt.Errorf("provider returned HTTP %d: %s", resp.StatusCode, truncate(strings.TrimSpace(string(body)), 160))
+	}
+	out, err := parseModelList(body)
+	return out, resp.StatusCode, err
+}
+
+func summarizeModels(ids []string) *validateModelsInfo {
+	info := &validateModelsInfo{Count: len(ids)}
+	counts := map[string]int{}
+	for _, id := range ids {
+		if v, _, ok := strings.Cut(id, "/"); ok {
+			counts[v]++
+		}
+	}
+	for v, n := range counts {
+		info.Vendors = append(info.Vendors, validateVendor{v, n})
+	}
+	sort.Slice(info.Vendors, func(i, j int) bool {
+		if info.Vendors[i].Count != info.Vendors[j].Count {
+			return info.Vendors[i].Count > info.Vendors[j].Count
+		}
+		return info.Vendors[i].Name < info.Vendors[j].Name
+	})
+	if len(info.Vendors) > 5 {
+		info.Vendors = info.Vendors[:5]
+	}
+	for i := 0; i < len(ids) && i < validateSampleSize; i++ {
+		info.Sample = append(info.Sample, ids[i])
+	}
+	return info
+}

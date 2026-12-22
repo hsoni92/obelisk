@@ -25,7 +25,7 @@ func IsExposureMemberRef(ref string) bool {
 func ExposureMemberLabel(ref string) string {
 	switch ref {
 	case ExposureOpenRouterMember:
-		return "OpenRouter gateway"
+		return "LLM gateway"
 	case ExposureMailMember:
 		return "Mail gateway"
 	default:

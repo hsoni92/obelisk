@@ -108,7 +108,7 @@ function ChartTooltipContent({
   return (
     <div
       className={cn(
-        "grid min-w-[8rem] gap-1.5 rounded-lg border border-border bg-popover px-2.5 py-1.5 text-xs shadow-rb-2",
+        "grid min-w-[8rem] gap-1.5 rounded-xl border border-border bg-popover/90 px-3 py-2 text-xs shadow-rb-2 backdrop-blur-md",
         className,
       )}
     >
@@ -126,7 +126,7 @@ function ChartTooltipContent({
               "value",
           );
           const cfg = config[key];
-          const color = item.payload?.fill || item.color;
+          const color = cfg?.color || item.payload?.fill || item.color;
           return (
             <div key={`${key}-${i}`} className="flex items-center gap-2">
               <span

@@ -5,10 +5,21 @@ export const ACCENT_CHANGE_EVENT = "obelisk-accent";
 
 export type ThemeMode = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
-export type AccentColor = "default" | "cyan" | "amber" | "violet";
+export const ACCENT_IDS = [
+  "default",
+  "cyan",
+  "amber",
+  "violet",
+  "sapphire",
+  "emerald",
+  "rose",
+  "graphite",
+  "copper",
+] as const;
+export type AccentColor = (typeof ACCENT_IDS)[number];
 
 export function isAccentColor(value: string | null): value is AccentColor {
-  return value === "default" || value === "cyan" || value === "amber" || value === "violet";
+  return value !== null && (ACCENT_IDS as readonly string[]).includes(value);
 }
 
 export function readAccent(): AccentColor {
@@ -95,4 +106,4 @@ export function subscribeTheme(onChange: () => void) {
 }
 
 /** Runs before paint so the saved theme does not flash light first. */
-export const themeInitScript = `(function(){try{var s=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});var m=s==="dark"||s==="system"?s:"light";var d=m==="dark"||(m==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d);document.documentElement.style.colorScheme=d?"dark":"light";var a=localStorage.getItem(${JSON.stringify(ACCENT_STORAGE_KEY)});if(a==="cyan"||a==="amber"||a==="violet"){document.documentElement.setAttribute("data-accent",a);}}catch(e){}})();`;
+export const themeInitScript = `(function(){try{var s=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});var m=s==="dark"||s==="system"?s:"light";var d=m==="dark"||(m==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d);document.documentElement.style.colorScheme=d?"dark":"light";var a=localStorage.getItem(${JSON.stringify(ACCENT_STORAGE_KEY)});if(a&&a!=="default"&&${JSON.stringify(ACCENT_IDS)}.indexOf(a)>-1){document.documentElement.setAttribute("data-accent",a);}}catch(e){}})();`;
