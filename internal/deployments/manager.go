@@ -278,6 +278,11 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 		return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 	}
 
+	// Abort if the deployment was deleted while pulling the image.
+	if _, err := m.Store.GetDeployment(id); err != nil {
+		return Deployment{}, err
+	}
+
 	_ = m.Docker.RemoveOrphanDeploymentContainers(ctx, d.ID, prevContainer)
 
 	labels := map[string]string{
