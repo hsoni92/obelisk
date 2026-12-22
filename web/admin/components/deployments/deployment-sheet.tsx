@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { CopyButton } from "@/components/services/copy-button";
-import { Activity, BookOpen, KeyRound, LayoutGrid, Plus, RefreshCw, Trash2, Undo2, Zap } from "lucide-react";
+import { Activity, BookOpen, KeyRound, LayoutGrid, Plus, RefreshCw, Save, Settings, Trash2, Undo2, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -15,7 +15,9 @@ import {
   timeAgo,
   type Deployment,
   type DeploymentAPIKey,
+  type EnvVar,
   type RolloutEvent,
+  type UpdatePolicy,
 } from "./types";
 
 export function DeploymentSheet({
@@ -32,7 +34,55 @@ export function DeploymentSheet({
   onAction: (id: string, a: "check" | "update" | "rollback") => void;
 }) {
   const d = deployment;
-  const [tab, setTab] = useState<"overview" | "docs">("overview");
+  const [tab, setTab] = useState<"overview" | "docs" | "settings">("overview");
+  const [editTag, setEditTag] = useState("");
+  const [editPolicy, setEditPolicy] = useState<UpdatePolicy>("auto_digest");
+  const [editHealthPath, setEditHealthPath] = useState("");
+  const [editOpenAPIPath, setEditOpenAPIPath] = useState("");
+  const [editEnvVars, setEditEnvVars] = useState<EnvVar[]>([]);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!d) return;
+    setEditTag(d.tag ?? "latest");
+    setEditPolicy(d.update_policy ?? "auto_digest");
+    setEditHealthPath(d.health_check_path ?? "/health");
+    setEditOpenAPIPath(d.openapi_path ?? "");
+    setEditEnvVars(d.env_vars ? d.env_vars.map((e) => ({ ...e })) : []);
+    setSaveMessage(null);
+  }, [d]);
+
+  const handleSaveSettings = async (redeploy: boolean) => {
+    if (!d) return;
+    setSavingSettings(true);
+    setSaveMessage(null);
+    try {
+      const res = await fetch(`/api/v1/deployments/${d.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tag: editTag.trim() || "latest",
+          update_policy: editPolicy,
+          health_check_path: editHealthPath.trim(),
+          openapi_path: editOpenAPIPath.trim(),
+          env_vars: editEnvVars.filter((e) => e.key.trim() !== ""),
+        }),
+      });
+      if (!res.ok) {
+        setSaveMessage("Failed to save settings");
+        return;
+      }
+      if (redeploy) {
+        onAction(d.id, "update");
+        setSaveMessage("Saved — redeploy triggered");
+      } else {
+        setSaveMessage("Saved");
+      }
+    } finally {
+      setSavingSettings(false);
+    }
+  };
   const [apiKeys, setApiKeys] = useState<DeploymentAPIKey[]>([]);
   const [newKeyLabel, setNewKeyLabel] = useState("");
   const [createdToken, setCreatedToken] = useState<string | null>(null);
@@ -127,12 +177,143 @@ export function DeploymentSheet({
                 >
                   <BookOpen className="size-3.5" /> API Docs
                 </button>
+                {!d.remote && (
+                  <button
+                    type="button"
+                    onClick={() => setTab("settings")}
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                      tab === "settings"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Settings className="size-3.5" /> Settings
+                  </button>
+                )}
               </div>
             </SheetHeader>
 
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
               {tab === "docs" ? (
                 <ApiDocsViewer deployment={d} />
+              ) : tab === "settings" ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="space-y-1 text-xs">
+                      <span className="font-medium text-muted-foreground">Image tag</span>
+                      <Input
+                        value={editTag}
+                        onChange={(e) => setEditTag(e.target.value)}
+                        className="h-8 font-mono text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-medium text-muted-foreground">Update policy</span>
+                      <select
+                        value={editPolicy}
+                        onChange={(e) => setEditPolicy(e.target.value as UpdatePolicy)}
+                        className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                      >
+                        <option value="auto_digest">Auto-update (digest)</option>
+                        <option value="semver">Semver</option>
+                        <option value="manual">Manual</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-medium text-muted-foreground">Health check path</span>
+                      <Input
+                        value={editHealthPath}
+                        onChange={(e) => setEditHealthPath(e.target.value)}
+                        placeholder="/health"
+                        className="h-8 font-mono text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-medium text-muted-foreground">OpenAPI path</span>
+                      <Input
+                        value={editOpenAPIPath}
+                        onChange={(e) => setEditOpenAPIPath(e.target.value)}
+                        placeholder="/openapi.json"
+                        className="h-8 font-mono text-xs"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-muted-foreground">Environment variables</span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => setEditEnvVars((prev) => [...prev, { key: "", value: "" }])}
+                      >
+                        <Plus className="size-3.5" /> Add var
+                      </Button>
+                    </div>
+                    {editEnvVars.length === 0 ? (
+                      <p className="rounded-lg bg-muted/50 p-2.5 text-xs text-muted-foreground">
+                        No environment overrides. Image defaults will be used.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {editEnvVars.map((ev, idx) => (
+                          <div key={idx} className="flex items-center gap-1.5">
+                            <Input
+                              value={ev.key}
+                              onChange={(e) =>
+                                setEditEnvVars((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, key: e.target.value } : item))
+                                )
+                              }
+                              placeholder="KEY"
+                              className="h-8 font-mono text-xs"
+                            />
+                            <Input
+                              value={ev.value ?? ""}
+                              onChange={(e) =>
+                                setEditEnvVars((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item))
+                                )
+                              }
+                              placeholder="value"
+                              className="h-8 font-mono text-xs"
+                            />
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 px-2 text-destructive hover:text-destructive"
+                              onClick={() => setEditEnvVars((prev) => prev.filter((_, i) => i !== idx))}
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={savingSettings}
+                      onClick={() => handleSaveSettings(false)}
+                    >
+                      <Save className="size-3.5" /> Save
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={savingSettings}
+                      onClick={() => handleSaveSettings(true)}
+                    >
+                      <Zap className="size-3.5" /> Save &amp; redeploy
+                    </Button>
+                    {saveMessage && (
+                      <span className="text-xs text-muted-foreground">{saveMessage}</span>
+                    )}
+                  </div>
+                </div>
               ) : (
                 <>
               <div className="flex flex-wrap gap-2">
