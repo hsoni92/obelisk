@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CopyButton } from "@/components/services/copy-button";
-import { Activity, BookOpen, LayoutGrid, RefreshCw, Undo2, Zap } from "lucide-react";
+import { Activity, BookOpen, KeyRound, LayoutGrid, Plus, RefreshCw, Trash2, Undo2, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { StatusDot } from "@/components/ui/status-dot";
 import { ApiDocsViewer } from "./api-docs-viewer";
@@ -13,6 +14,7 @@ import {
   statusTone,
   timeAgo,
   type Deployment,
+  type DeploymentAPIKey,
   type RolloutEvent,
 } from "./types";
 
@@ -31,6 +33,59 @@ export function DeploymentSheet({
 }) {
   const d = deployment;
   const [tab, setTab] = useState<"overview" | "docs">("overview");
+  const [apiKeys, setApiKeys] = useState<DeploymentAPIKey[]>([]);
+  const [newKeyLabel, setNewKeyLabel] = useState("");
+  const [createdToken, setCreatedToken] = useState<string | null>(null);
+  const [creatingKey, setCreatingKey] = useState(false);
+
+  const loadAPIKeys = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/v1/deployments/${id}/api-keys`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setApiKeys(Array.isArray(data.api_keys) ? data.api_keys : []);
+    } catch {
+      // ignore fetch errors for remote/older servers
+    }
+  }, []);
+
+  useEffect(() => {
+    setCreatedToken(null);
+    if (d?.id && !d.remote) {
+      void loadAPIKeys(d.id);
+    } else {
+      setApiKeys([]);
+    }
+  }, [d?.id, d?.remote, loadAPIKeys]);
+
+  const handleCreateKey = async () => {
+    if (!d) return;
+    setCreatingKey(true);
+    try {
+      const res = await fetch(`/api/v1/deployments/${d.id}/api-keys`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: newKeyLabel.trim() || "Default" }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.token) setCreatedToken(data.token);
+      setNewKeyLabel("");
+      await loadAPIKeys(d.id);
+    } finally {
+      setCreatingKey(false);
+    }
+  };
+
+  const handleRevokeKey = async (keyId: string) => {
+    if (!d) return;
+    const res = await fetch(`/api/v1/deployments/${d.id}/api-keys/${keyId}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      await loadAPIKeys(d.id);
+    }
+  };
   return (
     <Sheet open={!!d} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="max-w-3xl">
@@ -151,6 +206,69 @@ export function DeploymentSheet({
                   <dd className="mt-0.5 break-all font-mono text-xs">{d.current_digest ?? "—"}</dd>
                 </div>
               </dl>
+
+              {!d.remote && (
+                <section>
+                  <h3 className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+                    <KeyRound className="size-3.5 text-muted-foreground" /> API keys
+                  </h3>
+                  <p className="mb-2 text-xs text-muted-foreground">
+                    When at least one key exists, requests to <span className="font-mono">/apps/{d.name}</span> require{" "}
+                    <span className="font-mono">Authorization: Bearer &lt;token&gt;</span>.
+                  </p>
+                  <div className="mb-2 flex gap-2">
+                    <Input
+                      value={newKeyLabel}
+                      onChange={(e) => setNewKeyLabel(e.target.value)}
+                      placeholder="Key label (e.g. staging-client)"
+                      className="h-8 text-xs"
+                    />
+                    <Button size="sm" className="h-8 shrink-0" onClick={handleCreateKey} disabled={creatingKey}>
+                      <Plus className="size-3.5" /> Create key
+                    </Button>
+                  </div>
+                  {createdToken && (
+                    <div className="mb-2 rounded-xl border border-border bg-muted/40 p-2.5">
+                      <p className="mb-1 text-[11px] font-medium text-muted-foreground">
+                        Copy this token now — it won&apos;t be shown again
+                      </p>
+                      <div className="flex items-center gap-1.5 font-mono text-xs">
+                        <span className="truncate">{createdToken}</span>
+                        <CopyButton value={createdToken} label="Copy bearer token" />
+                      </div>
+                    </div>
+                  )}
+                  {apiKeys.length === 0 ? (
+                    <p className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
+                      No API keys configured (publicly accessible when exposed).
+                    </p>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {apiKeys.map((k) => (
+                        <li
+                          key={k.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card/50 px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-medium">{k.label}</p>
+                            <p className="font-mono text-[11px] text-muted-foreground">
+                              {k.prefix}… · {k.request_count} req · last used {timeAgo(k.last_used_at)}
+                            </p>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-destructive hover:text-destructive"
+                            onClick={() => handleRevokeKey(k.id)}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
 
               <section>
                 <h3 className="mb-2 flex items-center gap-1.5 text-sm font-medium">

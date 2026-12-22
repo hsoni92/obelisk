@@ -2,6 +2,8 @@ package deployments
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -267,4 +269,104 @@ func (s *Store) ListRolloutEvents(deploymentID string) []RolloutEvent {
 		}
 	}
 	return out
+}
+
+func hashAPIKey(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+// CreateAPIKey generates a new bearer token for a deployment, returning the raw token once.
+func (s *Store) CreateAPIKey(deploymentID, label string) (DeploymentAPIKey, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Deployments {
+		if s.state.Deployments[i].ID != deploymentID {
+			continue
+		}
+		b := make([]byte, 24)
+		if _, err := rand.Read(b); err != nil {
+			return DeploymentAPIKey{}, "", fmt.Errorf("generate api key: %w", err)
+		}
+		token := "obk_dep_" + hex.EncodeToString(b)
+		key := DeploymentAPIKey{
+			ID:        newID("dk"),
+			Label:     label,
+			Prefix:    token[:16],
+			Hash:      hashAPIKey(token),
+			CreatedAt: time.Now().UTC(),
+		}
+		s.state.Deployments[i].APIKeys = append(s.state.Deployments[i].APIKeys, key)
+		if err := s.saveLocked(); err != nil {
+			return DeploymentAPIKey{}, "", err
+		}
+		key.Hash = ""
+		return key, token, nil
+	}
+	return DeploymentAPIKey{}, "", ErrNotFound
+}
+
+// ListAPIKeys returns redacted API keys for a deployment.
+func (s *Store) ListAPIKeys(deploymentID string) ([]DeploymentAPIKey, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, d := range s.state.Deployments {
+		if d.ID != deploymentID {
+			continue
+		}
+		out := make([]DeploymentAPIKey, len(d.APIKeys))
+		for i, k := range d.APIKeys {
+			k.Hash = ""
+			out[i] = k
+		}
+		return out, nil
+	}
+	return nil, ErrNotFound
+}
+
+// RevokeAPIKey removes an API key from a deployment.
+func (s *Store) RevokeAPIKey(deploymentID, keyID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Deployments {
+		if s.state.Deployments[i].ID != deploymentID {
+			continue
+		}
+		keys := s.state.Deployments[i].APIKeys
+		for j, k := range keys {
+			if k.ID == keyID {
+				s.state.Deployments[i].APIKeys = append(keys[:j], keys[j+1:]...)
+				return s.saveLocked()
+			}
+		}
+		return ErrNotFound
+	}
+	return ErrNotFound
+}
+
+// VerifyAPIKey validates a bearer token against a deployment's API keys and updates usage counters.
+func (s *Store) VerifyAPIKey(deploymentID, rawToken string) bool {
+	if rawToken == "" {
+		return false
+	}
+	candidate := hashAPIKey(rawToken)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Deployments {
+		if s.state.Deployments[i].ID != deploymentID {
+			continue
+		}
+		for j := range s.state.Deployments[i].APIKeys {
+			k := &s.state.Deployments[i].APIKeys[j]
+			if k.Hash != "" && subtle.ConstantTimeCompare([]byte(k.Hash), []byte(candidate)) == 1 {
+				now := time.Now().UTC()
+				k.LastUsedAt = &now
+				k.RequestCount++
+				_ = s.saveLocked()
+				return true
+			}
+		}
+		return false
+	}
+	return false
 }
