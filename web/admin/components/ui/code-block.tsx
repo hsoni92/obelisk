@@ -179,7 +179,10 @@ export function CodeBlock({
   title,
   maxLines = 8,
   inline = false,
+  /** Drop the outer border/fill/radius — for use inside a container that already draws a box. */
   flush = false,
+  /** Wrap long lines instead of truncating them. */
+  wrap = false,
   copyValue,
   copyLabel,
   className,
@@ -193,6 +196,8 @@ export function CodeBlock({
   inline?: boolean;
   /** Drop the outer border/fill/radius — for use inside a container that already draws a box. */
   flush?: boolean;
+  /** Wrap long lines instead of truncating them. */
+  wrap?: boolean;
   /** Copy this instead of `code` (e.g. a one-line version of a multi-line command). */
   copyValue?: string;
   copyLabel?: string;
@@ -209,8 +214,8 @@ export function CodeBlock({
       const node = (
         <div
           key={i}
-          className="block overflow-hidden text-ellipsis whitespace-pre"
-          title={line.length > 60 ? line : undefined}
+          className={cn("block", wrap ? "whitespace-pre-wrap break-words" : "overflow-hidden text-ellipsis whitespace-pre")}
+          title={!wrap && line.length > 60 ? line : undefined}
         >
           {line === "" ? " " : highlightLine(line, language, !continuation)}
         </div>
@@ -219,7 +224,7 @@ export function CodeBlock({
       return node;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code, language, maxLines]);
+  }, [code, language, maxLines, wrap]);
 
   if (inline) {
     return (

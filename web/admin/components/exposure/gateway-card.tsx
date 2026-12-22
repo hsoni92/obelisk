@@ -100,6 +100,8 @@ export type GatewayCardProps = {
   aside?: React.ReactNode;
   /** Optional block rendered below the accounts list. */
   extra?: React.ReactNode;
+  /** Link shown beside the Endpoint title. */
+  endpointDocs?: React.ReactNode;
   testLabel: string;
   testDisabledReason?: string;
   onToggle: (enabled: boolean) => Promise<void>;
@@ -229,7 +231,7 @@ export function GatewayCard(p: GatewayCardProps) {
           )}
 
           <div className="mb-4 mt-4 space-y-4">
-            <Block icon={Link2} title="Endpoint">
+            <Block icon={Link2} title="Endpoint" addon={p.endpointDocs}>
               <CodeBlock
                 inline
                 language="url"
@@ -419,12 +421,15 @@ export function GatewayCard(p: GatewayCardProps) {
 function Block({
   icon: Icon,
   title,
+  addon,
   meta,
   action,
   children,
 }: {
   icon: LucideIcon;
   title: string;
+  /** Sits right after the title, e.g. a docs link. */
+  addon?: React.ReactNode;
   meta?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
@@ -434,6 +439,7 @@ function Block({
       <div className="flex min-h-6 items-center gap-1.5">
         <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         <h3 className="text-eyebrow text-muted-foreground">{title}</h3>
+        {addon}
         {meta && (
           <span className="text-[11px] text-muted-foreground">· {meta}</span>
         )}

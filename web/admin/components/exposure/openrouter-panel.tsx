@@ -20,6 +20,7 @@ import {
   useTestOpenRouterMutation,
 } from "@/lib/api";
 import { LLMMetricsPanel } from "@/components/exposure/llm-metrics";
+import { EndpointDocs } from "@/components/exposure/endpoint-docs";
 import { GatewayRoutes } from "@/components/exposure/gateway-routes";
 import { CAPABILITIES } from "@/lib/capabilities";
 import { toast } from "@/lib/toast";
@@ -139,7 +140,7 @@ export function OpenRouterPanel({
     (config?.accounts ?? []).some(
       (a) => a.enabled && capabilitiesOf(a.id).some((x) => x.id === c.id),
     ),
-  );
+  ).map((c) => c.id);
 
   const accounts: GatewayAccount[] = (config?.accounts ?? []).map((a) => ({
     id: a.id,
@@ -163,30 +164,13 @@ export function OpenRouterPanel({
     <GatewayCard
       icon={Sparkles}
       aside={<LLMMetricsPanel />}
+      endpointDocs={<EndpointDocs baseURL={baseURL} offered={offered} />}
       extra={
-        <>
-          {offered.length > 0 && (
-            <div className="space-y-1.5">
-              <h3 className="text-eyebrow text-muted-foreground">Endpoints under the base URL</h3>
-              <ul className="flex flex-wrap gap-1">
-                {offered.map((c) => (
-                  <li
-                    key={c.id}
-                    title={c.label}
-                    className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-border/60"
-                  >
-                    {c.endpoint}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <GatewayRoutes
-            routes={routes}
-            accounts={config?.accounts ?? []}
-            accessKeys={config?.access_keys ?? []}
-          />
-        </>
+        <GatewayRoutes
+          routes={routes}
+          accounts={config?.accounts ?? []}
+          accessKeys={config?.access_keys ?? []}
+        />
       }
       title="Model Gateway"
       description="One OpenAI-style API for chat, images, speech, decisions and more: named routes with fallbacks, or direct models"
