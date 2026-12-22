@@ -2,6 +2,7 @@ package deployments
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -258,5 +259,48 @@ func TestHealthCheckFailTriggersAutoRollback(t *testing.T) {
 	}
 	if updated.Status != StatusRolledBack || updated.CurrentDigest != "sha256:old" {
 		t.Fatalf("unexpected state after rollback: %+v", updated)
+	}
+}
+
+func TestResolveEnv(t *testing.T) {
+	secretCalls := 0
+	mgr := &Manager{
+		Secrets: func(_ context.Context, ref string) (string, error) {
+			secretCalls++
+			if ref == "vault://empty" {
+				return "", nil
+			}
+			if ref == "vault://token" {
+				return "s3cr3t", nil
+			}
+			return "", fmt.Errorf("unexpected secret ref: %s", ref)
+		},
+	}
+
+	got, err := mgr.resolveEnv(context.Background(), []EnvVar{
+		{Key: "", SecretRef: "vault://should-not-be-called"},
+		{Key: "PORT", Value: ""},
+		{Key: "HOST", Value: "0.0.0.0"},
+		{Key: "EMPTY_SECRET", SecretRef: "vault://empty"},
+		{Key: "API_TOKEN", SecretRef: "vault://token"},
+	})
+	if err != nil {
+		t.Fatalf("resolveEnv failed: %v", err)
+	}
+	if secretCalls != 2 {
+		t.Fatalf("expected 2 secret lookups (empty key skipped before lookup), got %d", secretCalls)
+	}
+	want := []string{
+		"HOST=0.0.0.0",
+		"EMPTY_SECRET=",
+		"API_TOKEN=s3cr3t",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got[%d]=%q, want %q", i, got[i], want[i])
+		}
 	}
 }

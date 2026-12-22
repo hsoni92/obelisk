@@ -384,6 +384,9 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 
 	baseURL := credentials.DefaultAdminPublicURL(r.Context())
 	for i := range out {
+		if out[i].PeerID != "" {
+			continue
+		}
 		out[i].Deployment = withDeploymentPublicURL(baseURL, out[i].Deployment)
 	}
 	writeDeployJSON(w, http.StatusOK, map[string]any{"deployments": out})
@@ -890,12 +893,21 @@ func assignAutoHostPorts(existing []deployments.Deployment, ports []deployments.
 
 func pickFreeHostPort(used map[int]bool) (int, error) {
 	const minPort, maxPort = 20000, 59999
+	hostIP := strings.TrimSpace(os.Getenv("OBELISK_HOST_IP"))
 	for range 64 {
 		candidate := minPort + rand.Intn(maxPort-minPort+1)
 		if used[candidate] {
 			continue
 		}
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", candidate))
+		if hostIP != "" {
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort(hostIP, fmt.Sprintf("%d", candidate)), 200*time.Millisecond)
+			if err == nil {
+				_ = conn.Close()
+				continue
+			}
+			return candidate, nil
+		}
+		ln, err := net.Listen("tcp", fmt.Sprintf(":%d", candidate))
 		if err != nil {
 			continue
 		}

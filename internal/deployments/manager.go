@@ -407,6 +407,9 @@ func (m *Manager) failRollout(d Deployment, prevDigest, targetDigest, trigger st
 func (m *Manager) resolveEnv(ctx context.Context, vars []EnvVar) ([]string, error) {
 	out := make([]string, 0, len(vars))
 	for _, v := range vars {
+		if v.Key == "" {
+			continue
+		}
 		val := v.Value
 		if v.SecretRef != "" && m.Secrets != nil {
 			resolved, err := m.Secrets(ctx, v.SecretRef)
@@ -415,7 +418,7 @@ func (m *Manager) resolveEnv(ctx context.Context, vars []EnvVar) ([]string, erro
 			}
 			val = resolved
 		}
-		if v.Key == "" || (v.SecretRef == "" && val == "") {
+		if v.SecretRef == "" && val == "" {
 			continue
 		}
 		out = append(out, v.Key+"="+val)
