@@ -302,6 +302,7 @@ func (s *Server) proxyDeploymentToPeerIfRequested(w http.ResponseWriter, r *http
 		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return true
 	}
+	s.setPeerAuthHeader(req, peerID)
 	for k, vals := range r.Header {
 		switch strings.ToLower(k) {
 		case "host", "connection", "content-length", "accept-encoding":
