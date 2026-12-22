@@ -51,13 +51,75 @@ func (s *Server) deploymentsManager() (*deployments.Manager, error) {
 	return s.deploymentsMgr, nil
 }
 
+func (s *Server) deploymentMetricsStore() *deployments.MetricsStore {
+	dir := filepath.Dir(s.ConfigPath)
+	if dir == "" || dir == "." {
+		dir = os.TempDir()
+	}
+	return deployments.NewMetricsStore(filepath.Join(dir, "deployment-metrics"))
+}
+
+// sampleDeploymentMetricsOnce collects a single CPU/mem/disk/uptime snapshot for all running deployments.
+func (s *Server) sampleDeploymentMetricsOnce(ctx context.Context) {
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		return
+	}
+	deps := mgr.Store.ListDeployments()
+	idByContainer := make(map[string]string, len(deps))
+	var containerIDs []string
+	for _, d := range deps {
+		if d.ContainerID == "" || d.Status == deployments.StatusStopped {
+			continue
+		}
+		idByContainer[d.ContainerID] = d.ID
+		containerIDs = append(containerIDs, d.ContainerID)
+	}
+	if len(containerIDs) == 0 {
+		return
+	}
+	sampleCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	snaps := deployments.CollectDockerMetrics(sampleCtx, containerIDs)
+	mstore := s.deploymentMetricsStore()
+	now := time.Now().UTC().Unix()
+	for cid, snap := range snaps {
+		depID, ok := idByContainer[cid]
+		if !ok {
+			continue
+		}
+		_ = mstore.Record(depID, deployments.MetricSample{
+			Timestamp:  now,
+			CPUPercent: snap.CPUPercent,
+			MemUsedMB:  snap.MemUsedMB,
+			MemLimitMB: snap.MemLimitMB,
+			MemPercent: snap.MemPercent,
+			DiskUsedMB: snap.DiskUsedMB,
+			UptimeSec:  snap.UptimeSec,
+		})
+	}
+}
+
 // RunDeploymentReaper keeps crash-looping and leaked deployment containers in
-// check until ctx is cancelled. It is a no-op where Docker is unavailable.
+// check until ctx is cancelled, and periodically samples container metrics.
 func (s *Server) RunDeploymentReaper(ctx context.Context) {
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		return
 	}
+	go func() {
+		s.sampleDeploymentMetricsOnce(ctx)
+		ticker := time.NewTicker(60 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.sampleDeploymentMetricsOnce(ctx)
+			}
+		}
+	}()
 	mgr.StartReaper(ctx, deployments.DefaultReapInterval)
 }
 
@@ -440,7 +502,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	}
 	// Kick off initial pull & start asynchronously so creation returns immediately.
 	go func(id string) {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), deploymentRolloutTimeout)
 		defer cancel()
 		_, _ = mgr.UpdateToDigest(ctx, id, "", "manual")
 	}(created.ID)
@@ -569,6 +631,8 @@ func (s *Server) handleCheckDeployment(w http.ResponseWriter, r *http.Request) {
 	writeDeployJSON(w, http.StatusOK, dep)
 }
 
+const deploymentRolloutTimeout = 30 * time.Minute
+
 func (s *Server) handleUpdateDeployment(w http.ResponseWriter, r *http.Request) {
 	if s.proxyDeploymentToPeerIfRequested(w, r) {
 		return
@@ -578,12 +642,20 @@ func (s *Server) handleUpdateDeployment(w http.ResponseWriter, r *http.Request) 
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	dep, err := mgr.UpdateToDigest(r.Context(), r.PathValue("id"), "", "manual")
+	id := r.PathValue("id")
+	dep, err := mgr.Store.GetDeployment(id)
 	if err != nil {
-		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
 		return
 	}
-	writeDeployJSON(w, http.StatusOK, dep)
+	// Kick off pull & swap asynchronously so client disconnects or HTTP timeouts
+	// do not cancel docker pull with SIGKILL.
+	go func(id string) {
+		ctx, cancel := context.WithTimeout(context.Background(), deploymentRolloutTimeout)
+		defer cancel()
+		_, _ = mgr.UpdateToDigest(ctx, id, "", "manual")
+	}(id)
+	writeDeployJSON(w, http.StatusAccepted, dep)
 }
 
 func (s *Server) handleRollbackDeployment(w http.ResponseWriter, r *http.Request) {
@@ -595,16 +667,81 @@ func (s *Server) handleRollbackDeployment(w http.ResponseWriter, r *http.Request
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	id := r.PathValue("id")
+	dep, err := mgr.Store.GetDeployment(id)
+	if err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
+		return
+	}
 	var body struct {
 		TargetDigest string `json:"target_digest"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	dep, err := mgr.RollbackDeployment(r.Context(), r.PathValue("id"), body.TargetDigest)
-	if err != nil {
-		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+	// Run asynchronously so client disconnects or gateway proxy timeouts do not kill docker pull.
+	go func(id, targetDigest string) {
+		ctx, cancel := context.WithTimeout(context.Background(), deploymentRolloutTimeout)
+		defer cancel()
+		_, _ = mgr.RollbackDeployment(ctx, id, targetDigest)
+	}(id, body.TargetDigest)
+	writeDeployJSON(w, http.StatusAccepted, dep)
+}
+
+func (s *Server) handleDeploymentMetrics(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
 		return
 	}
-	writeDeployJSON(w, http.StatusOK, dep)
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	id := r.PathValue("id")
+	dep, err := mgr.Store.GetDeployment(id)
+	if err != nil {
+		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
+		return
+	}
+	mstore := s.deploymentMetricsStore()
+	history, err := mstore.Read(id, deployments.MetricsRetention)
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	now := time.Now().UTC().Unix()
+	if dep.ContainerID != "" && dep.Status != deployments.StatusStopped {
+		if len(history) == 0 || now-history[len(history)-1].Timestamp >= 30 {
+			sampleCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+			snaps := deployments.CollectDockerMetrics(sampleCtx, []string{dep.ContainerID})
+			cancel()
+			if snap, ok := snaps[dep.ContainerID]; ok {
+				sample := deployments.MetricSample{
+					Timestamp:  now,
+					CPUPercent: snap.CPUPercent,
+					MemUsedMB:  snap.MemUsedMB,
+					MemLimitMB: snap.MemLimitMB,
+					MemPercent: snap.MemPercent,
+					DiskUsedMB: snap.DiskUsedMB,
+					UptimeSec:  snap.UptimeSec,
+				}
+				_ = mstore.Record(id, sample)
+				history = append(history, sample)
+			}
+		}
+	}
+	resp := deployments.DeploymentMetrics{
+		DeploymentID: id,
+		ContainerID:  dep.ContainerID,
+		History:      history,
+	}
+	if resp.History == nil {
+		resp.History = []deployments.MetricSample{}
+	}
+	if len(resp.History) > 0 {
+		latest := resp.History[len(resp.History)-1]
+		resp.Latest = &latest
+		resp.UptimeSec = latest.UptimeSec
+	}
+	writeDeployJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleDeploymentLogs(w http.ResponseWriter, r *http.Request) {

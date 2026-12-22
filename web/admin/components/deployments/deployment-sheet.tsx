@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { StatusDot } from "@/components/ui/status-dot";
 import { ApiDocsViewer } from "./api-docs-viewer";
+import { DeploymentMetricsPanel } from "./deployment-metrics";
 import { EditDeploymentDialog } from "./edit-deployment-dialog";
 import {
   POLICY_LABEL,
@@ -211,6 +212,8 @@ export function DeploymentSheet({
                   <dd className="mt-0.5 break-all font-mono text-xs">{d.current_digest ?? "—"}</dd>
                 </div>
               </dl>
+
+              <DeploymentMetricsPanel deployment={d} />
 
               {!d.remote && (
                 <section>

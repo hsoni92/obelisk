@@ -78,6 +78,9 @@ func (r *CLIDockerRunner) Pull(ctx context.Context, imageRef string) error {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("docker pull %s: %w: %v (%s)", imageRef, ctxErr, err, strings.TrimSpace(stderr.String()))
+		}
 		return fmt.Errorf("docker pull %s: %w (%s)", imageRef, err, strings.TrimSpace(stderr.String()))
 	}
 	return nil
