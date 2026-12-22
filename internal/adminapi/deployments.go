@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/rand"
 	"net"
 	"net/http"
@@ -331,6 +332,34 @@ func (s *Server) proxyDeploymentToPeerIfRequested(w http.ResponseWriter, r *http
 	return true
 }
 
+func (s *Server) fetchPeerDeployments(ctx context.Context, peerID string) ([]deployments.Deployment, error) {
+	rt, upstreamHost, err := s.peerAdminProxyRoundTripper(peerID, "/api/v1/deployments")
+	if err != nil {
+		return nil, err
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, fmt.Sprintf("http://%s/api/v1/deployments?local_only=1", upstreamHost), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := (&http.Client{Transport: rt, Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("unexpected status %d", resp.StatusCode)
+	}
+	var peerData struct {
+		Deployments []deployments.Deployment `json:"deployments"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&peerData); err != nil {
+		return nil, err
+	}
+	return peerData.Deployments, nil
+}
+
 func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 	mgr, err := s.deploymentsManager()
 	if err != nil {
@@ -343,40 +372,23 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 		out = append(out, deploymentView{Deployment: d})
 	}
 
-	if s.TunnelHub != nil && r.URL.Query().Get("local_only") != "1" {
+	if r.URL.Query().Get("local_only") != "1" {
 		if reg, err := peer.LoadRegistry(config.EnsureReadablePath(s.ConfigPath)); err == nil {
 			for _, p := range reg.ListPeers() {
-				if !s.TunnelHub.IsConnected(p.ID) {
+				if !p.Admitted {
 					continue
 				}
-				rt, upstreamHost, err := s.peerAdminProxyRoundTripper(p.ID, "/api/v1/deployments")
+				peerDeps, err := s.fetchPeerDeployments(r.Context(), p.ID)
 				if err != nil {
+					log.Printf("deployments: failed to list remote deployments from peer %s: %v", p.ID, err)
 					continue
 				}
-				ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-				req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://%s/api/v1/deployments?local_only=1", upstreamHost), nil)
-				if err != nil {
-					cancel()
-					continue
-				}
-				resp, err := (&http.Client{Transport: rt, Timeout: 2 * time.Second}).Do(req)
-				if err != nil {
-					cancel()
-					continue
-				}
-				var peerData struct {
-					Deployments []deployments.Deployment `json:"deployments"`
-				}
-				_ = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&peerData)
-				resp.Body.Close()
-				cancel()
-				name := p.ID
-				for _, d := range peerData.Deployments {
+				for _, d := range peerDeps {
 					out = append(out, deploymentView{
 						Deployment: d,
 						Remote:     true,
 						PeerID:     p.ID,
-						PeerName:   name,
+						PeerName:   p.ID,
 					})
 				}
 			}
@@ -385,9 +397,6 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 
 	baseURL := credentials.DefaultAdminPublicURL(r.Context())
 	for i := range out {
-		if out[i].PeerID != "" {
-			continue
-		}
 		out[i].Deployment = withDeploymentPublicURL(baseURL, out[i].Deployment)
 	}
 	writeDeployJSON(w, http.StatusOK, map[string]any{"deployments": out})
@@ -791,6 +800,11 @@ func (s *Server) handleProxyAppByName(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if matched == nil {
+		if r.URL.Query().Get("local_only") != "1" {
+			if s.proxyAppToPeerByName(w, r, name) {
+				return
+			}
+		}
 		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
 		return
 	}
@@ -803,6 +817,75 @@ func (s *Server) handleProxyAppByName(w http.ResponseWriter, r *http.Request) {
 	}
 	targetPath := "/" + strings.TrimPrefix(r.PathValue("path"), "/")
 	proxyToDeployment(w, r, *matched, targetPath)
+}
+
+func (s *Server) proxyAppToPeerByName(w http.ResponseWriter, r *http.Request, name string) bool {
+	reg, err := peer.LoadRegistry(config.EnsureReadablePath(s.ConfigPath))
+	if err != nil {
+		return false
+	}
+	for _, p := range reg.ListPeers() {
+		if !p.Admitted {
+			continue
+		}
+		peerDeps, err := s.fetchPeerDeployments(r.Context(), p.ID)
+		if err != nil {
+			continue
+		}
+		found := false
+		for _, d := range peerDeps {
+			if strings.EqualFold(d.Name, name) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			continue
+		}
+		apiPath := "/api/v1/deployments"
+		rt, upstreamHost, err := s.peerAdminProxyRoundTripper(p.ID, apiPath)
+		if err != nil {
+			writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return true
+		}
+		targetPath := r.URL.Path
+		q := r.URL.Query()
+		q.Set("local_only", "1")
+		targetURL := fmt.Sprintf("http://%s%s?%s", upstreamHost, targetPath, q.Encode())
+		req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, r.Body)
+		if err != nil {
+			writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return true
+		}
+		for k, vals := range r.Header {
+			switch strings.ToLower(k) {
+			case "host", "connection", "content-length", "accept-encoding":
+				continue
+			}
+			for _, v := range vals {
+				req.Header.Add(k, v)
+			}
+		}
+		resp, err := (&http.Client{Transport: rt, Timeout: 30 * time.Second}).Do(req)
+		if err != nil {
+			writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("peer app request failed: %v", err)})
+			return true
+		}
+		defer resp.Body.Close()
+		for k, vals := range resp.Header {
+			switch strings.ToLower(k) {
+			case "connection", "transfer-encoding", "content-length":
+				continue
+			}
+			for _, v := range vals {
+				w.Header().Add(k, v)
+			}
+		}
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, io.LimitReader(resp.Body, 10<<20))
+		return true
+	}
+	return false
 }
 
 func extractBearerToken(header string) string {
