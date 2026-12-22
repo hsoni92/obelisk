@@ -33,7 +33,7 @@ export function DeploymentSheet({
   const [tab, setTab] = useState<"overview" | "docs">("overview");
   return (
     <Sheet open={!!d} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className={tab === "docs" ? "max-w-3xl transition-all" : "max-w-lg transition-all"}>
+      <SheetContent className="max-w-3xl">
         {d && (
           <>
             <SheetHeader>
@@ -116,17 +116,33 @@ export function DeploymentSheet({
                   </div>
                 ))}
                 <div className="col-span-2">
-                  <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Endpoint</dt>
+                  <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">External URL</dt>
                   <dd className="mt-0.5 flex items-center gap-1.5 font-mono text-xs">
                     {d.public_url ? (
                       <>
                         <span className="truncate">{d.public_url}</span>
-                        <CopyButton value={d.public_url} label="Copy endpoint URL" />
+                        <CopyButton value={d.public_url} label="Copy external URL" />
                       </>
                     ) : (
                       <span className="text-muted-foreground">
                         {d.auto_expose ? "Pending port mapping" : "Internal only"}
                       </span>
+                    )}
+                  </dd>
+                </div>
+                <div className="col-span-2">
+                  <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Internal URL</dt>
+                  <dd className="mt-0.5 flex items-center gap-1.5 font-mono text-xs">
+                    {d.ports?.[0]?.host_port ? (
+                      <>
+                        <span className="truncate">{`http://127.0.0.1:${d.ports[0].host_port}`}</span>
+                        <CopyButton
+                          value={`http://127.0.0.1:${d.ports[0].host_port}`}
+                          label="Copy internal URL"
+                        />
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
                     )}
                   </dd>
                 </div>
@@ -172,7 +188,7 @@ export function DeploymentSheet({
               {logs && (
                 <section>
                   <h3 className="mb-2 text-sm font-medium">Container logs</h3>
-                  <pre className="max-h-56 overflow-auto rounded-xl bg-ink p-3 font-mono text-[11px] leading-relaxed text-ink-foreground">
+                  <pre className="max-h-56 overflow-auto rounded-xl border border-border bg-muted/60 p-3 font-mono text-[11px] leading-relaxed text-foreground">
                     {logs}
                   </pre>
                 </section>

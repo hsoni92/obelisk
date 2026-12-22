@@ -118,11 +118,16 @@ func (r *CLIDockerRunner) Run(ctx context.Context, name string, imageRef string,
 
 func (r *CLIDockerRunner) PublishedTCPPort(ctx context.Context, containerIDOrName string, containerPort int) (int, error) {
 	cmd := exec.CommandContext(ctx, dockerBinary(), "port", containerIDOrName, fmt.Sprintf("%d/tcp", containerPort))
-	out, err := cmd.Output()
-	if err != nil {
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return 0, fmt.Errorf("docker port %s: %w (%s)", containerIDOrName, err, msg)
+		}
 		return 0, fmt.Errorf("docker port %s: %w", containerIDOrName, err)
 	}
-	line := strings.TrimSpace(string(out))
+	line := strings.TrimSpace(stdout.String())
 	if line == "" {
 		return 0, fmt.Errorf("docker port %s: no mapping for %d/tcp", containerIDOrName, containerPort)
 	}
