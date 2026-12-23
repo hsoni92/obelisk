@@ -3,6 +3,7 @@
 import { CodeBlock } from "@/components/ui/code-block";
 import { CopyButton } from "@/components/services/copy-button";
 import { AddSecretSheet, ImportSecretsSheet } from "@/components/vault/vault-secret-sheets";
+import { VaultIntegrationDocs } from "@/components/vault/vault-integration-docs";
 import { SyncBadge } from "@/components/blueprint/sync-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,7 @@ import { toast } from "@/lib/toast";
 import type { VaultSecret } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
+  BookOpen,
   ChevronRight,
   Download,
   EllipsisVertical,
@@ -200,6 +202,7 @@ export function VaultPanel() {
   const [projectDialog, setProjectDialog] = useState(false);
   const [envDialog, setEnvDialog] = useState(false);
   const [tokenDialog, setTokenDialog] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [newEnvName, setNewEnvName] = useState("");
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
@@ -491,7 +494,19 @@ export function VaultPanel() {
                     <span className="hidden text-xs text-muted-foreground sm:block">Created {fmtDate(p.created_at)}</span>
                     <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
                   </button>
-                  <DropdownMenu>
+                  <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="!h-9 gap-1.5 text-xs"
+              disabled={envNames.length === 0}
+              onClick={() => setDocsOpen(true)}
+            >
+              <BookOpen className="size-3.5" aria-hidden />
+              Docs &amp; URLs
+            </Button>
+
+            <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button type="button" variant="icon" size="icon" className="mr-3 size-7 shrink-0 shadow-none" aria-label={`Actions for ${p.name}`}>
                         <EllipsisVertical className="size-4" aria-hidden />
@@ -586,6 +601,18 @@ export function VaultPanel() {
               }}
             >
               {revealAll ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="!h-9 gap-1.5 text-xs"
+              disabled={envNames.length === 0}
+              onClick={() => setDocsOpen(true)}
+            >
+              <BookOpen className="size-3.5" aria-hidden />
+              Docs &amp; URLs
             </Button>
 
             <DropdownMenu>
@@ -1217,6 +1244,14 @@ export function VaultPanel() {
         envs={envNames}
         defaultEnvs={selectedEnv ? [selectedEnv] : envNames}
         save={(env, name, value) => save(env, name, value)}
+      />
+      <VaultIntegrationDocs
+        open={docsOpen}
+        onOpenChange={setDocsOpen}
+        projectId={projectId}
+        environments={envNames}
+        defaultEnv={selectedEnv || envNames[0] || "production"}
+        token={revealedToken}
       />
     </div>
   );

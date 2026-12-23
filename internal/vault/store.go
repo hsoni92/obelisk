@@ -470,3 +470,30 @@ func (s *Store) authorizeToken(ctx context.Context, bearer, projectID, envName s
 func (s *Store) CheckToken(ctx context.Context, bearer, projectID, envName string, write bool) error {
 	return s.authorizeToken(ctx, bearer, projectID, envName, write)
 }
+
+// TokenInfo describes a validated vault token without exposing its secret value.
+type TokenInfo struct {
+	ID       string `json:"id"`
+	Project  string `json:"project"`
+	Env      string `json:"env,omitempty"`
+	ReadOnly bool   `json:"read_only"`
+}
+
+// LookupToken validates bearer and returns non-secret metadata for OpenBao/Vault
+// token introspection endpoints (/v1/auth/token/lookup-self).
+func (s *Store) LookupToken(ctx context.Context, bearer string) (TokenInfo, error) {
+	if !strings.HasPrefix(bearer, "obk_vault_") {
+		return TokenInfo{}, ErrAuth
+	}
+	sum := sha256.Sum256([]byte(bearer))
+	var info TokenInfo
+	var readOnly int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, project_id, env_id, read_only FROM vault_tokens WHERE token_hash=?`, sum[:],
+	).Scan(&info.ID, &info.Project, &info.Env, &readOnly)
+	if err != nil {
+		return TokenInfo{}, ErrAuth
+	}
+	info.ReadOnly = readOnly != 0
+	return info, nil
+}

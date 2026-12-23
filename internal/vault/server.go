@@ -22,6 +22,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /v1/projects/{project}/environments/{env}/secrets/{name}", s.handlePutSecret)
 	mux.HandleFunc("DELETE /v1/projects/{project}/environments/{env}/secrets/{name}", s.handleDeleteSecret)
 	mux.HandleFunc("GET /v1/projects/{project}/environments/{env}/env", s.handleExportEnv)
+
+	// OpenBao / Vault KV v2 compatibility shim (zero-install external consumers, ESO, SDKs).
+	mux.HandleFunc("GET /v1/secret/data/{project}/{env}", s.handleKV2GetEnv)
+	mux.HandleFunc("GET /v1/secret/data/{project}/{env}/{name}", s.handleKV2GetSecret)
+	mux.HandleFunc("POST /v1/secret/data/{project}/{env}/{name}", s.handleKV2PutSecret)
+	mux.HandleFunc("PUT /v1/secret/data/{project}/{env}/{name}", s.handleKV2PutSecret)
+	mux.HandleFunc("DELETE /v1/secret/data/{project}/{env}/{name}", s.handleDeleteSecret)
+	mux.HandleFunc("GET /v1/secret/metadata/{project}/{env}", s.handleKV2ListMetadata)
+	mux.HandleFunc("GET /v1/secret/metadata/{project}/{env}/", s.handleKV2ListMetadata)
+
+	// OpenBao / Vault token introspection endpoints.
+	mux.HandleFunc("GET /v1/auth/token/lookup-self", s.handleTokenLookupSelf)
+	mux.HandleFunc("POST /v1/auth/token/renew-self", s.handleTokenRenewSelf)
 	return mux
 }
 
@@ -102,6 +115,19 @@ func (s *Server) handleExportEnv(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	if strings.EqualFold(r.URL.Query().Get("format"), "json") {
+		secrets, err := s.Store.ListSecrets(r.Context(), project, env, true)
+		if err != nil {
+			s.writeErr(w, err)
+			return
+		}
+		out := make(map[string]string, len(secrets))
+		for _, sec := range secrets {
+			out[sec.Name] = sec.Value
+		}
+		writeJSON(w, out)
+		return
+	}
 	body, err := s.Store.ExportDotenv(r.Context(), project, env)
 	if err != nil {
 		s.writeErr(w, err)
@@ -112,11 +138,11 @@ func (s *Server) handleExportEnv(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) auth(r *http.Request, project, env string, write bool) error {
-	h := r.Header.Get("Authorization")
-	if !strings.HasPrefix(h, "Bearer ") {
+	tok := extractToken(r)
+	if tok == "" {
 		return ErrAuth
 	}
-	return s.Store.CheckToken(r.Context(), strings.TrimSpace(strings.TrimPrefix(h, "Bearer ")), project, env, write)
+	return s.Store.CheckToken(r.Context(), tok, project, env, write)
 }
 
 func (s *Server) writeErr(w http.ResponseWriter, err error) {
