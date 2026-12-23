@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Loader2, RefreshCw, Hand, Tag } from "lucide-react";
+import { ArrowLeft, ArrowRight, Box, Check, Container, Globe, Loader2, RefreshCw, Hand, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,7 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PortMap } from "./port-map";
-import { ImagePicker } from "./image-picker";
+import { ImagePicker, type ImageOption } from "./image-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/lib/toast";
@@ -26,7 +26,7 @@ import {
   keysFromImageInspect,
   type EnvEntry,
 } from "./env-configurator";
-import { apiError, type RegistryCredential, type UpdatePolicy } from "./types";
+import { apiError, type ImageMetadata, type RegistryCredential, type UpdatePolicy } from "./types";
 
 const PUBLIC = "__public__";
 const STEPS = ["Image", "Runtime", "Updates"] as const;
@@ -83,6 +83,7 @@ function Wizard({
   const [step, setStep] = useState(0);
   const [regId, setRegId] = useState("");
   const [options, setOptions] = useState<string[]>([]);
+  const [imageItems, setImageItems] = useState<ImageOption[]>([]);
   const [loadingOptions, setLoadingOptions] = useState(false);
   const [ref, setRef] = useState("");
   const { image, tag } = splitRef(ref);
@@ -103,23 +104,39 @@ function Wizard({
   const pickRegistry = async (id: string) => {
     setRegId(id);
     setOptions([]);
+    setImageItems([]);
     setRef("");
     if (!id) return;
     setLoadingOptions(true);
     try {
       const res = await fetch(`/api/v1/registries/${id}/images`);
       if (!res.ok) return;
-      const images: string[] = (await res.json()).images ?? [];
+      const body = await res.json();
+      const images: string[] = body.images ?? [];
+      const metaList: ImageMetadata[] = body.image_meta ?? [];
+      const metaByName = new Map<string, ImageMetadata>();
+      for (const m of metaList) {
+        metaByName.set(m.name, m);
+      }
       const combos = await Promise.all(
         images.map(async (img) => {
           const r = await fetch(
             `/api/v1/registries/${id}/tags?image=${encodeURIComponent(img)}`,
           ).catch(() => null);
           const tags: string[] = r?.ok ? ((await r.json()).tags ?? []) : [];
-          return (tags.length ? tags : ["latest"]).map((t) => `${img}:${t}`);
+          const meta = metaByName.get(img);
+          return (tags.length ? tags : ["latest"]).map((t): ImageOption => ({
+            ref: `${img}:${t}`,
+            lastUpdated: meta?.last_updated,
+            isPrivate: meta?.is_private,
+            pullCount: meta?.pull_count,
+            description: meta?.description,
+          }));
         }),
       );
-      setOptions(combos.flat());
+      const flat = combos.flat();
+      setImageItems(flat);
+      setOptions(flat.map((x) => x.ref));
     } finally {
       setLoadingOptions(false);
     }
@@ -238,10 +255,26 @@ function Wizard({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={PUBLIC}>Public image · no credentials</SelectItem>
+                    <SelectItem value={PUBLIC}>
+                      <span className="inline-flex items-center gap-2">
+                        <Globe className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span>Public image</span>
+                        <span className="text-muted-foreground">· no credentials</span>
+                      </span>
+                    </SelectItem>
                     {registries.map((r) => (
                       <SelectItem key={r.id} value={r.id}>
-                        {r.username} · {r.provider === "ghcr" ? "GHCR" : "Docker Hub"}
+                        <span className="inline-flex items-center gap-2">
+                          {r.provider === "ghcr" ? (
+                            <Box className="size-3.5 shrink-0 text-muted-foreground" />
+                          ) : (
+                            <Container className="size-3.5 shrink-0 text-sky-500" />
+                          )}
+                          <span className="font-medium">
+                            {r.provider === "ghcr" ? "GHCR" : "Docker Hub"}
+                          </span>
+                          <span className="text-muted-foreground">· {r.username}</span>
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -262,6 +295,7 @@ function Wizard({
                   id="dep-image"
                   value={ref}
                   options={options}
+                  items={imageItems}
                   loading={loadingOptions}
                   onChange={onRefChange}
                 />

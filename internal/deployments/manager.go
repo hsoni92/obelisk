@@ -310,6 +310,7 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 		}
 		checkPort, err = m.Docker.PublishedTCPPort(ctx, stagedID, d.Ports[0].ContainerPort)
 		if err != nil {
+			err = m.formatStagedFailure(ctx, stagedID, err)
 			m.removeStaged(ctx, stagedID)
 			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 		}
