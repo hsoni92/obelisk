@@ -507,6 +507,8 @@ export type CreateInstanceResponse = {
 
 export type OpenRouterAccountView = {
   id: string;
+  /** Names the provider in "model@alias". */
+  alias?: string;
   label: string;
   enabled: boolean;
   kind: "openrouter" | "openai_compat";
@@ -1104,6 +1106,9 @@ export type CatalogModel = {
 /** A configured provider and the models its own key can list. */
 export type CatalogProvider = {
   account_id: string;
+  alias: string;
+  /** The provider is usable but its model list couldn't be read. */
+  failed?: boolean;
   label: string;
   kind: "openrouter" | "openai_compat";
   host: string;

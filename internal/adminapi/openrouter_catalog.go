@@ -43,12 +43,15 @@ type modelQuota struct {
 // catalogProvider is one configured provider with the models its own key can list.
 type catalogProvider struct {
 	AccountID string         `json:"account_id"`
+	Alias     string         `json:"alias"`
 	Label     string         `json:"label"`
 	Kind      string         `json:"kind"`
 	Host      string         `json:"host"`
 	Provider  string         `json:"provider,omitempty"`
 	Models    []catalogModel `json:"models"`
 	Error     string         `json:"error,omitempty"`
+	// Failed marks a usable provider whose list couldn't be read, so its models are unknown.
+	Failed bool `json:"failed,omitempty"`
 }
 
 type providerCatalogResponse struct {
@@ -83,7 +86,7 @@ func (s *Server) handleGetProviderCatalog(w http.ResponseWriter, r *http.Request
 		key := strings.TrimSpace(creds.Accounts[a.ID])
 		base := obelisk.ProviderBaseURL(a)
 		out[i] = catalogProvider{
-			AccountID: a.ID, Label: a.Label, Kind: obelisk.NormalizeProviderKind(a.Kind),
+			AccountID: a.ID, Alias: a.Alias, Label: a.Label, Kind: obelisk.NormalizeProviderKind(a.Kind),
 			Host: hostOf(base), Models: []catalogModel{},
 		}
 		if d := detectOrDomain(base, key); d != nil {
@@ -98,7 +101,7 @@ func (s *Server) handleGetProviderCatalog(w http.ResponseWriter, r *http.Request
 			defer wg.Done()
 			models, err := cachedProviderModels(r.Context(), id+"|"+fp, base, key)
 			if err != nil {
-				out[i].Error = err.Error()
+				out[i].Error, out[i].Failed = err.Error(), true
 				return
 			}
 			out[i].Models = models

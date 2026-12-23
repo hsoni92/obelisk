@@ -22,6 +22,7 @@ import (
 
 type openRouterAccountView struct {
 	ID             string `json:"id"`
+	Alias          string `json:"alias,omitempty"`
 	Label          string `json:"label"`
 	Enabled        bool   `json:"enabled"`
 	Kind           string `json:"kind"`
@@ -82,6 +83,7 @@ func (s *Server) buildOpenRouterConfig(cfg string, spec obelisk.Spec) openRouter
 		}
 		views = append(views, openRouterAccountView{
 			Provider:       provider,
+			Alias:          a.Alias,
 			ID:             a.ID,
 			Label:          a.Label,
 			Enabled:        a.Enabled,
@@ -238,6 +240,12 @@ func (s *Server) handlePostOpenRouterAccount(w http.ResponseWriter, r *http.Requ
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if label != "" {
+		if err := obelisk.ValidateProviderLabel(label); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	meta, err := lookupProviderKey(kind, apiKey)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -260,8 +268,8 @@ func (s *Server) handlePostOpenRouterAccount(w http.ResponseWriter, r *http.Requ
 		writeDuplicateKey(w, dup, meta)
 		return
 	}
-	if providerLabelTaken(spec.OpenRouterGateway.Accounts, label, "") {
-		http.Error(w, fmt.Sprintf("a provider labelled %q already exists", label), http.StatusConflict)
+	if obelisk.ProviderLabelTaken(spec.OpenRouterGateway.Accounts, label, "") {
+		http.Error(w, fmt.Sprintf("the name %q is already used by another provider", label), http.StatusConflict)
 		return
 	}
 	acc := obelisk.OpenRouterAccount{
@@ -380,9 +388,15 @@ func (s *Server) handlePatchOpenRouterAccount(w http.ResponseWriter, r *http.Req
 				http.Error(w, "name can't be empty", http.StatusBadRequest)
 				return
 			}
-			if providerLabelTaken(spec.OpenRouterGateway.Accounts, label, id) {
-				http.Error(w, fmt.Sprintf("a provider labelled %q already exists", label), http.StatusConflict)
-				return
+			if label != a.Label {
+				if err := obelisk.ValidateProviderLabel(label); err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				if obelisk.ProviderLabelTaken(spec.OpenRouterGateway.Accounts, label, id) {
+					http.Error(w, fmt.Sprintf("the name %q is already used by another provider", label), http.StatusConflict)
+					return
+				}
 			}
 			spec.OpenRouterGateway.Accounts[i].Label = label
 		}

@@ -39,6 +39,7 @@ type Server struct {
 	routes        []obelisk.LLMRoute
 	cursors       map[string]uint64 // round-robin position per route tier
 	listings      map[string]providerListing
+	aliases       map[string]string // provider alias → account id, disabled providers included
 	jobSecret     []byte
 }
 
@@ -84,19 +85,22 @@ func (s *Server) Reload() error {
 	}
 	var upstream []upstreamAccount
 	var infos []ProviderInfo
+	aliases := map[string]string{}
 	for _, a := range spec.OpenRouterGateway.Accounts {
 		key := strings.TrimSpace(creds.Accounts[a.ID])
 		kind := obelisk.NormalizeProviderKind(a.Kind)
 		base := obelisk.ProviderBaseURL(a)
+		aliases[a.Alias] = a.ID
 		infos = append(infos, ProviderInfo{ID: a.ID, Label: a.Label, Kind: kind, BaseURL: base, Enabled: a.Enabled && key != "" && base != ""})
 		if !a.Enabled || key == "" || base == "" {
 			continue
 		}
-		upstream = append(upstream, upstreamAccount{ID: a.ID, Key: key, Label: a.Label, Kind: kind, BaseURL: base})
+		upstream = append(upstream, upstreamAccount{ID: a.ID, Key: key, Label: a.Label, Kind: kind, BaseURL: base, Alias: a.Alias})
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.providers = infos
+	s.aliases = aliases
 	// A replaced key starts fresh: what failed with the old one says nothing about it.
 	for _, old := range s.selector.Snapshot() {
 		for _, acc := range upstream {
@@ -227,12 +231,21 @@ func (s *Server) serveModel(w http.ResponseWriter, r *http.Request, key gatewayk
 		_ = json.NewEncoder(w).Encode(newRouteModel(route))
 		return
 	}
-	if len(key.AllowedModels) > 0 {
-		m := modelEndpointsRe.FindStringSubmatch(rest)
-		if m == nil || !gatewaykeys.ModelAllowed(key.AllowedModels, m[1]) {
+	id, suffix := name, ""
+	if m := modelEndpointsRe.FindStringSubmatch(rest); m != nil {
+		id, suffix = m[1], "/endpoints"
+	}
+	if len(key.AllowedModels) > 0 && (suffix == "" || !s.modelAllowed(key.AllowedModels, id)) {
+		writeGatewayJSON(w, http.StatusNotFound, "model not found")
+		return
+	}
+	if model, accountID, pinned := s.splitModel(id); pinned {
+		acc, ok := findAccount(accounts, accountID)
+		if !ok {
 			writeGatewayJSON(w, http.StatusNotFound, "model not found")
 			return
 		}
+		accounts, rest = []upstreamAccount{acc}, pathModels+"/"+model+suffix
 	}
 	s.lookup(w, r, accounts, rest)
 }
@@ -331,13 +344,23 @@ func (s *Server) serveInference(w http.ResponseWriter, r *http.Request, key gate
 	}
 	if len(key.AllowedModels) > 0 {
 		var status int
-		if body, status, err = restrictBody(body, key.AllowedModels); err != nil {
+		allows := func(model string) bool { return s.modelAllowed(key.AllowedModels, model) }
+		if body, status, err = restrictBody(body, allows); err != nil {
 			writeGatewayJSON(w, status, err.Error())
 			return
 		}
 	}
 
 	route, routed := findRoute(routes, body.model)
+	model, pinnedTo, pinned := s.splitModel(body.model)
+	pinned = pinned && !routed
+	if body.hasModels && body.boundary == "" {
+		names, _ := requestedModels(body.raw)
+		if pinned || slices.ContainsFunc(names, func(n string) bool { _, _, ok := s.splitModel(n); return ok }) {
+			writeGatewayJSON(w, http.StatusBadRequest, `"models" fallbacks cannot be combined with a model@provider name`)
+			return
+		}
+	}
 	var plan []attempt
 	if routed {
 		if want := routeCapability(route); want != capability {
@@ -357,6 +380,25 @@ func (s *Server) serveInference(w http.ResponseWriter, r *http.Request, key gate
 			writeGatewayJSON(w, http.StatusServiceUnavailable, "route "+route.Name+" has no enabled targets")
 			return
 		}
+	} else if pinned {
+		acc, ok := findAccount(selector.Snapshot(), pinnedTo)
+		if !ok {
+			writeGatewayJSON(w, http.StatusServiceUnavailable, "the provider of "+body.model+" is not enabled")
+			return
+		}
+		// A second spelling of "model" would reach the provider with the suffix still on it.
+		if body.boundary == "" {
+			if body.raw, err = canonicalModelBody(body.raw); err != nil {
+				writeGatewayJSON(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+		rewritten, err := body.withModel(model, "")
+		if err != nil {
+			writeGatewayJSON(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		plan = []attempt{{acc: acc, model: model, body: rewritten}}
 	} else {
 		for _, acc := range s.preferAvailable(s.directAccounts(selector, body.model), body.model) {
 			plan = append(plan, attempt{acc: acc, model: body.model, body: body.raw})
@@ -446,6 +488,7 @@ func (s *Server) serveInference(w http.ResponseWriter, r *http.Request, key gate
 
 // ProviderInfo is the configured identity of a provider, used to label metrics.
 type ProviderInfo struct {
+	Alias   string `json:"-"`
 	ID      string `json:"id"`
 	Label   string `json:"label"`
 	Kind    string `json:"kind"`

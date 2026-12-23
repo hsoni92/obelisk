@@ -149,6 +149,7 @@ export function OpenRouterPanel({
     const offers = capabilitiesOf(a.id).map((c) => c.label.toLowerCase());
     const details = [
       { label: "Endpoint", value: hostOf(a.base_url) },
+      { label: "Model suffix", value: a.alias ? `@${a.alias}` : "" },
       { label: "Key", value: a.key_tail ? `…${a.key_tail}` : "" },
       // OpenRouter's own name for the key; for other providers there is none.
       { label: "Key name", value: (openRouter && a.upstream_label) || "" },
@@ -187,6 +188,16 @@ export function OpenRouterPanel({
       tokenConfigured={config?.gateway_token_configured ?? false}
       accessKeys={config?.access_keys ?? []}
       accounts={accounts}
+      labelError={(label, accountId) => {
+        // Mirrors ValidateProviderLabel and ProviderLabelTaken, which have the final say.
+        if (!/^[A-Za-z0-9]([A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/.test(label))
+          return "Use up to 40 letters, digits, '.', '_' or '-', starting and ending with a letter or digit.";
+        const name = label.toLowerCase();
+        const taken = (config?.accounts ?? []).some(
+          (a) => a.id !== accountId && (a.label.toLowerCase() === name || a.alias === name),
+        );
+        return taken ? "Another provider already uses this name." : undefined;
+      }}
       addFields={[
         {
           name: "kind",

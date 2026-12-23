@@ -65,6 +65,33 @@ Job ids returned to clients are gateway ids: signed, and carrying the provider a
 that created the job. Follow-up calls go to that provider only, and another key gets 404. Upstream
 URLs in job responses are rewritten to gateway paths. Listing jobs is not offered.
 
+## Choosing a provider: `model@alias`
+
+Each provider has an **alias**: a slug of its label, set when it is added and kept across renames
+(`accounts[].alias`). New or changed labels are limited to 40 letters, digits, `.`, `_` and `-`
+(starting and ending with a letter or digit), so a new provider's alias is its lowercased label. A
+label can't match another provider's label or alias, ignoring case. Older labels are accepted
+until renamed. `model@alias` goes to that provider only, with no failover, and the provider
+receives `model`. The suffix counts only when it matches a configured alias, since model ids may
+contain `@`. A plain id still means any provider that lists it.
+
+`GET /models` for a model listed by several providers:
+
+| Key | Listed as |
+|---|---|
+| Unrestricted | one `model@alias` per provider |
+| Allows the plain id | `model` |
+| Allows `model@alias` entries | those entries |
+
+A model listed by one provider stays `model` unless the key only allows its qualified name.
+Allowing `model` also allows every `model@alias`; allowing `model@alias` does not allow `model`.
+A route's name grants the route only: a model sharing it is listed and allowed as `model@alias`.
+`@alias` names can't be used in a `models` fallback list, nor can a qualified request carry one.
+Pooling two providers is what routes are for.
+
+Deleting a provider leaves its entries in key allowlists (removing them could empty a list, which
+means "all models"). A later provider with the same alias is covered by them.
+
 ## Access keys
 
 A key may be limited by model/route allowlist and by capability. For restricted keys, any request

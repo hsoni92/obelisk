@@ -160,8 +160,9 @@ func routeCapability(r obelisk.LLMRoute) string {
 	return r.Capability
 }
 
-// serveModels answers GET /models with the routes and the union of every provider's models that
-// the key may use.
+// serveModels answers GET /models with the routes and every provider's models that the key may
+// use. A model several providers serve is listed as model@alias, unless the key allows it by its
+// plain id.
 func (s *Server) serveModels(w http.ResponseWriter, r *http.Request, key gatewaykeys.AccessKey, accounts []upstreamAccount, routes []obelisk.LLMRoute) {
 	listings := make([][]listedModel, len(accounts))
 	failures := make([]*listingError, len(accounts))
@@ -183,10 +184,7 @@ func (s *Server) serveModels(w http.ResponseWriter, r *http.Request, key gateway
 	}
 
 	wanted := r.URL.Query().Get("capability")
-	visible := func(id, capability string) bool {
-		if !gatewaykeys.ModelAllowed(key.AllowedModels, id) {
-			return false
-		}
+	capable := func(capability string) bool {
 		if capability == "" {
 			return wanted == ""
 		}
@@ -196,24 +194,64 @@ func (s *Server) serveModels(w http.ResponseWriter, r *http.Request, key gateway
 	seen := map[string]bool{}
 	for _, route := range routes {
 		seen[route.Name] = true
-		if visible(route.Name, routeCapability(route)) {
+		if gatewaykeys.ModelAllowed(key.AllowedModels, route.Name) && capable(routeCapability(route)) {
 			items = append(items, newRouteModel(route))
 		}
 	}
-	for _, models := range listings {
+
+	// Who serves each id, so one served by several providers can be listed once per provider.
+	type offer struct {
+		acc   upstreamAccount
+		model listedModel
+	}
+	var order []string
+	offers := map[string][]offer{}
+	for i, models := range listings {
 		for _, m := range models {
-			if seen[m.id] || !visible(m.id, m.capability) {
+			list := offers[m.id]
+			if len(list) == 0 {
+				order = append(order, m.id)
+			} else if list[len(list)-1].acc.ID == accounts[i].ID {
 				continue
 			}
-			seen[m.id] = true
-			fields := make(map[string]json.RawMessage, len(m.fields)+1)
-			for k, v := range m.fields {
-				fields[k] = v
+			offers[m.id] = append(list, offer{accounts[i], m})
+		}
+	}
+
+	add := func(o offer, id string) {
+		fields := make(map[string]json.RawMessage, len(o.model.fields)+1)
+		for k, v := range o.model.fields {
+			fields[k] = v
+		}
+		if o.model.capability != "" {
+			fields["capability"], _ = json.Marshal(o.model.capability)
+		}
+		if id != o.model.id {
+			fields["id"], _ = json.Marshal(id)
+			var name string
+			if json.Unmarshal(fields["name"], &name) == nil && name != "" {
+				fields["name"], _ = json.Marshal(name + " (" + o.acc.Label + ")")
 			}
-			if m.capability != "" {
-				fields["capability"], _ = json.Marshal(m.capability)
+		}
+		items = append(items, fields)
+	}
+	restricted := len(key.AllowedModels) > 0
+	for _, id := range order {
+		list := offers[id]
+		// A route takes the plain name, leaving only the qualified ones for the model.
+		shadowed := seen[id]
+		plain := !shadowed && gatewaykeys.ModelAllowed(key.AllowedModels, id)
+		if plain && (restricted || len(list) == 1) {
+			if i := slices.IndexFunc(list, func(o offer) bool { return capable(o.model.capability) }); i >= 0 {
+				add(list[i], id)
 			}
-			items = append(items, fields)
+			continue
+		}
+		for _, o := range list {
+			qualified := id + "@" + o.acc.Alias
+			if capable(o.model.capability) && gatewaykeys.ModelAllowed(key.AllowedModels, qualified) {
+				add(o, qualified)
+			}
 		}
 	}
 	data, err := json.Marshal(map[string]any{"object": "list", "data": items})

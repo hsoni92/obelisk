@@ -62,7 +62,7 @@ func newRouteGateway(t *testing.T, up *routeUpstream) *Server {
 	t.Cleanup(srv.Close)
 	var accounts []upstreamAccount
 	for _, id := range []string{"a", "b", "c"} {
-		accounts = append(accounts, upstreamAccount{ID: id, Key: "k" + id, BaseURL: srv.URL + "/v1"})
+		accounts = append(accounts, upstreamAccount{ID: id, Alias: id, Key: "k" + id, BaseURL: srv.URL + "/v1"})
 	}
 	s := newMultiProviderGateway(accounts)
 	s.routes = []obelisk.LLMRoute{{Name: "free-chat", Tiers: []obelisk.LLMRouteTier{
@@ -148,7 +148,7 @@ func TestRouteAccessAndCatalog(t *testing.T) {
 		t.Fatalf("ungranted route status=%d", rec.Code)
 	}
 	for token, want := range map[string]string{
-		"obk_open":   "free-chat,vendor/direct",
+		"obk_open":   "free-chat,vendor/direct@a,vendor/direct@b,vendor/direct@c,free-chat@a,free-chat@b,free-chat@c",
 		"obk_route":  "free-chat",
 		"obk_direct": "vendor/direct",
 	} {

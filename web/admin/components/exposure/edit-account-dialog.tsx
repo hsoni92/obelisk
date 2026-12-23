@@ -22,6 +22,7 @@ export function EditAccountDialog({
   account,
   noun,
   takenLabels,
+  labelError,
   onSave,
   onClose,
 }: {
@@ -29,6 +30,7 @@ export function EditAccountDialog({
   noun: string;
   /** Lower-cased names of the other accounts. */
   takenLabels: string[];
+  labelError?: (label: string, accountId?: string) => string | undefined;
   /** Reject to keep the dialog open. */
   onSave: (id: string, edit: AccountEdit) => Promise<void>;
   onClose: () => void;
@@ -39,7 +41,15 @@ export function EditAccountDialog({
 
   const name = label.trim();
   const key = apiKey.trim();
-  const taken = !saving && takenLabels.includes(name.toLowerCase());
+  // An unchanged name is left alone, even if it predates the current rules.
+  const nameError =
+    saving || name === account.label
+      ? undefined
+      : takenLabels.includes(name.toLowerCase())
+        ? `Another ${noun} already has this name.`
+        : name
+          ? labelError?.(name, account.id)
+          : undefined;
   const edit: AccountEdit = {
     label: name !== account.label ? name : undefined,
     api_key: key || undefined,
@@ -79,9 +89,9 @@ export function EditAccountDialog({
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
               />
-              {taken && (
+              {nameError && (
                 <p role="alert" className="mt-1 text-[11px] text-destructive">
-                  Another {noun} already has this name.
+                  {nameError}
                 </p>
               )}
             </div>
@@ -100,7 +110,7 @@ export function EditAccountDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!dirty || !name || taken || saving}>
+            <Button type="submit" disabled={!dirty || !name || !!nameError || saving}>
               {saving ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
