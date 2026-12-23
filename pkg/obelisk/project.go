@@ -108,7 +108,7 @@ func FindProject(spec Spec, id string) *Project {
 func ValidateProjectInstanceRefs(spec Spec, p Project, federated []ServiceInstance) error {
 	known := KnownProjectInstanceRefs(spec, federated)
 	for _, ref := range p.InstanceIDs {
-		if IsExposureMemberRef(ref) {
+		if IsExposureMemberRef(ref) || IsDeploymentMemberRef(ref) {
 			continue
 		}
 		if !known[ref] {

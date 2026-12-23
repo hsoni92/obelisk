@@ -294,6 +294,7 @@ func (s *Store) CreateAPIKey(deploymentID, label string) (DeploymentAPIKey, stri
 			Label:     label,
 			Prefix:    token[:16],
 			Hash:      hashAPIKey(token),
+			Token:     token,
 			CreatedAt: time.Now().UTC(),
 		}
 		s.state.Deployments[i].APIKeys = append(s.state.Deployments[i].APIKeys, key)
@@ -301,6 +302,7 @@ func (s *Store) CreateAPIKey(deploymentID, label string) (DeploymentAPIKey, stri
 			return DeploymentAPIKey{}, "", err
 		}
 		key.Hash = ""
+		key.Token = ""
 		return key, token, nil
 	}
 	return DeploymentAPIKey{}, "", ErrNotFound
@@ -317,6 +319,7 @@ func (s *Store) ListAPIKeys(deploymentID string) ([]DeploymentAPIKey, error) {
 		out := make([]DeploymentAPIKey, len(d.APIKeys))
 		for i, k := range d.APIKeys {
 			k.Hash = ""
+			k.Token = ""
 			out[i] = k
 		}
 		return out, nil

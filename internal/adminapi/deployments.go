@@ -472,6 +472,10 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 	baseURL := credentials.DefaultAdminPublicURL(r.Context())
 	for i := range out {
 		out[i].Deployment = withDeploymentPublicURL(baseURL, out[i].Deployment)
+		for j := range out[i].Deployment.APIKeys {
+			out[i].Deployment.APIKeys[j].Hash = ""
+			out[i].Deployment.APIKeys[j].Token = ""
+		}
 	}
 	writeDeployJSON(w, http.StatusOK, map[string]any{"deployments": out})
 }

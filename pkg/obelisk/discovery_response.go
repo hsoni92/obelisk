@@ -72,11 +72,21 @@ func BuildProjectDiscovery(
 		inst = append(inst, InstanceConnectionForAudience(ic, audience))
 	}
 	for _, ref := range p.InstanceIDs {
-		if !want[ref] || !IsExposureMemberRef(ref) {
+		if !want[ref] {
 			continue
 		}
-		if ic, ok := buildExposureConnection(ref, extras); ok {
-			inst = append(inst, InstanceConnectionForAudience(ic, audience))
+		if IsExposureMemberRef(ref) {
+			if ic, ok := buildExposureConnection(ref, extras); ok {
+				inst = append(inst, InstanceConnectionForAudience(ic, audience))
+			}
+			continue
+		}
+		if IsDeploymentMemberRef(ref) {
+			if info, ok := extras.Deployments[ref]; ok {
+				if ic, ok := buildDeploymentConnection(info); ok {
+					inst = append(inst, InstanceConnectionForAudience(ic, audience))
+				}
+			}
 		}
 	}
 	var out ProjectDiscovery

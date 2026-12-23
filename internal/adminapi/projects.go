@@ -10,6 +10,7 @@ import (
 
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/credentials"
+	"github.com/hsoni92/obelisk/internal/deployments"
 	disc "github.com/hsoni92/obelisk/internal/discovery"
 	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 	"github.com/hsoni92/obelisk/internal/mail"
@@ -318,6 +319,58 @@ func newDiscoveryToken() (string, error) {
 	return "obd_" + base64.RawURLEncoding.EncodeToString(b), nil
 }
 
+func (s *Server) projectDiscoveryDeployments(r *http.Request, cfg string, p obelisk.Project) map[string]obelisk.DeploymentDiscoveryInfo {
+	want := false
+	for _, ref := range p.InstanceIDs {
+		if obelisk.IsDeploymentMemberRef(ref) {
+			want = true
+			break
+		}
+	}
+	if !want {
+		return nil
+	}
+	out := make(map[string]obelisk.DeploymentDiscoveryInfo)
+	baseURL := credentials.DefaultAdminPublicURL(r.Context())
+	if mgr, err := s.deploymentsManager(); err == nil {
+		for _, d := range mgr.Store.ListDeployments() {
+			d = withDeploymentPublicURL(baseURL, d)
+			ref := obelisk.DeploymentMemberRef("", d.Name)
+			out[ref] = obelisk.DeploymentDiscoveryInfo{
+				Ref:       ref,
+				ID:        d.ID,
+				Name:      d.Name,
+				PublicURL: d.PublicURL,
+				Token:     deployments.PrimaryAPIKeyToken(d.APIKeys),
+			}
+		}
+	}
+	if reg, err := peer.LoadRegistry(cfg); err == nil {
+		for _, pr := range reg.ListPeers() {
+			if !pr.Admitted {
+				continue
+			}
+			peerDeps, err := s.fetchPeerDeployments(r.Context(), pr.ID)
+			if err != nil {
+				continue
+			}
+			for _, d := range peerDeps {
+				d = withDeploymentPublicURL(baseURL, d)
+				ref := obelisk.DeploymentMemberRef(pr.ID, d.Name)
+				out[ref] = obelisk.DeploymentDiscoveryInfo{
+					Ref:       ref,
+					ID:        d.ID,
+					Name:      d.Name,
+					PeerID:    pr.ID,
+					PublicURL: d.PublicURL,
+					Token:     deployments.PrimaryAPIKeyToken(d.APIKeys),
+				}
+			}
+		}
+	}
+	return out
+}
+
 func (s *Server) handleDiscoverProject(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	auth := r.Header.Get("Authorization")
@@ -354,6 +407,7 @@ func (s *Server) handleDiscoverProject(w http.ResponseWriter, r *http.Request) {
 		observedAt = s.statesCache.at.UTC()
 	}
 	extras := projectDiscoveryExtras(cfg)
+	extras.Deployments = s.projectDiscoveryDeployments(r, cfg, *p)
 	audience := resolveDiscoveryAudience(r)
 	var discOpts obelisk.ProjectDiscoveryOptions
 	if obelisk.IsGateway(spec) {
