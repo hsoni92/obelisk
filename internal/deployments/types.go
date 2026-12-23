@@ -75,9 +75,20 @@ type DeploymentAPIKey struct {
 	Label        string     `json:"label"`
 	Prefix       string     `json:"prefix"`
 	Hash         string     `json:"hash,omitempty"`
+	Token        string     `json:"token,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
 	RequestCount int64      `json:"request_count"`
+}
+
+// PrimaryAPIKeyToken returns the first stored plaintext token for discovery, if any.
+func PrimaryAPIKeyToken(keys []DeploymentAPIKey) string {
+	for _, k := range keys {
+		if k.Token != "" {
+			return k.Token
+		}
+	}
+	return ""
 }
 
 // Deployment defines a managed single-container Docker deployment.

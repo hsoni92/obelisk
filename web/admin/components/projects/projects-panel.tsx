@@ -29,7 +29,10 @@ import {
 import {
   EXPOSURE_MAIL,
   EXPOSURE_OPENROUTER,
+  deploymentMemberLabel,
+  deploymentMemberRef,
   exposureMemberLabel,
+  isDeploymentMemberRef,
   isExposureMemberRef,
 } from "@/lib/project-members";
 import {
@@ -92,8 +95,21 @@ function formatMemberRef(ref: string) {
   if (isExposureMemberRef(ref)) {
     return exposureMemberLabel(ref);
   }
+  if (isDeploymentMemberRef(ref)) {
+    return deploymentMemberLabel(ref);
+  }
   return ref;
 }
+
+type DeploymentOption = {
+  id: string;
+  name: string;
+  status?: string;
+  remote?: boolean;
+  peer_id?: string;
+  peer_name?: string;
+  api_keys?: { id: string }[];
+};
 
 type Props = {
   /** Increment from parent to open the new-project dialog. */
@@ -111,6 +127,23 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
   const [rotateToken] = useRotateProjectDiscoveryTokenMutation();
 
   const [open, setOpen] = useState(false);
+  const [deployments, setDeployments] = useState<DeploymentOption[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/v1/deployments")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { deployments?: DeploymentOption[] } | null) => {
+        if (!cancelled && data?.deployments) {
+          setDeployments(data.deployments);
+        }
+      })
+      .catch(() => {
+        // Non-fatal: projects still work without deployment options.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
   const [edit, setEdit] = useState<ProjectView | null>(null);
   const [name, setName] = useState("");
   const [members, setMembers] = useState<Set<string>>(() => new Set());
@@ -188,8 +221,24 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
             ? { tone: "warn" as const, text: "Enable gateway token on Exposure first" }
             : undefined,
       })),
+      ...deployments.map((d) => {
+        const ref = deploymentMemberRef(d.name, d.remote ? d.peer_id : undefined);
+        const label = d.remote && (d.peer_name || d.peer_id)
+          ? `${d.name} (${d.peer_name || d.peer_id})`
+          : d.name;
+        const hasKey = (d.api_keys?.length ?? 0) > 0;
+        return {
+          ref,
+          label,
+          type: "deployment",
+          enabled: d.status !== "stopped" && d.status !== "failed",
+          note: !hasKey
+            ? { tone: "warn" as const, text: "Create an API key on Deployments for discovery auth" }
+            : undefined,
+        };
+      }),
     ],
-    [instances, exposureMembers],
+    [instances, exposureMembers, deployments],
   );
   const typeByRef = useMemo(
     () => new Map(pickerItems.map((i) => [i.ref, i.type])),

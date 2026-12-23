@@ -33,10 +33,11 @@ func ExposureMemberLabel(ref string) string {
 	}
 }
 
-// ProjectDiscoveryExtras supplies gateway tokens for discovery (not in git-tracked spec).
+// ProjectDiscoveryExtras supplies gateway tokens and deployment info for discovery (not in git-tracked spec).
 type ProjectDiscoveryExtras struct {
 	OpenRouterGatewayToken string
 	MailGatewayToken       string
+	Deployments            map[string]DeploymentDiscoveryInfo
 }
 
 func exposureGatewayURL(path string) string {
