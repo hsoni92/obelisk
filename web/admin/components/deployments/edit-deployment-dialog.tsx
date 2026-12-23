@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
-import { apiError, type Deployment, type EnvVar, type UpdatePolicy } from "./types";
+import { apiError, peerQuery, type Deployment, type EnvVar, type UpdatePolicy } from "./types";
 
 export function EditDeploymentDialog({
   deployment,
@@ -31,6 +31,10 @@ export function EditDeploymentDialog({
   const [policy, setPolicy] = useState<UpdatePolicy>(deployment.update_policy ?? "auto_digest");
   const [healthPath, setHealthPath] = useState(deployment.health_check_path ?? "/health");
   const [openAPIPath, setOpenAPIPath] = useState(deployment.openapi_path ?? "");
+  const [hibernateEnabled, setHibernateEnabled] = useState(Boolean(deployment.hibernate_enabled));
+  const [hibernateIdleSeconds, setHibernateIdleSeconds] = useState(
+    String(deployment.hibernate_idle_seconds && deployment.hibernate_idle_seconds > 0 ? deployment.hibernate_idle_seconds : 300)
+  );
   const [envVars, setEnvVars] = useState<EnvVar[]>(
     deployment.env_vars ? deployment.env_vars.map((e) => ({ ...e })) : []
   );
@@ -42,13 +46,17 @@ export function EditDeploymentDialog({
     setPolicy(deployment.update_policy ?? "auto_digest");
     setHealthPath(deployment.health_check_path ?? "/health");
     setOpenAPIPath(deployment.openapi_path ?? "");
+    setHibernateEnabled(Boolean(deployment.hibernate_enabled));
+    setHibernateIdleSeconds(
+      String(deployment.hibernate_idle_seconds && deployment.hibernate_idle_seconds > 0 ? deployment.hibernate_idle_seconds : 300)
+    );
     setEnvVars(deployment.env_vars ? deployment.env_vars.map((e) => ({ ...e })) : []);
   }, [open, deployment]);
 
   const handleSave = async (redeploy: boolean) => {
     setSaving(true);
     try {
-      const res = await fetch(`/api/v1/deployments/${deployment.id}`, {
+      const res = await fetch(`/api/v1/deployments/${deployment.id}${peerQuery(deployment)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -56,6 +64,8 @@ export function EditDeploymentDialog({
           update_policy: policy,
           health_check_path: healthPath.trim(),
           openapi_path: openAPIPath.trim(),
+          hibernate_enabled: hibernateEnabled,
+          hibernate_idle_seconds: Math.max(10, Number.parseInt(hibernateIdleSeconds, 10) || 300),
           env_vars: envVars.filter((e) => e.key.trim() !== ""),
         }),
       });
@@ -118,6 +128,33 @@ export function EditDeploymentDialog({
                 className="h-8 font-mono text-xs"
               />
             </label>
+          </div>
+
+          <div className="rounded-md border border-border/70 p-3 space-y-2">
+            <label className="flex items-center justify-between gap-2 text-xs cursor-pointer">
+              <span className="font-medium">Auto-Hibernate (freeze on idle)</span>
+              <input
+                type="checkbox"
+                checked={hibernateEnabled}
+                onChange={(e) => setHibernateEnabled(e.target.checked)}
+                className="h-4 w-4 accent-primary"
+              />
+            </label>
+            <p className="text-[11px] text-muted-foreground">
+              Freezes the container (0% CPU, best-effort memory reclaim) after inactivity and wakes in milliseconds on the next request.
+            </p>
+            {hibernateEnabled && (
+              <label className="flex items-center gap-2 text-xs pt-1">
+                <span className="text-muted-foreground">Idle timeout (seconds)</span>
+                <Input
+                  type="number"
+                  min={10}
+                  value={hibernateIdleSeconds}
+                  onChange={(e) => setHibernateIdleSeconds(e.target.value)}
+                  className="h-7 w-24 font-mono text-xs"
+                />
+              </label>
+            )}
           </div>
 
           <div className="space-y-2">

@@ -143,6 +143,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/deployments/{id}/check", s.handleCheckDeployment)
 	mux.HandleFunc("POST /api/v1/deployments/{id}/update", s.handleUpdateDeployment)
 	mux.HandleFunc("POST /api/v1/deployments/{id}/rollback", s.handleRollbackDeployment)
+	mux.HandleFunc("POST /api/v1/deployments/{id}/hibernate", s.handleHibernateDeployment)
+	mux.HandleFunc("POST /api/v1/deployments/{id}/wake", s.handleWakeDeployment)
 	mux.HandleFunc("GET /api/v1/deployments/{id}/logs", s.handleDeploymentLogs)
 	mux.HandleFunc("GET /api/v1/deployments/{id}/metrics", s.handleDeploymentMetrics)
 	mux.HandleFunc("GET /api/v1/deployments/{id}/openapi", s.handleGetDeploymentOpenAPI)

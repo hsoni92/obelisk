@@ -28,6 +28,12 @@ type Manager struct {
 	rolloutMapMu sync.Mutex
 	rolloutMu    map[string]*sync.Mutex
 
+	activityMu     sync.Mutex
+	inFlight       map[string]int
+	lastActivity   map[string]time.Time
+	hibernateMapMu sync.Mutex
+	hibernateMu    map[string]*sync.Mutex
+
 	// Logf receives reaper messages; defaults to the standard logger.
 	Logf func(format string, args ...any)
 

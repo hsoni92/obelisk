@@ -57,6 +57,14 @@ func (m *mockDockerRunner) DisableRestartAndStop(_ context.Context, id string) e
 	return nil
 }
 
+func (m *mockDockerRunner) Pause(_ context.Context, _ string) error {
+	return nil
+}
+
+func (m *mockDockerRunner) Unpause(_ context.Context, _ string) error {
+	return nil
+}
+
 func (m *mockDockerRunner) StopAndRemove(_ context.Context, id string) error {
 	m.stopped = append(m.stopped, id)
 	return nil
