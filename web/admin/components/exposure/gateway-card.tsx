@@ -112,6 +112,8 @@ export type GatewayCardProps = {
   /** Noun for accounts, e.g. "account" / "mailbox". */
   noun: string;
   addFields: AddField[];
+  /** Why an account's `label` value is not acceptable; `accountId` is set when renaming. */
+  labelError?: (label: string, accountId?: string) => string | undefined;
   tokenReveal?: string | null;
   onDismissToken?: () => void;
   /** Optional right-hand pane rendered inside the same card (e.g. metrics). */
@@ -446,6 +448,7 @@ export function GatewayCard(p: GatewayCardProps) {
         noun={p.noun}
         title={p.title}
         fields={p.addFields}
+        labelError={p.labelError}
         onAdd={p.onAdd}
         validate={p.validateAccount}
       />
@@ -454,6 +457,7 @@ export function GatewayCard(p: GatewayCardProps) {
         <EditAccountDialog
           account={editTarget}
           noun={p.noun}
+          labelError={p.labelError}
           takenLabels={p.accounts
             .filter((a) => a.id !== editTarget.id)
             .map((a) => a.label.toLowerCase())}
@@ -527,6 +531,7 @@ function Block({
 }
 
 function AddAccountDialog({
+  labelError,
   open,
   onOpenChange,
   noun,
@@ -540,6 +545,7 @@ function AddAccountDialog({
   noun: string;
   title: string;
   fields: AddField[];
+  labelError?: GatewayCardProps["labelError"];
   onAdd: (values: Record<string, string>) => Promise<void>;
   validate?: (values: Record<string, string>) => Promise<ProviderValidation>;
 }) {
@@ -551,6 +557,7 @@ function AddAccountDialog({
           noun={noun}
           title={title}
           fields={fields}
+          labelError={labelError}
           onAdd={onAdd}
           validate={validate}
           onClose={() => onOpenChange(false)}
@@ -561,6 +568,7 @@ function AddAccountDialog({
 }
 
 function AddAccountForm({
+  labelError,
   noun,
   title,
   fields,
@@ -568,6 +576,7 @@ function AddAccountForm({
   validate,
   onClose,
 }: {
+  labelError?: GatewayCardProps["labelError"];
   noun: string;
   title: string;
   fields: AddField[];
@@ -587,6 +596,9 @@ function AddAccountForm({
   }, [fields, values]);
   const shown = fields.filter((f) => !f.visible || f.visible(effective));
   const complete = shown.every((f) => f.optional || effective[f.name]?.trim());
+  const typedLabel = effective.label?.trim();
+  // Not while submitting: the refetched list already holds the account being added.
+  const nameError = typedLabel && !submitting ? labelError?.(typedLabel) : undefined;
 
   // Debounced live validation: re-runs 600ms after the last keystroke on the
   // fields that affect reachability/auth, ignoring stale responses.
@@ -681,19 +693,25 @@ function AddAccountForm({
               </Select>
             </div>
           ) : (
-            <Field
-              key={f.name}
-              id={`add-${f.name}`}
-              label={f.label}
-              type={f.type}
-              placeholder={f.placeholderFor?.(effective) ?? f.placeholder}
-              autoFocus={i === 0}
-              autoComplete="off"
-              value={values[f.name] ?? ""}
-              onChange={(e) =>
-                setValues((v) => ({ ...v, [f.name]: e.target.value }))
-              }
-            />
+            <React.Fragment key={f.name}>
+              <Field
+                id={`add-${f.name}`}
+                label={f.label}
+                type={f.type}
+                placeholder={f.placeholderFor?.(effective) ?? f.placeholder}
+                autoFocus={i === 0}
+                autoComplete="off"
+                value={values[f.name] ?? ""}
+                onChange={(e) =>
+                  setValues((v) => ({ ...v, [f.name]: e.target.value }))
+                }
+              />
+              {f.name === "label" && nameError && (
+                <p role="alert" className="text-[11px] text-destructive">
+                  {nameError}
+                </p>
+              )}
+            </React.Fragment>
           ),
         )}
         {validate && <ProviderValidationPanel state={check} />}
@@ -702,7 +720,7 @@ function AddAccountForm({
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!complete || !verified || submitting}>
+        <Button type="submit" disabled={!complete || !verified || !!nameError || submitting}>
           {submitting ? "Adding…" : `Add ${noun}`}
         </Button>
       </DialogFooter>

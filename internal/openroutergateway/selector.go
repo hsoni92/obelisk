@@ -8,6 +8,7 @@ type upstreamAccount struct {
 	Label   string
 	Kind    string
 	BaseURL string
+	Alias   string
 }
 
 // Selector round-robins across enabled accounts with upstream keys.

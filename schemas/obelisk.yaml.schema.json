@@ -186,6 +186,7 @@
             "properties": {
               "id": { "type": "string" },
               "label": { "type": "string" },
+              "alias": { "type": "string", "description": "Short name used in model@alias; derived from the label when omitted." },
               "enabled": { "type": "boolean" },
               "kind": { "type": "string", "enum": ["openrouter", "openai_compat"], "description": "Provider kind; both speak the OpenAI-compatible API." },
               "base_url": { "type": "string", "description": "Upstream API base URL (e.g. https://api.openai.com/v1). Defaults to OpenRouter for kind openrouter." },

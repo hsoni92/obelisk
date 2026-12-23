@@ -195,14 +195,8 @@ func (s *Server) handleGetProviderModels(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, map[string][]catalogModel{"models": models})
 }
 
-// providerLabelTaken and accessKeyNameTaken keep names unambiguous in the route editor and in
-// confirmation messages. Expired keys can't be removed, so they don't hold their name.
-func providerLabelTaken(accounts []obelisk.OpenRouterAccount, label, excludeID string) bool {
-	return slices.ContainsFunc(accounts, func(a obelisk.OpenRouterAccount) bool {
-		return a.ID != excludeID && strings.EqualFold(a.Label, label)
-	})
-}
-
+// accessKeyNameTaken keeps names unambiguous in confirmation messages. Expired keys can't be
+// removed, so they don't hold their name.
 func accessKeyNameTaken(keys []gatewaykeys.AccessKey, name, excludeID string) bool {
 	name = strings.TrimSpace(name)
 	return slices.ContainsFunc(keys, func(k gatewaykeys.AccessKey) bool {

@@ -2,6 +2,8 @@ package obelisk
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -50,8 +52,10 @@ type OpenRouterGateway struct {
 
 // OpenRouterAccount is metadata in obelisk.yaml; API keys live in openrouter.credentials.json.
 type OpenRouterAccount struct {
-	ID             string `yaml:"id" json:"id"`
-	Label          string `yaml:"label" json:"label"`
+	ID    string `yaml:"id" json:"id"`
+	Label string `yaml:"label" json:"label"`
+	// Alias names the provider in "model@alias". It does not follow later label changes.
+	Alias          string `yaml:"alias,omitempty" json:"alias,omitempty"`
 	Enabled        bool   `yaml:"enabled" json:"enabled"`
 	Kind           string `yaml:"kind,omitempty" json:"kind,omitempty"`
 	BaseURL        string `yaml:"base_url,omitempty" json:"base_url,omitempty"`
@@ -105,7 +109,72 @@ func trimOpenRouterAccounts(list []OpenRouterAccount) []OpenRouterAccount {
 		}
 		out = append(out, a)
 	}
+	assignProviderAliases(out)
 	return out
+}
+
+const maxProviderAliasLen = 40
+
+var aliasSeparatorRe = regexp.MustCompile(`[^a-z0-9._-]+`)
+
+var providerLabelRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$`)
+
+// ValidateProviderLabel checks a new or changed label. A valid one, lowercased, is its own
+// alias. Saved labels that predate the rule stay loadable.
+func ValidateProviderLabel(label string) error {
+	if !providerLabelRe.MatchString(label) {
+		return fmt.Errorf("provider names use up to %d letters, digits, '.', '_' or '-', starting and ending with a letter or digit", maxProviderAliasLen)
+	}
+	return nil
+}
+
+// ProviderLabelTaken reports whether label would share a name or alias with another account.
+// An alias outlives a rename, so it stays reserved.
+func ProviderLabelTaken(accounts []OpenRouterAccount, label, excludeID string) bool {
+	slug := aliasSlug(label)
+	return slices.ContainsFunc(accounts, func(a OpenRouterAccount) bool {
+		return a.ID != excludeID && (strings.EqualFold(a.Label, label) ||
+			slug != "" && (slug == a.Alias || slug == aliasSlug(a.Label)))
+	})
+}
+
+func aliasSlug(s string) string {
+	slug := strings.Trim(aliasSeparatorRe.ReplaceAllString(strings.ToLower(s), "-"), "-")
+	if len(slug) > maxProviderAliasLen {
+		slug = strings.TrimRight(slug[:maxProviderAliasLen], "-")
+	}
+	return slug
+}
+
+// assignProviderAliases gives every account a unique alias. Saved aliases are claimed first, so
+// a new account can never take one over.
+func assignProviderAliases(list []OpenRouterAccount) {
+	used := map[string]bool{}
+	claim := func(base string) string {
+		alias := base
+		for i := 2; used[alias]; i++ {
+			alias = fmt.Sprintf("%s-%d", base, i)
+		}
+		used[alias] = true
+		return alias
+	}
+	for i := range list {
+		if slug := aliasSlug(list[i].Alias); slug != "" {
+			list[i].Alias = claim(slug)
+		} else {
+			list[i].Alias = ""
+		}
+	}
+	for i := range list {
+		if list[i].Alias != "" {
+			continue
+		}
+		slug := aliasSlug(list[i].Label)
+		if slug == "" {
+			slug = "provider"
+		}
+		list[i].Alias = claim(slug)
+	}
 }
 
 // ValidateOpenRouter returns an error when enabled but misconfigured.

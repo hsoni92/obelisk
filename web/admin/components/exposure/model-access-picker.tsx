@@ -1,12 +1,22 @@
 "use client";
 
 import { modelCost, modelLimits, modelQuota } from "@/components/exposure/model-meta";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { modelSelection, type ModelRef } from "@/lib/model-selection";
 import type { CatalogModel, CatalogProvider } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Loader2, Search, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Loader2,
+  Search,
+  X,
+} from "lucide-react";
 import * as React from "react";
 
 export type ModelCatalog = {
@@ -14,9 +24,17 @@ export type ModelCatalog = {
   providers: CatalogProvider[];
 };
 
+type View = "all" | "selected";
+
+type Row = { key: string; ref: ModelRef; name: string; note?: string; model?: CatalogModel };
+
+type Section = { key: string; title: string; sub?: string; tone: string; route?: boolean };
+
+type Group = Section & { rows: Row[]; error?: boolean };
+
 type Item =
-  | { kind: "header"; key: string; title: string; sub?: string; ids: string[]; tone: string; route?: boolean }
-  | { kind: "model"; key: string; id: string; name: string; note?: string; tone: string; model?: CatalogModel };
+  | (Section & { kind: "header"; open: boolean; refs: ModelRef[]; picked: number; total: number })
+  | (Row & { kind: "model"; tone: string });
 
 // Theme accents, so groups follow whichever theme is active.
 const ROUTE_TONE = "var(--broadcast)";
@@ -31,8 +49,7 @@ const ROW_H = 44;
 
 /**
  * Flat, virtualized allowlist: routes first, then one group per provider.
- * Selection is by model id (that is what the gateway matches), so a model served by
- * several providers ticks everywhere at once.
+ * A model served by several providers is ticked per provider (see modelSelection).
  */
 export function ModelAccessPicker({
   value,
@@ -52,78 +69,120 @@ export function ModelAccessPicker({
   const [query, setQuery] = React.useState("");
   const q = query.trim().toLowerCase();
   const selected = React.useMemo(() => new Set(value), [value]);
+  const selection = React.useMemo(
+    () => modelSelection(catalog.providers, catalog.routes.map((r) => r.name)),
+    [catalog],
+  );
 
-  const items = React.useMemo(() => {
-    const hit = (id: string, name: string) =>
-      !q || id.toLowerCase().includes(q) || name.toLowerCase().includes(q);
-    const out: Item[] = [];
+  const [view, setView] = React.useState<View>("all");
+  // What was ticked on entering "Selected": unticked rows stay put, so a misclick can be undone.
+  const [pinned, setPinned] = React.useState<Set<string>>(() => new Set());
+  // Kept per view, so "Selected" always opens expanded.
+  const [collapsedIn, setCollapsedIn] = React.useState<Record<View, Set<string>>>(() => ({
+    all: new Set(),
+    selected: new Set(),
+  }));
+  const collapsed = collapsedIn[view];
 
-    const routes = catalog.routes.filter((r) => hit(r.name, r.name));
-    if (routes.length) {
+  const groups = React.useMemo(() => {
+    const out: Group[] = [];
+    if (catalog.routes.length) {
       out.push({
-        kind: "header",
         key: "h:routes",
         title: "Routes",
         sub: "allows all of a route's targets",
-        ids: routes.map((r) => r.name),
         tone: ROUTE_TONE,
         route: true,
+        rows: catalog.routes.map((r) => ({
+          key: `r:${r.name}`,
+          ref: { id: r.name },
+          name: r.name,
+        })),
       });
-      for (const r of routes)
-        out.push({ kind: "model", key: `r:${r.name}`, id: r.name, name: r.name, tone: ROUTE_TONE });
     }
 
-    const known = new Set(catalog.routes.map((r) => r.name));
+    const known = new Set([...selection.known, ...catalog.routes.map((r) => r.name)]);
     for (const p of catalog.providers) {
-      for (const m of p.models) known.add(m.id);
-      const models = p.models.filter((m) => hit(m.id, m.name));
-      // A provider whose list failed still gets a header, so the reason is visible.
-      if (!models.length && !(p.error && !q)) continue;
-      const tone = p.error ? ORPHAN_TONE : PROVIDER_TONE;
       out.push({
-        kind: "header",
         key: `h:${p.account_id}`,
         title: p.label,
         sub: p.error ?? p.provider ?? p.host,
-        ids: models.map((m) => m.id),
-        tone,
+        tone: p.error ? ORPHAN_TONE : PROVIDER_TONE,
+        error: !!p.error,
+        rows: p.models.map((m) => {
+          const ref = { id: m.id, alias: p.alias };
+          const entry = selection.entry(ref);
+          const anyProvider =
+            entry !== m.id && selection.isOn(new Set([m.id]), ref) && value.includes(m.id);
+          return {
+            key: `${p.account_id}:${m.id}`,
+            ref,
+            name: m.name,
+            note: anyProvider
+              ? `${m.id} · allowed on any provider`
+              : entry !== m.id || m.name !== m.id
+                ? entry
+                : undefined,
+            model: m,
+          };
+        }),
       });
-      for (const m of models)
-        out.push({
-          kind: "model",
-          key: `${p.account_id}:${m.id}`,
-          id: m.id,
-          name: m.name,
-          note: m.name !== m.id ? m.id : undefined,
-          tone,
-          model: m,
-        });
     }
 
-    const orphans = value.filter((id) => !known.has(id) && hit(id, id));
+    const orphans = [...new Set(view === "selected" ? [...value, ...pinned] : value)].filter(
+      (id) => !known.has(id),
+    );
     if (orphans.length) {
       out.push({
-        kind: "header",
         key: "h:orphans",
         title: catalog.providers.some((p) => p.error)
           ? "Not in any loaded model list"
           : "Not offered by any provider",
-        ids: orphans,
         tone: ORPHAN_TONE,
+        rows: orphans.map((id) => ({ key: `o:${id}`, ref: { id }, name: id })),
       });
-      for (const id of orphans)
-        out.push({ kind: "model", key: `o:${id}`, id, name: id, tone: ORPHAN_TONE });
     }
     return out;
-  }, [catalog, q, value]);
+  }, [catalog, value, view, pinned, selection]);
 
-  const toggle = (ids: string[], on: boolean) => {
-    const next = new Set(value);
-    for (const id of ids) {
-      if (on) next.add(id);
-      else next.delete(id);
+  const items = React.useMemo(() => {
+    const out: Item[] = [];
+    for (const { rows, error: failed, ...group } of groups) {
+      const shown = rows.filter(
+        (r) =>
+          (!q || r.ref.id.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)) &&
+          (view === "all" ||
+            selection.isOn(selected, r.ref) ||
+            selection.isOn(pinned, r.ref)),
+      );
+      // A provider whose list failed still gets a header, so the reason is visible.
+      if (!shown.length && !(failed && !q && view === "all")) continue;
+      // A search opens every section: a hidden match looks like no match.
+      const open = !!q || !collapsed.has(group.key);
+      out.push({
+        ...group,
+        kind: "header",
+        open,
+        refs: shown.map((r) => r.ref),
+        picked: rows.filter((r) => selection.isOn(selected, r.ref)).length,
+        total: rows.length,
+      });
+      if (open) for (const r of shown) out.push({ ...r, kind: "model", tone: group.tone });
     }
-    onChange([...next]);
+    return out;
+  }, [groups, q, view, selected, pinned, collapsed, selection]);
+
+  const toggle = (refs: ModelRef[], on: boolean) => onChange(selection.toggle(value, refs, on));
+  const isOn = (ref: ModelRef) => selection.isOn(selected, ref);
+
+  const headers = items.filter((i) => i.kind === "header");
+  const allCollapsed = headers.length > 0 && headers.every((h) => !h.open);
+  const setCollapsed = (next: Set<string>) =>
+    setCollapsedIn((c) => ({ ...c, [view]: next }));
+  const toggleSection = (key: string) => {
+    const next = new Set(collapsed);
+    if (!next.delete(key)) next.add(key);
+    setCollapsed(next);
   };
 
   const scrollRef = React.useRef<HTMLDivElement>(null);
@@ -135,32 +194,78 @@ export function ModelAccessPicker({
     getItemKey: (i) => items[i].key,
   });
 
+  const changeView = (next: string) => {
+    // Radix reports "" when the active item is clicked again.
+    if (next !== "all" && next !== "selected") return;
+    if (next === "selected") {
+      setPinned(new Set(value));
+      setCollapsedIn((c) => ({ ...c, selected: new Set() }));
+    }
+    setView(next);
+    scrollRef.current?.scrollTo({ top: 0 });
+  };
+  const CollapseIcon = allCollapsed ? ChevronsUpDown : ChevronsDownUp;
+  const collapseLabel = allCollapsed ? "Expand all sections" : "Collapse all sections";
+
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
       <div className="space-y-2 border-b border-border/60 px-6 py-3">
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search models…"
-            aria-label="Search models"
-            className="h-9 pl-9 pr-8 text-[13px]"
-            autoFocus
-          />
-          {query && (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onClick={() => setQuery("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search models…"
+              aria-label="Search models"
+              className="h-9 pl-9 pr-8 text-[13px]"
+              autoFocus
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setQuery("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+          <ToggleGroup
+            type="single"
+            value={view}
+            onValueChange={changeView}
+            aria-label="Show models"
+            className="flex shrink-0 gap-0.5 rounded-full bg-muted p-0.5"
+          >
+            <ToggleGroupItem value="all" className="px-3 py-1 text-[12px]">
+              All
+            </ToggleGroupItem>
+            <ToggleGroupItem value="selected" className="px-3 py-1 text-[12px]">
+              Selected
+              {value.length > 0 && (
+                <span className="ml-1.5 font-semibold tabular-nums">{value.length}</span>
+              )}
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <Button
+            type="button"
+            variant="icon"
+            size="sm"
+            className="size-8 shrink-0 p-0"
+            aria-label={collapseLabel}
+            title={collapseLabel}
+            disabled={!!q || headers.length === 0}
+            onClick={() =>
+              setCollapsed(allCollapsed ? new Set() : new Set(headers.map((h) => h.key)))
+            }
+          >
+            <CollapseIcon className="size-4" aria-hidden />
+          </Button>
         </div>
         <p className="text-[10px] text-muted-foreground">
           Prices are USD per 1M tokens, input / output, as each provider reports them.
@@ -199,7 +304,9 @@ export function ModelAccessPicker({
           </p>
         ) : items.length === 0 ? (
           <p className="py-10 text-center text-[12px] text-muted-foreground">
-            {q ? "No models match your search." : "No models available."}
+            {q ? "No models match your search." : view === "selected"
+              ? "Nothing selected, so every model is allowed."
+              : "No models available."}
           </p>
         ) : (
           <ul className="relative" style={{ height: virt.getTotalSize() }}>
@@ -212,7 +319,13 @@ export function ModelAccessPicker({
                   style={{ height: v.size, transform: `translateY(${v.start}px)` }}
                 >
                   {it.kind === "header" ? (
-                    <GroupHeader item={it} selected={selected} toggle={toggle} />
+                    <GroupHeader
+                      item={it}
+                      toggle={toggle}
+                      isOn={isOn}
+                      onCollapse={() => toggleSection(it.key)}
+                      locked={!!q}
+                    />
                   ) : (
                     <div className="relative h-full pl-6 pr-3">
                       {/* Guide rail tying the row to its group header. */}
@@ -223,13 +336,13 @@ export function ModelAccessPicker({
                       />
                       <label
                         className="ml-6 flex h-full cursor-pointer items-center gap-3 rounded-lg px-3 transition-colors hover:bg-muted/50"
-                        style={selected.has(it.id) ? { background: tint(it.tone, 10) } : undefined}
+                        style={isOn(it.ref) ? { background: tint(it.tone, 10) } : undefined}
                       >
                         <Checkbox
                           className="size-4"
-                          checked={selected.has(it.id)}
-                          onCheckedChange={(c) => toggle([it.id], c === true)}
-                          aria-label={it.id}
+                          checked={isOn(it.ref)}
+                          onCheckedChange={(c) => toggle([it.ref], c === true)}
+                          aria-label={it.ref.alias ? `${it.ref.id} from ${it.ref.alias}` : it.ref.id}
                         />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[13px] leading-4">{it.name}</span>
@@ -274,47 +387,69 @@ function ModelFacts({ model }: { model: CatalogModel }) {
 
 function GroupHeader({
   item,
-  selected,
+  isOn,
   toggle,
+  onCollapse,
+  locked,
 }: {
   item: Extract<Item, { kind: "header" }>;
-  selected: Set<string>;
-  toggle: (ids: string[], on: boolean) => void;
+  isOn: (ref: ModelRef) => boolean;
+  toggle: (refs: ModelRef[], on: boolean) => void;
+  onCollapse: () => void;
+  /** A search holds every section open. */
+  locked: boolean;
 }) {
-  const n = item.ids.filter((id) => selected.has(id)).length;
+  const n = item.refs.filter(isOn).length;
   const initials = item.route ? "R" : item.title.slice(0, 2);
   return (
-    <label
-      className="flex h-full cursor-pointer items-center gap-2.5 border-l-[3px] px-5 text-[11px] text-muted-foreground"
+    <div
+      className="flex h-full items-center gap-2.5 border-l-[3px] pl-5 pr-3 text-[11px] text-muted-foreground"
       style={{ borderColor: item.tone, background: tint(item.tone, 9) }}
     >
       <Checkbox
         className="size-4"
-        disabled={item.ids.length === 0}
-        checked={n === 0 ? false : n === item.ids.length ? true : "indeterminate"}
-        onCheckedChange={(c) => toggle(item.ids, c === true)}
+        disabled={item.refs.length === 0}
+        checked={n === 0 ? false : n === item.refs.length ? true : "indeterminate"}
+        onCheckedChange={(c) => toggle(item.refs, c === true)}
         aria-label={`Select all in ${item.title}`}
       />
-      <span
-        aria-hidden
-        className="flex size-5 shrink-0 items-center justify-center rounded-md text-[9px] font-bold uppercase"
-        style={
-          item.route
-            ? { background: item.tone, color: "var(--broadcast-foreground)" }
-            : { background: tint(item.tone, 18), color: item.tone }
-        }
+      <button
+        type="button"
+        onClick={onCollapse}
+        disabled={locked || item.total === 0}
+        aria-expanded={item.open}
+        className="group flex h-full min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring enabled:cursor-pointer"
       >
-        {initials}
-      </span>
-      <span className="text-[12px] font-semibold text-foreground">{item.title}</span>
-      {item.sub && <span className="truncate font-mono text-[10px]">{item.sub}</span>}
-      <span
-        className="ml-auto rounded-full px-1.5 py-px tabular-nums"
-        style={{ background: tint(item.tone, 16), color: "var(--foreground)" }}
-      >
-        {n > 0 ? `${n} / ` : ""}
-        {item.ids.length}
-      </span>
-    </label>
+        <span
+          aria-hidden
+          className="flex size-5 shrink-0 items-center justify-center rounded-md text-[9px] font-bold uppercase"
+          style={
+            item.route
+              ? { background: item.tone, color: "var(--broadcast-foreground)" }
+              : { background: tint(item.tone, 18), color: item.tone }
+          }
+        >
+          {initials}
+        </span>
+        <span className="shrink-0 text-[12px] font-semibold text-foreground">{item.title}</span>
+        {item.sub && <span className="truncate font-mono text-[10px]">{item.sub}</span>}
+        <span
+          className={cn(
+            "ml-auto shrink-0 rounded-full px-2 py-px tabular-nums text-foreground",
+            item.picked > 0 && "font-semibold",
+          )}
+          style={{ background: tint(item.tone, item.picked > 0 ? 34 : 14) }}
+        >
+          {item.picked > 0 ? `${item.picked} of ${item.total} selected` : item.total}
+        </span>
+        <ChevronDown
+          aria-hidden
+          className={cn(
+            "size-4 shrink-0 transition-transform duration-200 group-hover:text-foreground group-disabled:opacity-30",
+            !item.open && "-rotate-90",
+          )}
+        />
+      </button>
+    </div>
   );
 }

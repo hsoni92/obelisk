@@ -16,7 +16,7 @@ func capabilityAllowed(key gatewaykeys.AccessKey, capability string) bool {
 
 // restrictBody enforces a key's model allowlist on a model-naming request and returns the body to
 // forward. JSON is re-encoded so the gateway and the provider read the same fields.
-func restrictBody(b requestBody, allowed []string) (requestBody, int, error) {
+func restrictBody(b requestBody, allows func(model string) bool) (requestBody, int, error) {
 	if b.boundary == "" {
 		canonical, err := canonicalModelBody(b.raw)
 		if err != nil {
@@ -28,7 +28,7 @@ func restrictBody(b requestBody, allowed []string) (requestBody, int, error) {
 			return b, http.StatusBadRequest, errBadBody
 		}
 		for _, m := range models {
-			if !gatewaykeys.ModelAllowed(allowed, m) {
+			if !allows(m) {
 				return b, http.StatusForbidden, errors.New("model not allowed for this access key")
 			}
 		}
@@ -39,7 +39,7 @@ func restrictBody(b requestBody, allowed []string) (requestBody, int, error) {
 	if b.model == "" {
 		return b, http.StatusBadRequest, errors.New("model is required")
 	}
-	if !gatewaykeys.ModelAllowed(allowed, b.model) {
+	if !allows(b.model) {
 		return b, http.StatusForbidden, errors.New("model not allowed for this access key")
 	}
 	return b, 0, nil
