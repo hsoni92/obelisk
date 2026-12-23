@@ -208,8 +208,31 @@ func (c *RegistryClient) ResolveIdentity(ctx context.Context, provider RegistryP
 	return RegistryIdentity{Username: u.Username, Email: u.GravatarEmail, Name: u.FullName}, nil
 }
 
+// ImageMetadata holds optional repository metadata returned by registry listing APIs.
+type ImageMetadata struct {
+	Name        string `json:"name"`
+	LastUpdated string `json:"last_updated,omitempty"`
+	Description string `json:"description,omitempty"`
+	IsPrivate   bool   `json:"is_private,omitempty"`
+	PullCount   int64  `json:"pull_count,omitempty"`
+	StarCount   int    `json:"star_count,omitempty"`
+}
+
 // ListImages lists repositories accessible by the credential.
 func (c *RegistryClient) ListImages(ctx context.Context, cred RegistryCredential) ([]string, error) {
+	meta, err := c.ListImageMetadata(ctx, cred)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(meta))
+	for _, m := range meta {
+		out = append(out, m.Name)
+	}
+	return out, nil
+}
+
+// ListImageMetadata lists repositories accessible by the credential along with metadata.
+func (c *RegistryClient) ListImageMetadata(ctx context.Context, cred RegistryCredential) ([]ImageMetadata, error) {
 	if cred.Provider == ProviderGHCR {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/user/packages?package_type=container&per_page=50", nil)
 		if err != nil {
@@ -228,21 +251,27 @@ func (c *RegistryClient) ListImages(ctx context.Context, cred RegistryCredential
 			return nil, fmt.Errorf("ghcr list packages failed (%d)", resp.StatusCode)
 		}
 		var pkgs []struct {
-			Name  string `json:"name"`
-			Owner struct {
+			Name       string `json:"name"`
+			Visibility string `json:"visibility"`
+			UpdatedAt  string `json:"updated_at"`
+			Owner      struct {
 				Login string `json:"login"`
 			} `json:"owner"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&pkgs); err != nil {
 			return nil, err
 		}
-		out := make([]string, 0, len(pkgs))
+		out := make([]ImageMetadata, 0, len(pkgs))
 		for _, p := range pkgs {
 			owner := p.Owner.Login
 			if owner == "" {
 				owner = cred.Username
 			}
-			out = append(out, fmt.Sprintf("ghcr.io/%s/%s", owner, p.Name))
+			out = append(out, ImageMetadata{
+				Name:        fmt.Sprintf("ghcr.io/%s/%s", owner, p.Name),
+				LastUpdated: p.UpdatedAt,
+				IsPrivate:   strings.EqualFold(p.Visibility, "private"),
+			})
 		}
 		return out, nil
 	}
@@ -273,16 +302,28 @@ func (c *RegistryClient) ListImages(ctx context.Context, cred RegistryCredential
 	}
 	var parsed struct {
 		Results []struct {
-			Namespace string `json:"namespace"`
-			Name      string `json:"name"`
+			Namespace   string `json:"namespace"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			IsPrivate   bool   `json:"is_private"`
+			PullCount   int64  `json:"pull_count"`
+			StarCount   int    `json:"star_count"`
+			LastUpdated string `json:"last_updated"`
 		} `json:"results"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(parsed.Results))
+	out := make([]ImageMetadata, 0, len(parsed.Results))
 	for _, r := range parsed.Results {
-		out = append(out, r.Namespace+"/"+r.Name)
+		out = append(out, ImageMetadata{
+			Name:        r.Namespace + "/" + r.Name,
+			LastUpdated: r.LastUpdated,
+			Description: r.Description,
+			IsPrivate:   r.IsPrivate,
+			PullCount:   r.PullCount,
+			StarCount:   r.StarCount,
+		})
 	}
 	return out, nil
 }

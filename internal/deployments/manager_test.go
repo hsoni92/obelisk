@@ -312,3 +312,55 @@ func TestResolveEnv(t *testing.T) {
 		}
 	}
 }
+
+type unmappedPortCrashingDocker struct {
+	mockDockerRunner
+}
+
+func (m *unmappedPortCrashingDocker) PublishedTCPPort(_ context.Context, _ string, containerPort int) (int, error) {
+	return 0, fmt.Errorf("docker port staged-1: exit status 1 (no public port '%d/tcp' published for staged-1)", containerPort)
+}
+
+func (m *unmappedPortCrashingDocker) ContainerState(_ context.Context, _ string) (ContainerState, error) {
+	return ContainerState{Status: "exited", ExitCode: 101}, nil
+}
+
+func (m *unmappedPortCrashingDocker) Logs(_ context.Context, _ string, _ int) (string, error) {
+	return "thread 'main' panicked at src/main.rs:287:29:\nfailed to initialize OCR engine from : missing ONNX model file: det.onnx\n", nil
+}
+
+func TestPublishedPortFailureSurfacesContainerLogs(t *testing.T) {
+	store, err := NewStore(filepath.Join(t.TempDir(), "deployments.json"))
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	dep, err := store.CreateDeployment(Deployment{
+		Name:  "ocr-service",
+		Image: "hsoni92/personal-use",
+		Tag:   "ocr-service",
+		Ports: []PortMapping{{HostPort: 28890, ContainerPort: 8080}},
+	})
+	if err != nil {
+		t.Fatalf("CreateDeployment: %v", err)
+	}
+
+	mgr := &Manager{
+		Store:  store,
+		Docker: &unmappedPortCrashingDocker{},
+	}
+
+	_, err = mgr.UpdateToDigest(context.Background(), dep.ID, "", "manual")
+	if err == nil {
+		t.Fatalf("expected rollout to fail when PublishedTCPPort fails")
+	}
+	msg := err.Error()
+	for _, want := range []string{
+		"no public port '8080/tcp' published",
+		"container state: exited (exit code 101)",
+		"panicked at src/main.rs:287:29",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("error missing %q:\n%s", want, msg)
+		}
+	}
+}

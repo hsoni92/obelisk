@@ -79,7 +79,8 @@ func excerptContainerLogs(raw string, maxLines int) string {
 	for _, line := range lines {
 		lower := strings.ToLower(line)
 		if strings.Contains(lower, "error") || strings.Contains(lower, "fatal") ||
-			strings.Contains(lower, "exception") || strings.Contains(lower, "required") {
+			strings.Contains(lower, "exception") || strings.Contains(lower, "required") ||
+			strings.Contains(lower, "panic") {
 			picked = append(picked, strings.TrimSpace(line))
 		}
 	}

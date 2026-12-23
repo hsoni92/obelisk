@@ -9,6 +9,15 @@ export interface RegistryCredential {
   created_at: string;
 }
 
+export interface ImageMetadata {
+  name: string;
+  last_updated?: string;
+  description?: string;
+  is_private?: boolean;
+  pull_count?: number;
+  star_count?: number;
+}
+
 export interface PortMapping {
   host_port: number;
   container_port: number;

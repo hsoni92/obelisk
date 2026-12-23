@@ -252,12 +252,19 @@ func (s *Server) handleListRegistryImages(w http.ResponseWriter, r *http.Request
 		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "registry not found"})
 		return
 	}
-	images, err := mgr.Registry.ListImages(r.Context(), cred)
+	meta, err := mgr.Registry.ListImageMetadata(r.Context(), cred)
 	if err != nil {
 		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	writeDeployJSON(w, http.StatusOK, map[string]any{"images": images})
+	images := make([]string, 0, len(meta))
+	for _, m := range meta {
+		images = append(images, m.Name)
+	}
+	writeDeployJSON(w, http.StatusOK, map[string]any{
+		"images":     images,
+		"image_meta": meta,
+	})
 }
 
 func (s *Server) handleListRegistryTags(w http.ResponseWriter, r *http.Request) {
