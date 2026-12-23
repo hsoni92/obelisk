@@ -45,6 +45,9 @@ export interface Deployment {
   env_vars?: EnvVar[];
   auto_expose: boolean;
   public_url?: string;
+  hibernate_enabled?: boolean;
+  hibernate_idle_seconds?: number;
+  last_activity_at?: string;
   status: string;
   last_error?: string;
   last_checked_at?: string;
@@ -81,6 +84,7 @@ export const POLICY_LABEL: Record<UpdatePolicy, string> = {
 
 export const STATUS_LABEL: Record<string, string> = {
   running: "Running",
+  hibernated: "Hibernated",
   updating: "Updating",
   update_available: "Update available",
   rolled_back: "Rolled back",

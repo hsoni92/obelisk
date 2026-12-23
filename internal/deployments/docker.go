@@ -30,6 +30,8 @@ type DockerRunner interface {
 	ContainerState(ctx context.Context, containerIDOrName string) (ContainerState, error)
 	ListManagedContainers(ctx context.Context) ([]ManagedContainer, error)
 	DisableRestartAndStop(ctx context.Context, containerIDOrName string) error
+	Pause(ctx context.Context, containerIDOrName string) error
+	Unpause(ctx context.Context, containerIDOrName string) error
 }
 
 // CLIDockerRunner executes container operations via the local docker CLI.

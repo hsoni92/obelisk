@@ -24,6 +24,7 @@ type DeploymentStatus string
 
 const (
 	StatusRunning         DeploymentStatus = "running"
+	StatusHibernated      DeploymentStatus = "hibernated"
 	StatusUpdating        DeploymentStatus = "updating"
 	StatusUpdateAvailable DeploymentStatus = "update_available"
 	StatusRolledBack      DeploymentStatus = "rolled_back"
@@ -111,6 +112,9 @@ type Deployment struct {
 	APIKeys              []DeploymentAPIKey `json:"api_keys,omitempty"`
 	AutoExpose           bool               `json:"auto_expose"`
 	PublicURL            string             `json:"public_url,omitempty"`
+	HibernateEnabled     bool               `json:"hibernate_enabled,omitempty"`
+	HibernateIdleSeconds int                `json:"hibernate_idle_seconds,omitempty"`
+	LastActivityAt       *time.Time         `json:"last_activity_at,omitempty"`
 	Status               DeploymentStatus   `json:"status"`
 	LastError            string             `json:"last_error,omitempty"`
 	LastCheckedAt        *time.Time         `json:"last_checked_at,omitempty"`

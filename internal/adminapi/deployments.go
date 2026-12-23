@@ -120,6 +120,7 @@ func (s *Server) RunDeploymentReaper(ctx context.Context) {
 			}
 		}
 	}()
+	go mgr.StartHibernateLoop(ctx, deployments.DefaultHibernateSweepInterval)
 	mgr.StartReaper(ctx, deployments.DefaultReapInterval)
 }
 
@@ -553,13 +554,15 @@ func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var patch struct {
-		Tag             *string                  `json:"tag"`
-		UpdatePolicy    *deployments.UpdatePolicy `json:"update_policy"`
-		HealthCheckPath *string                  `json:"health_check_path"`
-		OpenAPIPath     *string                  `json:"openapi_path"`
-		AutoExpose      *bool                    `json:"auto_expose"`
-		ProjectID       *string                  `json:"project_id"`
-		EnvVars         []deployments.EnvVar     `json:"env_vars"`
+		Tag                  *string                   `json:"tag"`
+		UpdatePolicy         *deployments.UpdatePolicy `json:"update_policy"`
+		HealthCheckPath      *string                   `json:"health_check_path"`
+		OpenAPIPath          *string                   `json:"openapi_path"`
+		AutoExpose           *bool                     `json:"auto_expose"`
+		ProjectID            *string                   `json:"project_id"`
+		HibernateEnabled     *bool                     `json:"hibernate_enabled"`
+		HibernateIdleSeconds *int                      `json:"hibernate_idle_seconds"`
+		EnvVars              []deployments.EnvVar      `json:"env_vars"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -582,6 +585,15 @@ func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Reques
 	}
 	if patch.ProjectID != nil {
 		existing.ProjectID = *patch.ProjectID
+	}
+	if patch.HibernateEnabled != nil {
+		existing.HibernateEnabled = *patch.HibernateEnabled
+	}
+	if patch.HibernateIdleSeconds != nil {
+		existing.HibernateIdleSeconds = *patch.HibernateIdleSeconds
+	}
+	if existing.HibernateEnabled && existing.HibernateIdleSeconds <= 0 {
+		existing.HibernateIdleSeconds = deployments.DefaultHibernateIdleSeconds
 	}
 	if patch.EnvVars != nil {
 		existing.EnvVars = patch.EnvVars
@@ -937,6 +949,50 @@ func withDeploymentPublicURL(baseURL string, d deployments.Deployment) deploymen
 	return d
 }
 
+func (s *Server) handleHibernateDeployment(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	dep, err := mgr.HibernateDeployment(r.Context(), r.PathValue("id"))
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, deployments.ErrNotFound) {
+			status = http.StatusNotFound
+		} else if errors.Is(err, deployments.ErrDeploymentBusy) {
+			status = http.StatusConflict
+		}
+		writeDeployJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, dep)
+}
+
+func (s *Server) handleWakeDeployment(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
+	mgr, err := s.deploymentsManager()
+	if err != nil {
+		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	dep, err := mgr.WakeDeployment(r.Context(), r.PathValue("id"))
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, deployments.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeDeployJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeDeployJSON(w, http.StatusOK, dep)
+}
+
 func (s *Server) handleProxyAppByName(w http.ResponseWriter, r *http.Request) {
 	mgr, err := s.deploymentsManager()
 	if err != nil {
@@ -968,6 +1024,12 @@ func (s *Server) handleProxyAppByName(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	done, err := mgr.BeginRequest(r.Context(), matched.ID)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("wake failed: %v", err)})
+		return
+	}
+	defer done()
 	targetPath := "/" + strings.TrimPrefix(r.PathValue("path"), "/")
 	proxyToDeployment(w, r, *matched, targetPath)
 }
@@ -1128,6 +1190,12 @@ func (s *Server) handleProxyDeploymentRequest(w http.ResponseWriter, r *http.Req
 		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
 		return
 	}
+	done, err := mgr.BeginRequest(r.Context(), d.ID)
+	if err != nil {
+		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("wake failed: %v", err)})
+		return
+	}
+	defer done()
 	targetPath := "/" + strings.TrimPrefix(r.PathValue("path"), "/")
 	proxyToDeployment(w, r, d, targetPath)
 }

@@ -176,6 +176,9 @@ func (s *Store) CreateDeployment(d Deployment) (Deployment, error) {
 	if d.Status == "" {
 		d.Status = StatusStopped
 	}
+	if d.HibernateEnabled && d.HibernateIdleSeconds <= 0 {
+		d.HibernateIdleSeconds = DefaultHibernateIdleSeconds
+	}
 	if d.CreatedAt.IsZero() {
 		d.CreatedAt = time.Now().UTC()
 	}
