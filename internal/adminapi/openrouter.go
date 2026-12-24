@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -35,6 +36,8 @@ type openRouterAccountView struct {
 	KeyFingerprint string `json:"key_fingerprint,omitempty"`
 	// Provider is the detected upstream vendor name (e.g. "Groq"); empty when unrecognised.
 	Provider string `json:"provider,omitempty"`
+	// NeuronsUsed is today's (UTC) consumed Workers AI neurons for Cloudflare providers (cached).
+	NeuronsUsed *float64 `json:"neurons_used,omitempty"`
 }
 
 type openRouterConfigResponse struct {
@@ -77,18 +80,26 @@ func (s *Server) buildOpenRouterConfig(cfg string, spec obelisk.Spec) openRouter
 	for _, a := range spec.OpenRouterGateway.Accounts {
 		_, has := creds.Accounts[a.ID]
 		key := strings.TrimSpace(creds.Accounts[a.ID])
+		base := obelisk.ProviderBaseURL(a)
 		provider := ""
-		if d := detectOrDomain(obelisk.ProviderBaseURL(a), key); d != nil {
+		if d := detectOrDomain(base, key); d != nil {
 			provider = d.Name
+		}
+		var neuronsUsed *float64
+		if a.Enabled && has && key != "" && isCloudflareWorkersAI(base) {
+			if used, ok := cachedCloudflareNeurons(context.Background(), base, a.KeyFingerprint, key); ok {
+				neuronsUsed = &used
+			}
 		}
 		views = append(views, openRouterAccountView{
 			Provider:       provider,
+			NeuronsUsed:    neuronsUsed,
 			Alias:          a.Alias,
 			ID:             a.ID,
 			Label:          a.Label,
 			Enabled:        a.Enabled,
 			Kind:           obelisk.NormalizeProviderKind(a.Kind),
-			BaseURL:        obelisk.ProviderBaseURL(a),
+			BaseURL:        base,
 			Notes:          a.Notes,
 			HasAPIKey:      has && key != "",
 			UpstreamLabel:  a.UpstreamLabel,

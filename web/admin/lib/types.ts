@@ -528,6 +528,8 @@ export type OpenRouterAccountView = {
   key_fingerprint?: string;
   /** Detected upstream vendor, e.g. "Groq". */
   provider?: string;
+  /** Today's (UTC) consumed Workers AI neurons for Cloudflare providers (cached). */
+  neurons_used?: number;
 };
 
 export type GatewayAccessKeyView = {

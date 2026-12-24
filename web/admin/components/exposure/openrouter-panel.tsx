@@ -147,6 +147,10 @@ export function OpenRouterPanel({
   const accounts: GatewayAccount[] = (config?.accounts ?? []).map((a) => {
     const openRouter = a.kind !== "openai_compat";
     const offers = capabilitiesOf(a.id).map((c) => c.label.toLowerCase());
+    const neuronsLabel =
+      a.neurons_used !== undefined
+        ? `${a.neurons_used < 10 ? a.neurons_used.toFixed(2) : Math.round(a.neurons_used).toLocaleString()} neurons used today`
+        : undefined;
     const details = [
       { label: "Endpoint", value: hostOf(a.base_url) },
       { label: "Model suffix", value: a.alias ? `@${a.alias}` : "" },
@@ -154,11 +158,13 @@ export function OpenRouterPanel({
       // OpenRouter's own name for the key; for other providers there is none.
       { label: "Key name", value: (openRouter && a.upstream_label) || "" },
       { label: "Offers", value: offers.join(", ") },
+      { label: "Neurons today", value: neuronsLabel ? neuronsLabel.replace(" neurons used today", "") : "" },
     ].filter((d) => d.value);
     return {
       id: a.id,
       label: a.label,
       namespace: (a.provider || hostOf(a.base_url)).toLowerCase().replace(/\s+/g, "-"),
+      subtitle: neuronsLabel,
       details,
       enabled: a.enabled,
       warning: a.has_api_key ? undefined : "no key",
