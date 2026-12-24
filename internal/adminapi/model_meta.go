@@ -9,11 +9,13 @@ import (
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
-// parseModelList reads an OpenAI-style {"data": [...]} listing, or a bare array. There is no
-// standard for the metadata, so items are read field by field and all of it is optional.
+// parseModelList reads an OpenAI-style {"data": [...]} listing, a Cloudflare Workers AI
+// {"result": [...]} listing, or a bare array. There is no standard for the metadata, so
+// items are read field by field and all of it is optional.
 func parseModelList(body []byte) ([]catalogModel, error) {
 	var doc struct {
-		Data []map[string]any `json:"data"`
+		Data   []map[string]any `json:"data"`
+		Result []map[string]any `json:"result"`
 	}
 	var err error
 	if strings.HasPrefix(strings.TrimSpace(string(body)), "[") {
@@ -24,15 +26,103 @@ func parseModelList(body []byte) ([]catalogModel, error) {
 	if err != nil {
 		return nil, errors.New("not an OpenAI-compatible /models response")
 	}
-	out := make([]catalogModel, 0, len(doc.Data))
-	seen := make(map[string]bool, len(doc.Data))
-	for _, item := range doc.Data {
-		if m := parseModel(item); m.ID != "" && !seen[m.ID] {
+	items := doc.Data
+	cloudflare := false
+	if len(items) == 0 && len(doc.Result) > 0 {
+		items = doc.Result
+		cloudflare = true
+	}
+	out := make([]catalogModel, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		var m catalogModel
+		if cloudflare {
+			m = parseCloudflareModel(item)
+		} else {
+			m = parseModel(item)
+		}
+		if m.ID != "" && !seen[m.ID] {
 			seen[m.ID] = true
 			out = append(out, m)
 		}
 	}
 	return out, nil
+}
+
+// parseCloudflareModel maps a Cloudflare Workers AI /ai/models/search entry into catalogModel.
+// Cloudflare uses "name" (e.g. "@cf/meta/llama-3.1-8b-instruct") as the model identifier,
+// "task" for capability metadata, and "properties" (array of {property_id, value} or map).
+func parseCloudflareModel(item map[string]any) catalogModel {
+	str := func(v any) string { s, _ := v.(string); return strings.TrimSpace(s) }
+	object := func(v any) map[string]any { o, _ := v.(map[string]any); return o }
+	number := func(v any) (float64, bool) {
+		switch n := v.(type) {
+		case float64:
+			return n, true
+		case string:
+			f, err := strconv.ParseFloat(n, 64)
+			return f, err == nil
+		}
+		return 0, false
+	}
+
+	id := str(item["name"])
+	if id == "" {
+		id = str(item["id"])
+	}
+	m := catalogModel{
+		ID:      id,
+		Name:    id,
+		OwnedBy: "cloudflare",
+	}
+	if v, _, ok := strings.Cut(id, "/"); ok && v != "" {
+		// e.g. "@cf/meta/llama-3.1-8b-instruct" -> "meta"
+		rest := strings.TrimPrefix(id, v+"/")
+		if owner, _, ok2 := strings.Cut(rest, "/"); ok2 && owner != "" {
+			m.OwnedBy = owner
+		}
+	}
+
+	// Properties may be a map or a list of {"property_id": ..., "value": ...}.
+	props := object(item["properties"])
+	if props == nil {
+		if list, ok := item["properties"].([]any); ok {
+			props = make(map[string]any, len(list))
+			for _, e := range list {
+				o := object(e)
+				if k := str(o["property_id"]); k != "" {
+					props[k] = o["value"]
+				}
+			}
+		}
+	}
+	if n, ok := number(props["context_window"]); ok && n > 0 {
+		m.ContextLength = int64(n)
+	} else if n, ok := number(props["context_length"]); ok && n > 0 {
+		m.ContextLength = int64(n)
+	}
+	if n, ok := number(props["max_output"]); ok && n > 0 {
+		m.MaxOutput = int64(n)
+	} else if n, ok := number(props["max_output_tokens"]); ok && n > 0 {
+		m.MaxOutput = int64(n)
+	}
+
+	task := object(item["task"])
+	taskName := strings.ToLower(str(task["name"]))
+	taskID := strings.ToLower(str(task["id"]))
+	switch {
+	case strings.Contains(taskName, "embedding") || strings.Contains(taskID, "embedding"):
+		m.Capability = obelisk.CapabilityEmbeddings
+	case strings.Contains(taskName, "text-to-image") || strings.Contains(taskID, "text-to-image"):
+		m.Capability = obelisk.CapabilityImages
+	case strings.Contains(taskName, "speech-recognition") || strings.Contains(taskID, "speech-recognition"):
+		m.Capability = obelisk.CapabilityTranscription
+	case strings.Contains(taskName, "text-to-speech") || strings.Contains(taskID, "text-to-speech"):
+		m.Capability = obelisk.CapabilitySpeech
+	default:
+		m.Capability = obelisk.InferCapability(m.ID, nil)
+	}
+	return m
 }
 
 // parseModel understands the OpenRouter shape and the common variations of it.

@@ -195,15 +195,40 @@ func fetchProviderModels(ctx context.Context, baseURL, apiKey string) ([]string,
 	return ids, status, err
 }
 
-// fetchModelEntries GETs {base}/models and keeps the metadata OpenRouter and OpenAI-style
-// providers expose. status is 0 when the request itself failed.
+// isCloudflareWorkersAI reports whether baseURL is a Cloudflare Workers AI OpenAI-compatible
+// base URL, e.g. https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1.
+func isCloudflareWorkersAI(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "api.cloudflare.com" {
+		return false
+	}
+	p := strings.TrimRight(u.Path, "/")
+	return strings.Contains(p, "/accounts/") && strings.HasSuffix(p, "/ai/v1")
+}
+
+// modelsListURL returns the URL used to list models for a provider base URL.
+// Cloudflare Workers AI does not expose /ai/v1/models; it uses /ai/models/search.
+func modelsListURL(baseURL string) string {
+	base := strings.TrimRight(baseURL, "/")
+	if strings.Contains(base, "openrouter.ai") {
+		return base + "/models?output_modalities=all" // otherwise only text models are listed
+	}
+	if isCloudflareWorkersAI(base) {
+		return strings.TrimSuffix(base, "/v1") + "/models/search?per_page=100"
+	}
+	return base + "/models"
+}
+
+// fetchModelEntries GETs the provider's model listing endpoint and keeps the metadata OpenRouter,
+// OpenAI-style, and Cloudflare Workers AI providers expose. status is 0 when the request itself failed.
 func fetchModelEntries(ctx context.Context, baseURL, apiKey string) ([]catalogModel, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
 	defer cancel()
-	listURL := baseURL + "/models"
-	if strings.Contains(baseURL, "openrouter.ai") {
-		listURL += "?output_modalities=all" // otherwise only text models are listed
-	}
+	listURL := modelsListURL(baseURL)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, nil)
 	if err != nil {
 		return nil, 0, err
