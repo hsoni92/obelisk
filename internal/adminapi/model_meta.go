@@ -106,24 +106,47 @@ func parseCloudflareModel(item map[string]any) catalogModel {
 	} else if n, ok := number(props["max_output_tokens"]); ok && n > 0 {
 		m.MaxOutput = int64(n)
 	}
+	if props["vision"] == true || str(props["vision"]) == "true" {
+		m.Vision = true
+	}
+	if prices, ok := props["price"].([]any); ok {
+		for _, p := range prices {
+			po := object(p)
+			unit := strings.ToLower(str(po["unit"]))
+			if n, ok := number(po["price"]); ok && n >= 0 {
+				if strings.Contains(unit, "input") {
+					v := n
+					m.InputPrice = &v
+				} else if strings.Contains(unit, "output") {
+					v := n
+					m.OutputPrice = &v
+				}
+			}
+		}
+	}
+
+	desc := strings.ToLower(str(item["description"]))
+	hasOutputCost := m.OutputPrice != nil && *m.OutputPrice > 0
+	isDecision := strings.Contains(strings.ToLower(id), "decision") ||
+		(strings.Contains(desc, "decision") && !hasOutputCost)
 
 	task := object(item["task"])
 	taskName := strings.ToLower(str(task["name"]))
-	switch taskName {
-	case "text generation", "image-to-text":
+	switch {
+	case isDecision:
+		m.Capability = obelisk.CapabilityDecisions
+	case taskName == "text generation" || taskName == "image-to-text":
 		m.Capability = obelisk.CapabilityChat
-	case "text embeddings", "multimodal embeddings":
+	case taskName == "text embeddings" || taskName == "multimodal embeddings":
 		m.Capability = obelisk.CapabilityEmbeddings
-	case "text-to-image":
+	case taskName == "text-to-image":
 		m.Capability = obelisk.CapabilityImages
-	case "automatic speech recognition":
+	case taskName == "automatic speech recognition":
 		m.Capability = obelisk.CapabilityTranscription
-	case "text-to-speech":
+	case taskName == "text-to-speech":
 		m.Capability = obelisk.CapabilitySpeech
-	case "text classification":
-		// e.g. @cf/baai/bge-reranker-base is listed under Text Classification by Cloudflare.
-		m.Capability = obelisk.InferCapability(m.ID, nil)
 	default:
+		// e.g. @cf/baai/bge-reranker-base is listed under Text Classification by Cloudflare.
 		m.Capability = obelisk.InferCapability(m.ID, nil)
 	}
 	return m
