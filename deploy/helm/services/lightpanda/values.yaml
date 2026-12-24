@@ -1,0 +1,15 @@
+replicas: 1
+image: lightpanda/browser:latest
+credentials:
+  token: ""
+cdpPort: 9222
+mcpPort: 9223
+mcpEnabled: true
+# Stateless: no PVC. Lightpanda is lightweight compared to Chromium.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi

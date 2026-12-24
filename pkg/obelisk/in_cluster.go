@@ -46,6 +46,9 @@ type ConnectionBlock struct {
 	BunqueueHealthHTTP string               `json:"bunqueue_health_http,omitempty"`
 	BrowserlessHTTP    string               `json:"browserless_http,omitempty"`
 	BrowserlessWS      string               `json:"browserless_ws,omitempty"`
+	LightpandaHTTP     string               `json:"lightpanda_http,omitempty"`
+	LightpandaWS       string               `json:"lightpanda_ws,omitempty"`
+	LightpandaMCPHTTP  string               `json:"lightpanda_mcp_http,omitempty"`
 	ForgejoHTTP        string               `json:"forgejo_http,omitempty"`
 	SilverbulletHTTP   string               `json:"silverbullet_http,omitempty"`
 	KafkaBootstrap     string               `json:"kafka_bootstrap,omitempty"`
@@ -152,6 +155,17 @@ func buildInClusterBlock(spec Spec, inst ServiceInstance, namespace string) Conn
 	case "browserless":
 		b.BrowserlessHTTP = fmt.Sprintf("http://%s:3000", host)
 		b.BrowserlessWS = fmt.Sprintf("ws://%s:3000", host)
+	case "lightpanda":
+		tmp := InstanceConnection{}
+		FillLightpandaConnection(&tmp, inst,
+			fmt.Sprintf("http://%s:%d", host, LightpandaCDPPort),
+			fmt.Sprintf("http://%s:%d", host, LightpandaMCPPort),
+		)
+		b.LightpandaHTTP = tmp.LightpandaHTTP
+		b.LightpandaWS = tmp.LightpandaWS
+		b.LightpandaMCPHTTP = tmp.LightpandaMCPHTTP
+		b.McpServersConfig = tmp.McpServersConfig
+		b.McpClaudeCode = tmp.McpClaudeCode
 	case "opensandbox":
 		b.OpenSandboxHTTP = fmt.Sprintf("http://%s:8080", host)
 	case "forgejo":

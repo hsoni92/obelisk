@@ -239,7 +239,7 @@ export function ConfigureInstanceDialog({
     } else if (instance.type === "qdrant") {
       const access_key = String(data.get("access_key") || "");
       if (access_key) body.access_key = access_key;
-    } else if (instance.type === "browserless") {
+    } else if (instance.type === "browserless" || instance.type === "lightpanda") {
       const access_key = String(data.get("access_key") || "");
       if (access_key) body.access_key = access_key;
     } else if (instance.type === "searxng") {
@@ -424,6 +424,14 @@ export function ConfigureInstanceDialog({
               {instance.type === "browserless" && (
                 <Field
                   label="Access token"
+                  name="access_key"
+                  type="password"
+                  placeholder="Leave blank to keep current"
+                />
+              )}
+              {instance.type === "lightpanda" && (
+                <Field
+                  label="API key (LP_TOKEN)"
                   name="access_key"
                   type="password"
                   placeholder="Leave blank to keep current"

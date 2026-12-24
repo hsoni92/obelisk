@@ -30,6 +30,7 @@ var adminUICapableTypes = map[string]adminUICapability{
 	"silverbullet": {Port: 3000, Kind: "primary"},
 	"searxng":      {Port: 8080, Kind: "primary"},
 	"browserless": {Port: 3000, Kind: "primary"},
+	"lightpanda":  {Port: 9222, Kind: "primary"},
 	"opensandbox": {Port: 8080, Kind: "primary"},
 	"qdrant":      {Port: 6333, Kind: "primary"},
 	"redpanda":    {Port: 8081, Kind: "primary"},

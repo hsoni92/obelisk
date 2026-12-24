@@ -21,7 +21,7 @@ type InstanceCredentials struct {
 type ServiceInstance struct {
 	// ID is the immutable route slug (e.g. calm-otter) used in edge hostnames and Helm release names.
 	ID          string                 `yaml:"id" json:"id"`
-	Type        string                 `yaml:"type" json:"type"` // postgres | mysql | mongodb | redis | rustfs | qdrant | searxng | redpanda | unimeter | bunqueue | browserless | forgejo | silverbullet | victorialogs | mempalace | opensandbox
+	Type        string                 `yaml:"type" json:"type"` // postgres | mysql | mongodb | redis | rustfs | qdrant | searxng | redpanda | unimeter | bunqueue | browserless | lightpanda | forgejo | silverbullet | victorialogs | mempalace | opensandbox
 	DisplayName string                 `yaml:"display_name,omitempty" json:"display_name,omitempty"`
 	Enabled     bool                   `yaml:"enabled" json:"enabled"`
 	// Locked blocks termination until unlocked (independent of project membership).
@@ -74,7 +74,7 @@ func DefaultCredentialsForType(typ string) InstanceCredentials {
 		return InstanceCredentials{
 			SecretKey: randomDevSecret(32),
 		}
-	case "browserless", "opensandbox":
+	case "browserless", "lightpanda", "opensandbox":
 		return InstanceCredentials{
 			AccessKey: randomDevSecret(32),
 		}
@@ -145,7 +145,7 @@ func InstanceCredentialsStashable(typ string, c InstanceCredentials) bool {
 		return strings.TrimSpace(c.Password) != ""
 	case "rustfs":
 		return strings.TrimSpace(c.AccessKey) != "" && strings.TrimSpace(c.SecretKey) != ""
-	case "qdrant", "browserless", "mempalace", "opensandbox":
+	case "qdrant", "browserless", "lightpanda", "mempalace", "opensandbox":
 		return strings.TrimSpace(c.AccessKey) != ""
 	default:
 		return strings.TrimSpace(c.Password) != "" ||
@@ -176,10 +176,10 @@ func SlugID(s string) string {
 
 func ValidateServiceType(typ string) error {
 	switch typ {
-	case "postgres", "mysql", "mongodb", "redis", "rustfs", "qdrant", "searxng", "redpanda", "unimeter", "bunqueue", "browserless", "forgejo", "silverbullet", "victorialogs", "mempalace", "opensandbox":
+	case "postgres", "mysql", "mongodb", "redis", "rustfs", "qdrant", "searxng", "redpanda", "unimeter", "bunqueue", "browserless", "lightpanda", "forgejo", "silverbullet", "victorialogs", "mempalace", "opensandbox":
 		return nil
 	default:
-		return fmt.Errorf("type must be postgres, mysql, mongodb, redis, rustfs, qdrant, searxng, redpanda, unimeter, bunqueue, browserless, forgejo, silverbullet, victorialogs, mempalace, or opensandbox")
+		return fmt.Errorf("type must be postgres, mysql, mongodb, redis, rustfs, qdrant, searxng, redpanda, unimeter, bunqueue, browserless, lightpanda, forgejo, silverbullet, victorialogs, mempalace, or opensandbox")
 	}
 }
 

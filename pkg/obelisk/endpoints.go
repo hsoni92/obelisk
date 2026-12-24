@@ -38,6 +38,9 @@ type InstanceConnection struct {
 	BunqueueHealthHTTP string               `json:"bunqueue_health_http,omitempty"`
 	BrowserlessHTTP    string               `json:"browserless_http,omitempty"`
 	BrowserlessWS      string               `json:"browserless_ws,omitempty"`
+	LightpandaHTTP     string               `json:"lightpanda_http,omitempty"`
+	LightpandaWS       string               `json:"lightpanda_ws,omitempty"`
+	LightpandaMCPHTTP  string               `json:"lightpanda_mcp_http,omitempty"`
 	ForgejoHTTP        string               `json:"forgejo_http,omitempty"`
 	SilverbulletHTTP   string               `json:"silverbullet_http,omitempty"`
 	AdminUIHTTP        string               `json:"admin_ui_http,omitempty"`
@@ -207,6 +210,18 @@ func BuildConnections(spec Spec, states map[string]string) Connections {
 			} else {
 				ic.BrowserlessHTTP = fmt.Sprintf("http://%s:3000", inst.ReleaseName())
 				ic.BrowserlessWS = fmt.Sprintf("ws://%s:3000", inst.ReleaseName())
+			}
+		case "lightpanda":
+			if vpsEdge && AdminUIEdgeEnabled(inst) {
+				cdpBase := PublicHTTPEdgeURL(inst)
+				// Lightpanda MCP listens on a separate port (9223) with no dedicated HTTP edge route yet;
+				// omit MCP URLs from the edge block so clients are not given an unreachable in-cluster host.
+				// In-cluster MCP URLs and copy-ready configs remain populated in ic.InCluster.
+				FillLightpandaConnection(&ic, inst, cdpBase, "")
+			} else {
+				cdpBase := fmt.Sprintf("http://%s:%d", inst.ReleaseName(), LightpandaCDPPort)
+				mcpBase := fmt.Sprintf("http://%s:%d", inst.ReleaseName(), LightpandaMCPPort)
+				FillLightpandaConnection(&ic, inst, cdpBase, mcpBase)
 			}
 		case "opensandbox":
 			if vpsEdge && AdminUIEdgeEnabled(inst) {

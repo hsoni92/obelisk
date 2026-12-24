@@ -90,6 +90,7 @@ const TYPES: {
   { id: "redpanda", label: "Redpanda", desc: "Kafka-compatible streaming platform.", category: "Cache & messaging", icon: Radio },
   { id: "bunqueue", label: "bunqueue", desc: "Bun job queue · TCP 6789 / HTTP 6790.", category: "Cache & messaging", icon: ListOrdered },
   { id: "browserless", label: "Browserless", desc: "Headless Chromium over HTTP/WebSocket · 1 vCPU / 1 GiB cap.", category: "Vector & search", icon: Globe },
+  { id: "lightpanda", label: "Lightpanda", desc: "Lightweight headless browser with CDP & native HTTP MCP.", category: "Vector & search", icon: Globe },
   { id: "unimeter", label: "Unimeter", desc: "Usage metering and billing events.", category: "Metering", icon: Activity },
   { id: "forgejo", label: "Forgejo", desc: "Self-hosted Git forge with a ready obelisk admin login. Web UI is on the HTTP edge by default.", category: "Dev tools", icon: GitBranch },
   { id: "silverbullet", label: "SilverBullet", desc: "Personal knowledge workspace with a ready obelisk admin login and default space at /.", category: "Dev tools", icon: BookOpen },
