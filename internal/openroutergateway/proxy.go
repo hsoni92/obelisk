@@ -83,6 +83,10 @@ func forwardResponse(w http.ResponseWriter, resp *http.Response) {
 			w.Header().Add(k, v)
 		}
 	}
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") && w.Header().Get("X-Accel-Buffering") == "" {
+		// Some reverse proxies (Kong/nginx) buffer proxied bodies by default, which stalls SSE.
+		w.Header().Set("X-Accel-Buffering", "no")
+	}
 	w.WriteHeader(resp.StatusCode)
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 		_, _ = io.Copy(w, resp.Body)

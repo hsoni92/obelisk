@@ -61,25 +61,30 @@ type kongCertificate struct {
 }
 
 type kongService struct {
-	Name     string       `yaml:"name"`
-	URL      string       `yaml:"url,omitempty"`
-	Host     string       `yaml:"host,omitempty"`
-	Port     int          `yaml:"port,omitempty"`
-	Protocol string       `yaml:"protocol,omitempty"`
-	Routes   []kongRoute  `yaml:"routes"`
-	Plugins  []kongPlugin `yaml:"plugins,omitempty"`
+	Name           string       `yaml:"name"`
+	URL            string       `yaml:"url,omitempty"`
+	Host           string       `yaml:"host,omitempty"`
+	Port           int          `yaml:"port,omitempty"`
+	Protocol       string       `yaml:"protocol,omitempty"`
+	ConnectTimeout int          `yaml:"connect_timeout,omitempty"`
+	ReadTimeout    int          `yaml:"read_timeout,omitempty"`
+	WriteTimeout   int          `yaml:"write_timeout,omitempty"`
+	Routes         []kongRoute  `yaml:"routes"`
+	Plugins        []kongPlugin `yaml:"plugins,omitempty"`
 }
 
 type kongRoute struct {
-	Name         string       `yaml:"name"`
-	Paths        []string     `yaml:"paths,omitempty"`
-	Hosts        []string     `yaml:"hosts,omitempty"`
-	Protocols    []string     `yaml:"protocols,omitempty"`
-	Methods      []string     `yaml:"methods,omitempty"`
-	SNIs         []string     `yaml:"snis,omitempty"`
-	StripPath    *bool        `yaml:"strip_path,omitempty"`
-	PreserveHost *bool        `yaml:"preserve_host,omitempty"`
-	Plugins      []kongPlugin `yaml:"plugins,omitempty"`
+	Name              string       `yaml:"name"`
+	Paths             []string     `yaml:"paths,omitempty"`
+	Hosts             []string     `yaml:"hosts,omitempty"`
+	Protocols         []string     `yaml:"protocols,omitempty"`
+	Methods           []string     `yaml:"methods,omitempty"`
+	SNIs              []string     `yaml:"snis,omitempty"`
+	StripPath         *bool        `yaml:"strip_path,omitempty"`
+	PreserveHost      *bool        `yaml:"preserve_host,omitempty"`
+	RequestBuffering  *bool        `yaml:"request_buffering,omitempty"`
+	ResponseBuffering *bool        `yaml:"response_buffering,omitempty"`
+	Plugins           []kongPlugin `yaml:"plugins,omitempty"`
 }
 
 type kongPlugin struct {
@@ -135,6 +140,9 @@ func kongServiceEqual(a, b kongService) bool {
 	} else if a.URL != b.URL {
 		return false
 	}
+	if a.ConnectTimeout != b.ConnectTimeout || a.ReadTimeout != b.ReadTimeout || a.WriteTimeout != b.WriteTimeout {
+		return false
+	}
 	if len(a.Routes) != len(b.Routes) || len(a.Plugins) != len(b.Plugins) {
 		return false
 	}
@@ -147,7 +155,8 @@ func kongServiceEqual(a, b kongService) bool {
 		if !stringSliceEqual(ra.Protocols, rb.Protocols) || !stringSliceEqual(ra.SNIs, rb.SNIs) || !stringSliceEqual(ra.Methods, rb.Methods) {
 			return false
 		}
-		if !boolPtrEqual(ra.StripPath, rb.StripPath) || !boolPtrEqual(ra.PreserveHost, rb.PreserveHost) {
+		if !boolPtrEqual(ra.StripPath, rb.StripPath) || !boolPtrEqual(ra.PreserveHost, rb.PreserveHost) ||
+			!boolPtrEqual(ra.RequestBuffering, rb.RequestBuffering) || !boolPtrEqual(ra.ResponseBuffering, rb.ResponseBuffering) {
 			return false
 		}
 	}
