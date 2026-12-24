@@ -212,14 +212,17 @@ func BuildConnections(spec Spec, states map[string]string) Connections {
 				ic.BrowserlessWS = fmt.Sprintf("ws://%s:3000", inst.ReleaseName())
 			}
 		case "lightpanda":
-			cdpBase := fmt.Sprintf("http://%s:%d", inst.ReleaseName(), LightpandaCDPPort)
-			if vpsEdge {
-				if u := PublicHTTPEdgeURL(inst); u != "" {
-					cdpBase = u
-				}
+			if vpsEdge && AdminUIEdgeEnabled(inst) {
+				cdpBase := PublicHTTPEdgeURL(inst)
+				// Lightpanda MCP listens on a separate port (9223) with no dedicated HTTP edge route yet;
+				// omit MCP URLs from the edge block so clients are not given an unreachable in-cluster host.
+				// In-cluster MCP URLs and copy-ready configs remain populated in ic.InCluster.
+				FillLightpandaConnection(&ic, inst, cdpBase, "")
+			} else {
+				cdpBase := fmt.Sprintf("http://%s:%d", inst.ReleaseName(), LightpandaCDPPort)
+				mcpBase := fmt.Sprintf("http://%s:%d", inst.ReleaseName(), LightpandaMCPPort)
+				FillLightpandaConnection(&ic, inst, cdpBase, mcpBase)
 			}
-			mcpBase := fmt.Sprintf("http://%s:%d", inst.ReleaseName(), LightpandaMCPPort)
-			FillLightpandaConnection(&ic, inst, cdpBase, mcpBase)
 		case "opensandbox":
 			if vpsEdge && AdminUIEdgeEnabled(inst) {
 				ic.OpenSandboxHTTP = PublicHTTPEdgeURL(inst)
