@@ -147,18 +147,45 @@ export function OpenRouterPanel({
   const accounts: GatewayAccount[] = (config?.accounts ?? []).map((a) => {
     const openRouter = a.kind !== "openai_compat";
     const offers = capabilitiesOf(a.id).map((c) => c.label.toLowerCase());
-    const neuronsLabel =
+    const NEURONS_FREE_LIMIT = 10_000;
+    const neuronsFormatted =
       a.neurons_used !== undefined
-        ? `${a.neurons_used < 10 ? a.neurons_used.toFixed(2) : Math.round(a.neurons_used).toLocaleString()} neurons used today`
+        ? a.neurons_used < 10
+          ? a.neurons_used.toFixed(2)
+          : Math.round(a.neurons_used).toLocaleString()
         : undefined;
-    const details = [
+    const overFreeLimit = (a.neurons_used ?? 0) > NEURONS_FREE_LIMIT;
+    const neuronsLabel = neuronsFormatted
+      ? overFreeLimit
+        ? `${neuronsFormatted} neurons used today (over 10,000 free limit)`
+        : `${neuronsFormatted} / 10,000 neurons today`
+      : undefined;
+    const details: GatewayAccount["details"] = [
       { label: "Endpoint", value: hostOf(a.base_url) },
       { label: "Model suffix", value: a.alias ? `@${a.alias}` : "" },
       { label: "Key", value: a.key_tail ? `…${a.key_tail}` : "" },
       // OpenRouter's own name for the key; for other providers there is none.
       { label: "Key name", value: (openRouter && a.upstream_label) || "" },
       { label: "Offers", value: offers.join(", ") },
-      { label: "Neurons today", value: neuronsLabel ? neuronsLabel.replace(" neurons used today", "") : "" },
+      ...(a.neurons_used !== undefined && neuronsFormatted
+        ? [
+            {
+              label: "Neurons today",
+              value: overFreeLimit
+                ? `${neuronsFormatted} / 10,000 (over limit)`
+                : `${neuronsFormatted} / 10,000`,
+              progress: {
+                value: a.neurons_used,
+                max: NEURONS_FREE_LIMIT,
+                tone: overFreeLimit
+                  ? ("danger" as const)
+                  : a.neurons_used >= NEURONS_FREE_LIMIT * 0.8
+                    ? ("warning" as const)
+                    : ("default" as const),
+              },
+            },
+          ]
+        : []),
     ].filter((d) => d.value);
     return {
       id: a.id,
