@@ -5,7 +5,7 @@ One OpenAI-style API over every configured provider. The contract is in
 
 ## Endpoints
 
-Base URL `{origin}/ai/v1`; `/llm/v1` and `/openrouter/api/v1` still work. `model` is a route name or a provider's model id.
+Base URL `{origin}/ai/v1`; `/v1`, `/llm/v1` and `/openrouter/api/v1` also work. `model` is a route name or a provider's model id.
 
 | Capability | Endpoint |
 |---|---|
@@ -41,7 +41,7 @@ curl https://<vps>/ai/v1/decisions -H "Authorization: Bearer $KEY" -H "Content-T
    - **Duplicate keys are rejected** (stored fingerprint in `obelisk.yaml`).
 3. Turn **Enable gateway** on.
    - To rename a provider or replace its key, use the pencil on its row. Routes and access keys keep working. The URL can't be changed; add a new provider instead.
-4. Point clients at `{origin}/ai/v1` (OpenAI `base_url`) with the access key as `api_key`. The older `{origin}/llm/v1`, `{origin}/openrouter/api/v1` and the controller's `/api/v1/*` keep working.
+4. Point clients at `{origin}/ai/v1` (OpenAI `base_url`) with the access key as `api_key`. The bare `{origin}/v1`, the older `{origin}/llm/v1`, `{origin}/openrouter/api/v1` and the controller's `/api/v1/*` also work.
 
 A request whose `model` is not a route name goes to `model@alias`'s provider, or for a plain id is round-robined across the enabled providers that list it (all of them if none is known to). Providers in `obelisk.yaml` are `openrouter_gateway.accounts[]` with optional `kind` (`openrouter` | `openai_compat`) and `base_url`; existing accounts default to OpenRouter.
 
@@ -106,7 +106,7 @@ Direct controller port (cluster): `http://<host>:8081/api/v1`.
 
 Local `make dev-api` uses **:18081** by default (`OBELISK_GATEWAY_LISTEN` / `GATEWAY_LISTEN` in Makefile) so it does not clash with other services on host :8081.
 
-`next dev` has no Kong, so `web/admin/next.config.ts` forwards `/ai`, `/llm` and `/openrouter` to the gateway: `http://localhost:3080/ai/v1` works locally. Set `OBELISK_GATEWAY_URL` if the gateway is not on `http://127.0.0.1:18081`.
+`next dev` has no Kong, so `web/admin/next.config.ts` forwards `/ai`, `/llm`, `/openrouter` and `/v1` to the gateway: `http://localhost:3080/ai/v1` works locally. Set `OBELISK_GATEWAY_URL` if the gateway is not on `http://127.0.0.1:18081`.
 
 ## Limit a key to specific models
 
@@ -147,4 +147,4 @@ client = OpenAI(
 
 ## Kong
 
-Routes `/llm` and `/openrouter` → controller `:8081` with `strip_path: true` in `kong-dbless.yaml`.
+Routes `/ai`, `/llm` and `/openrouter` → controller `:8081` with `strip_path: true`, plus `/v1` with `strip_path: false`, in `kong-dbless.yaml`. Request and response buffering are off on those routes so SSE tool-call streams reach coding clients incrementally; the service keeps 10-minute read/write timeouts.

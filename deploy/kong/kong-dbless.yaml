@@ -37,6 +37,14 @@ services:
           - /llm
           - /ai
         strip_path: true
+        request_buffering: false
+        response_buffering: false
+      - name: openrouter-v1
+        paths:
+          - /v1
+        strip_path: false
+        request_buffering: false
+        response_buffering: false
   - name: mail-gateway
     url: http://obelisk-controller:8082
     routes:

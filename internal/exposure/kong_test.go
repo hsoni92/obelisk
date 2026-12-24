@@ -1,6 +1,8 @@
 package exposure
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -66,6 +68,53 @@ services:
 	}
 	if !strings.Contains(s, "preserve_host: true") {
 		t.Fatalf("missing preserve_host:\n%s", s)
+	}
+}
+
+func TestMergeInstanceRoutes_PreservesGatewayStreamingAndTimeouts(t *testing.T) {
+	base, err := os.ReadFile(filepath.Join("..", "..", "deploy", "helm", "platform", "files", "kong-dbless.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := mergeInstanceRoutes(base, obelisk.DefaultSpec("vps"), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc kongDeclarative
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var svc *kongService
+	for i := range doc.Services {
+		if doc.Services[i].Name == "openrouter-gateway" {
+			svc = &doc.Services[i]
+		}
+	}
+	if svc == nil {
+		t.Fatalf("openrouter-gateway service missing:\n%s", out)
+	}
+	if svc.ReadTimeout != 600000 || svc.WriteTimeout != 600000 {
+		t.Fatalf("gateway timeouts dropped: read=%d write=%d", svc.ReadTimeout, svc.WriteTimeout)
+	}
+	found := map[string]bool{}
+	for _, r := range svc.Routes {
+		if r.RequestBuffering == nil || *r.RequestBuffering || r.ResponseBuffering == nil || *r.ResponseBuffering {
+			t.Fatalf("route %s must disable request/response buffering: %+v", r.Name, r)
+		}
+		if r.Name == "openrouter" && (r.StripPath == nil || !*r.StripPath) {
+			t.Fatalf("openrouter route must strip public path prefixes: %+v", r)
+		}
+		if r.Name == "openrouter-v1" && (r.StripPath == nil || *r.StripPath) {
+			t.Fatalf("openrouter-v1 route must keep /v1: %+v", r)
+		}
+		found[r.Name] = true
+	}
+	if !found["openrouter"] || !found["openrouter-v1"] {
+		t.Fatalf("gateway routes missing: %v", found)
+	}
+	changed := strings.Replace(string(out), "response_buffering: false", "response_buffering: true", 1)
+	if kongYAMLSemanticallyEqual(out, []byte(changed)) {
+		t.Fatal("semantic equality must notice buffering changes")
 	}
 }
 
