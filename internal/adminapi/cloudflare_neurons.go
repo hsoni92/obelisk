@@ -25,9 +25,13 @@ type neuronsCacheEntry struct {
 }
 
 var cloudflareNeuronsCache = struct {
-	mu sync.Mutex
-	m  map[string]neuronsCacheEntry
-}{m: map[string]neuronsCacheEntry{}}
+	mu       sync.Mutex
+	m        map[string]neuronsCacheEntry
+	inFlight map[string]bool
+}{
+	m:        map[string]neuronsCacheEntry{},
+	inFlight: map[string]bool{},
+}
 
 // cloudflareAccountID extracts the account ID from a Cloudflare Workers AI base URL
 // like https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1.
@@ -46,8 +50,9 @@ func cloudflareAccountID(baseURL string) string {
 }
 
 // cachedCloudflareNeurons returns today's (UTC) total consumed Workers AI neurons
-// for the account, caching results for 5 minutes (and failures for 2 minutes).
-func cachedCloudflareNeurons(ctx context.Context, baseURL, keyFingerprint, apiKey string) (float64, bool) {
+// for the account without blocking the caller. On a cache miss or when stale,
+// it triggers a single background refresh (5-minute TTL, 2-minute failure TTL).
+func cachedCloudflareNeurons(baseURL, keyFingerprint, apiKey string) (float64, bool) {
 	accountID := cloudflareAccountID(baseURL)
 	if accountID == "" || strings.TrimSpace(apiKey) == "" {
 		return 0, false
@@ -56,23 +61,38 @@ func cachedCloudflareNeurons(ctx context.Context, baseURL, keyFingerprint, apiKe
 	cacheKey := accountID + "|" + keyFingerprint + "|" + today
 
 	cloudflareNeuronsCache.mu.Lock()
-	if e, exists := cloudflareNeuronsCache.m[cacheKey]; exists {
+	e, exists := cloudflareNeuronsCache.m[cacheKey]
+	stale := !exists
+	if exists {
 		ttl := cloudflareNeuronsTTL
 		if !e.ok {
 			ttl = cloudflareNeuronsFailTTL
 		}
-		if time.Since(e.at) < ttl {
+		stale = time.Since(e.at) >= ttl
+	}
+	if stale && !cloudflareNeuronsCache.inFlight[cacheKey] {
+		cloudflareNeuronsCache.inFlight[cacheKey] = true
+		go func() {
+			used, ok := fetchCloudflareNeurons(context.Background(), cloudflareGraphQLURL, accountID, apiKey, today)
+			cloudflareNeuronsCache.mu.Lock()
+			if ok {
+				cloudflareNeuronsCache.m[cacheKey] = neuronsCacheEntry{at: time.Now(), used: used, ok: true}
+			} else if prev, had := cloudflareNeuronsCache.m[cacheKey]; had && prev.ok {
+				// Keep last good value on transient error, just back off before retrying.
+				cloudflareNeuronsCache.m[cacheKey] = neuronsCacheEntry{at: time.Now(), used: prev.used, ok: true}
+			} else {
+				cloudflareNeuronsCache.m[cacheKey] = neuronsCacheEntry{at: time.Now(), ok: false}
+			}
+			delete(cloudflareNeuronsCache.inFlight, cacheKey)
 			cloudflareNeuronsCache.mu.Unlock()
-			return e.used, e.ok
-		}
+		}()
 	}
 	cloudflareNeuronsCache.mu.Unlock()
 
-	used, ok := fetchCloudflareNeurons(ctx, cloudflareGraphQLURL, accountID, apiKey, today)
-	cloudflareNeuronsCache.mu.Lock()
-	cloudflareNeuronsCache.m[cacheKey] = neuronsCacheEntry{at: time.Now(), used: used, ok: ok}
-	cloudflareNeuronsCache.mu.Unlock()
-	return used, ok
+	if exists && e.ok {
+		return e.used, true
+	}
+	return 0, false
 }
 
 func fetchCloudflareNeurons(ctx context.Context, endpoint, accountID, apiKey, date string) (float64, bool) {

@@ -1,7 +1,6 @@
 package adminapi
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -87,7 +86,7 @@ func (s *Server) buildOpenRouterConfig(cfg string, spec obelisk.Spec) openRouter
 		}
 		var neuronsUsed *float64
 		if a.Enabled && has && key != "" && isCloudflareWorkersAI(base) {
-			if used, ok := cachedCloudflareNeurons(context.Background(), base, a.KeyFingerprint, key); ok {
+			if used, ok := cachedCloudflareNeurons(base, a.KeyFingerprint, key); ok {
 				neuronsUsed = &used
 			}
 		}
