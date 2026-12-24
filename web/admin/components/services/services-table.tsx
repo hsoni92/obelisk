@@ -863,7 +863,7 @@ function ServicesMobileList({
                 <DropdownMenuTrigger asChild>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="icon"
                     size="icon"
                     className="size-8 shrink-0"
                     disabled={busy}
