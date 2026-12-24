@@ -109,16 +109,20 @@ func parseCloudflareModel(item map[string]any) catalogModel {
 
 	task := object(item["task"])
 	taskName := strings.ToLower(str(task["name"]))
-	taskID := strings.ToLower(str(task["id"]))
-	switch {
-	case strings.Contains(taskName, "embedding") || strings.Contains(taskID, "embedding"):
+	switch taskName {
+	case "text generation", "image-to-text":
+		m.Capability = obelisk.CapabilityChat
+	case "text embeddings", "multimodal embeddings":
 		m.Capability = obelisk.CapabilityEmbeddings
-	case strings.Contains(taskName, "text-to-image") || strings.Contains(taskID, "text-to-image"):
+	case "text-to-image":
 		m.Capability = obelisk.CapabilityImages
-	case strings.Contains(taskName, "speech-recognition") || strings.Contains(taskID, "speech-recognition"):
+	case "automatic speech recognition":
 		m.Capability = obelisk.CapabilityTranscription
-	case strings.Contains(taskName, "text-to-speech") || strings.Contains(taskID, "text-to-speech"):
+	case "text-to-speech":
 		m.Capability = obelisk.CapabilitySpeech
+	case "text classification":
+		// e.g. @cf/baai/bge-reranker-base is listed under Text Classification by Cloudflare.
+		m.Capability = obelisk.InferCapability(m.ID, nil)
 	default:
 		m.Capability = obelisk.InferCapability(m.ID, nil)
 	}
