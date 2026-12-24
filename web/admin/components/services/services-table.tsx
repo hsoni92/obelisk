@@ -823,8 +823,8 @@ function ServicesMobileList({
         const cpu = usageMeter(row, "cpu");
         const mem = usageMeter(row, "memory");
         return (
-          <li key={row.rowKey} className="flex gap-3 px-3 py-3">
-            <div className="pt-1">
+          <li key={row.rowKey} className="px-3 py-3">
+            <div className="flex items-center gap-2.5">
               <Checkbox
                 checked={selected.has(row.rowKey)}
                 disabled={selectionLocked}
@@ -839,92 +839,98 @@ function ServicesMobileList({
                 }}
                 aria-label={`Select ${label}`}
               />
-            </div>
-            <div className="min-w-0 flex-1">
               <button
                 type="button"
-                className="flex w-full min-w-0 items-start gap-2.5 text-left"
+                className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                 onClick={() => onOpenDetails(row.rowKey)}
               >
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-broadcast-tint">
                   <Icon className="size-4" aria-hidden />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex items-center gap-1.5">
                     <span className="truncate text-sm font-medium capitalize">
                       {label}
                     </span>
-                    <StateStatus state={row.state} title={row.statusHint} />
                   </div>
                   <p className="truncate font-mono text-[11px] text-muted-foreground">
                     {inst.type}
                     {federated && inst.peer_id ? ` · ${inst.peer_id}` : ""}
                   </p>
-                  <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">
-                    <div>
-                      <dt className="text-muted-foreground">CPU</dt>
-                      <dd className="tabular-nums">
-                        {cpu
-                          ? `${cpu.percent < 10 ? cpu.percent.toFixed(1) : Math.round(cpu.percent)}%`
-                          : "—"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Memory</dt>
-                      <dd className="tabular-nums">
-                        {mem ? formatBytes(mem.used_bytes ?? 0) : "—"}
-                      </dd>
-                    </div>
-                  </dl>
                 </div>
               </button>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => onConfigure(inst)}
-                >
-                  <SlidersHorizontal className="size-3.5" aria-hidden />
-                  Configure
-                </Button>
-                {backupCapable ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
                   <Button
                     type="button"
-                    variant="outline"
-                    size="sm"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8 shrink-0"
                     disabled={busy}
-                    onClick={() => onOpenBackups(row.rowKey)}
+                    aria-label={`Actions for ${label}`}
                   >
-                    <DatabaseBackup className="size-3.5" aria-hidden />
-                    Backups
+                    <MoreHorizontal className="size-4" aria-hidden />
                   </Button>
-                ) : null}
-                {canLock ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => onLock!(inst)}
-                  >
-                    Lock
-                  </Button>
-                ) : null}
-                {canUnlock ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => onUnlock!(inst)}
-                  >
-                    Unlock
-                  </Button>
-                ) : null}
-              </div>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-40">
+                  <DropdownMenuItem onSelect={() => onConfigure(inst)}>
+                    <SlidersHorizontal className="size-4" aria-hidden />
+                    Configure
+                  </DropdownMenuItem>
+                  {backupCapable ? (
+                    <DropdownMenuItem onSelect={() => onOpenBackups(row.rowKey)}>
+                      <DatabaseBackup className="size-4" aria-hidden />
+                      Backups
+                    </DropdownMenuItem>
+                  ) : null}
+                  {(canLock || canUnlock) && <DropdownMenuSeparator />}
+                  {canLock ? (
+                    <DropdownMenuItem onSelect={() => onLock!(inst)}>
+                      <LockKeyhole className="size-4" aria-hidden />
+                      Lock
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canUnlock ? (
+                    <DropdownMenuItem onSelect={() => onUnlock!(inst)}>
+                      <LockOpen className="size-4" aria-hidden />
+                      Unlock
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
+            <button
+              type="button"
+              className="mt-2.5 grid w-full grid-cols-3 items-center gap-2 rounded-xl bg-muted/40 px-3 py-2 text-left text-[12px]"
+              onClick={() => onOpenDetails(row.rowKey)}
+            >
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                  Status
+                </div>
+                <div className="mt-0.5 truncate">
+                  <StateStatus state={row.state} title={row.statusHint} />
+                </div>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                  CPU
+                </div>
+                <div className="mt-0.5 tabular-nums">
+                  {cpu
+                    ? `${cpu.percent < 10 ? cpu.percent.toFixed(1) : Math.round(cpu.percent)}%`
+                    : "—"}
+                </div>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                  Memory
+                </div>
+                <div className="mt-0.5 tabular-nums">
+                  {mem ? formatBytes(mem.used_bytes ?? 0) : "—"}
+                </div>
+              </div>
+            </button>
           </li>
         );
       })}

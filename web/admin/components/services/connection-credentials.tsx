@@ -60,14 +60,19 @@ function AudienceToggle({
             aria-selected={on}
             onClick={() => onChange(o.id)}
             className={cn(
-              "flex items-baseline justify-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+              "flex flex-col items-center justify-center rounded-full px-3 py-2 text-[13px] leading-tight outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring sm:flex-row sm:items-baseline sm:gap-1.5 sm:py-1.5",
               on
                 ? "bg-ink font-medium text-ink-foreground"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
-            {o.label}
-            <span className={cn("text-[11px]", on ? "opacity-70" : "opacity-60")}>
+            <span className="whitespace-nowrap">{o.label}</span>
+            <span
+              className={cn(
+                "whitespace-nowrap text-[11px]",
+                on ? "opacity-75" : "opacity-60",
+              )}
+            >
               {o.hint}
             </span>
           </button>
