@@ -202,3 +202,36 @@ services: []
 		t.Fatalf("probe must add the Allow header via response-transformer")
 	}
 }
+
+func TestKongHTTPServiceForInstance_LightpandaRewritesHost(t *testing.T) {
+	spec := obelisk.DefaultSpec("vps")
+	spec.Instances = []obelisk.ServiceInstance{{
+		ID: "crazy-tern", Type: "lightpanda", Enabled: true,
+	}}
+	out, err := mergeInstanceRoutes([]byte(`_format_version: "3.0"
+_transform: true
+services: []
+`), spec, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc kongDeclarative
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var svc *kongService
+	for i := range doc.Services {
+		if doc.Services[i].Name == "route-lightpanda-crazy-tern" {
+			svc = &doc.Services[i]
+		}
+	}
+	if svc == nil {
+		t.Fatalf("lightpanda service missing:\n%s", out)
+	}
+	if len(svc.Plugins) != 1 || svc.Plugins[0].Name != "request-transformer" {
+		t.Fatalf("expected request-transformer plugin, got %+v", svc.Plugins)
+	}
+	if !strings.Contains(string(out), "Host:localhost:9222") {
+		t.Fatalf("expected Host:localhost:9222 rewrite, got:\n%s", string(out))
+	}
+}

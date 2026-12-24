@@ -318,6 +318,18 @@ func kongHTTPServiceForInstance(inst obelisk.ServiceInstance) (kongService, bool
 			PreserveHost: &preserve,
 		}},
 	}
+	if inst.Type == "lightpanda" {
+		// Lightpanda rejects Host headers other than localhost, IP literals, or --advertise-host.
+		// Rewrite Host at the edge so public sslip.io and custom-domain routes are accepted.
+		svc.Plugins = append(svc.Plugins, kongPlugin{
+			Name: "request-transformer",
+			Config: map[string]any{
+				"replace": map[string]any{
+					"headers": []string{fmt.Sprintf("Host:localhost:%d", port)},
+				},
+			},
+		})
+	}
 	if inst.Type == "mempalace" {
 		// Streamable HTTP clients probe GET/DELETE on /mcp for an optional SSE stream and
 		// treat 404 as a dead session. MemPalace serves POST only, so answer 405 at the edge.
