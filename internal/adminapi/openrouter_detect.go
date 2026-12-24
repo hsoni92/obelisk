@@ -36,6 +36,7 @@ var hostProviders = []struct{ suffix, id, name string }{
 	{"api.moonshot.ai", "moonshot", "Moonshot AI"},
 	{"api.hyperbolic.xyz", "hyperbolic", "Hyperbolic"},
 	{"huggingface.co", "huggingface", "Hugging Face"},
+	{"api.cloudflare.com", "cloudflare", "Cloudflare Workers AI"},
 }
 
 // Longest prefix first, so "sk-or-" wins over "sk-".

@@ -83,7 +83,11 @@ export type GatewayAccount = {
    * instead of a subtitle and vendor pill.
    */
   namespace?: string;
-  details?: { label: string; value: string }[];
+  details?: {
+    label: string;
+    value: string;
+    progress?: { value: number; max: number; tone?: "default" | "warning" | "danger" };
+  }[];
 };
 
 export type AddField = {
@@ -371,7 +375,32 @@ export function GatewayCard(p: GatewayCardProps) {
                               {a.details.map((d) => (
                                 <React.Fragment key={d.label}>
                                   <dt className="text-muted-foreground">{d.label}</dt>
-                                  <dd className="break-all font-mono">{d.value}</dd>
+                                  <dd className="break-all font-mono">
+                                    {d.value}
+                                    {d.progress && d.progress.max > 0 && (
+                                      <div
+                                        className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted"
+                                        role="progressbar"
+                                        aria-valuenow={Math.round(d.progress.value)}
+                                        aria-valuemin={0}
+                                        aria-valuemax={d.progress.max}
+                                      >
+                                        <div
+                                          className={cn(
+                                            "h-full rounded-full transition-all",
+                                            d.progress.tone === "danger"
+                                              ? "bg-destructive"
+                                              : d.progress.tone === "warning"
+                                                ? "bg-amber-500"
+                                                : "bg-primary/70",
+                                          )}
+                                          style={{
+                                            width: `${Math.min(100, Math.max(0, (d.progress.value / d.progress.max) * 100))}%`,
+                                          }}
+                                        />
+                                      </div>
+                                    )}
+                                  </dd>
                                 </React.Fragment>
                               ))}
                             </dl>

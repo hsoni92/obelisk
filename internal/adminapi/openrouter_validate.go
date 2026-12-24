@@ -195,15 +195,43 @@ func fetchProviderModels(ctx context.Context, baseURL, apiKey string) ([]string,
 	return ids, status, err
 }
 
-// fetchModelEntries GETs {base}/models and keeps the metadata OpenRouter and OpenAI-style
-// providers expose. status is 0 when the request itself failed.
+// isCloudflareWorkersAI reports whether baseURL is a Cloudflare Workers AI OpenAI-compatible
+// base URL, e.g. https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1.
+func isCloudflareWorkersAI(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "api.cloudflare.com" {
+		return false
+	}
+	p := strings.TrimRight(u.Path, "/")
+	return strings.Contains(p, "/accounts/") && strings.HasSuffix(p, "/ai/v1")
+}
+
+// modelsListURL returns the URL used to list models for a provider base URL.
+// Cloudflare Workers AI does not expose /ai/v1/models; it uses /ai/models/search.
+func modelsListURL(baseURL string) string {
+	base := strings.TrimRight(baseURL, "/")
+	if strings.Contains(base, "openrouter.ai") {
+		return base + "/models?output_modalities=all" // otherwise only text models are listed
+	}
+	if isCloudflareWorkersAI(base) {
+		return strings.TrimSuffix(base, "/v1") + "/models/search?per_page=100"
+	}
+	return base + "/models"
+}
+
+// fetchModelEntries GETs the provider's model listing endpoint and keeps the metadata OpenRouter,
+// OpenAI-style, and Cloudflare Workers AI providers expose. status is 0 when the request itself failed.
 func fetchModelEntries(ctx context.Context, baseURL, apiKey string) ([]catalogModel, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
 	defer cancel()
-	listURL := baseURL + "/models"
-	if strings.Contains(baseURL, "openrouter.ai") {
-		listURL += "?output_modalities=all" // otherwise only text models are listed
+	if isCloudflareWorkersAI(baseURL) {
+		return fetchCloudflareModelEntries(ctx, baseURL, apiKey)
 	}
+	listURL := modelsListURL(baseURL)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, nil)
 	if err != nil {
 		return nil, 0, err
@@ -224,6 +252,68 @@ func fetchModelEntries(ctx context.Context, baseURL, apiKey string) ([]catalogMo
 	}
 	out, err := parseModelList(body)
 	return out, resp.StatusCode, err
+}
+
+// fetchCloudflareModelEntries pages through Cloudflare's /ai/models/search endpoint using
+// result_info so accounts with >100 models are not silently truncated.
+func fetchCloudflareModelEntries(ctx context.Context, baseURL, apiKey string) ([]catalogModel, int, error) {
+	const (
+		perPage  = 100
+		maxPages = 10
+	)
+	baseListURL := strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/v1") + "/models/search"
+	seen := map[string]bool{}
+	var all []catalogModel
+	lastStatus := http.StatusOK
+
+	for page := 1; page <= maxPages; page++ {
+		pageURL := fmt.Sprintf("%s?per_page=%d&page=%d", baseListURL, perPage, page)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
+		if err != nil {
+			return nil, 0, err
+		}
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+		req.Header.Set("Accept", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return nil, 0, err
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, validateModelsBytes))
+		resp.Body.Close()
+		lastStatus = resp.StatusCode
+		if err != nil {
+			return nil, lastStatus, err
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return nil, lastStatus, fmt.Errorf("provider returned HTTP %d: %s", resp.StatusCode, truncate(strings.TrimSpace(string(body)), 160))
+		}
+		items, err := parseModelList(body)
+		if err != nil {
+			return nil, lastStatus, err
+		}
+		for _, m := range items {
+			if !seen[m.ID] {
+				seen[m.ID] = true
+				all = append(all, m)
+			}
+		}
+		var meta struct {
+			ResultInfo struct {
+				Count      int `json:"count"`
+				Page       int `json:"page"`
+				PerPage    int `json:"per_page"`
+				TotalCount int `json:"total_count"`
+			} `json:"result_info"`
+		}
+		if err := json.Unmarshal(body, &meta); err != nil {
+			break
+		}
+		ri := meta.ResultInfo
+		if ri.Count == 0 || ri.PerPage == 0 || ri.Page*ri.PerPage >= ri.TotalCount {
+			break
+		}
+	}
+	return all, lastStatus, nil
 }
 
 func summarizeModels(ids []string) *validateModelsInfo {

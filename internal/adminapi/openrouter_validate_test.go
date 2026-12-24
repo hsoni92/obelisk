@@ -50,6 +50,7 @@ func TestDetectProvider(t *testing.T) {
 		{"https://api.groq.com/openai/v1", "x", "groq"},
 		{"https://my-res.openai.azure.com/openai", "x", "azure"},
 		{"https://openrouter.ai/api/v1", "x", "openrouter"},
+		{"https://api.cloudflare.com/client/v4/accounts/328ab7d8bedd1cb4517f176c35db133e/ai/v1", "x", "cloudflare"},
 		{"http://localhost:11434/v1", "x", "ollama"},
 		{"https://llm.internal.example.com/v1", "gsk_abc", "groq"},
 		{"https://llm.internal.example.com/v1", "sk-123", ""},
@@ -74,6 +75,28 @@ func TestDomainProviderName(t *testing.T) {
 	} {
 		if got := domainProviderName(in); got != want {
 			t.Errorf("%q = %q want %q", in, got, want)
+		}
+	}
+}
+
+func TestModelsListURL(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{
+			"https://api.cloudflare.com/client/v4/accounts/328ab7d8bedd1cb4517f176c35db133e/ai/v1",
+			"https://api.cloudflare.com/client/v4/accounts/328ab7d8bedd1cb4517f176c35db133e/ai/models/search?per_page=100",
+		},
+		{
+			"https://openrouter.ai/api/v1",
+			"https://openrouter.ai/api/v1/models?output_modalities=all",
+		},
+		{
+			"https://api.openai.com/v1",
+			"https://api.openai.com/v1/models",
+		},
+	}
+	for _, c := range cases {
+		if got := modelsListURL(c.in); got != c.want {
+			t.Errorf("modelsListURL(%q) = %q want %q", c.in, got, c.want)
 		}
 	}
 }

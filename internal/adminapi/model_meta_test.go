@@ -32,3 +32,53 @@ func TestParseModelListReadsProviderMetadata(t *testing.T) {
 		t.Errorf("bare=%+v err=%v", bare, err)
 	}
 }
+
+func TestParseModelListCloudflare(t *testing.T) {
+	body := `{
+		"success": true,
+		"errors": [],
+		"messages": [],
+		"result": [
+			{
+				"id": "uuid-1",
+				"name": "@cf/meta/llama-3.1-8b-instruct",
+				"task": {"id": "text-generation", "name": "Text Generation"},
+				"properties": [
+					{"property_id": "context_window", "value": "131072"},
+					{"property_id": "max_output_tokens", "value": "4096"}
+				]
+			},
+			{
+				"id": "uuid-2",
+				"name": "@cf/baai/bge-large-en-v1.5",
+				"task": {"id": "text-embeddings", "name": "Text Embeddings"},
+				"properties": {"context_length": 512}
+			},
+			{
+				"id": "uuid-3",
+				"name": "@cf/cloudflare/clef-2",
+				"description": "Clef 2 is Cloudflare's most accurate multimodal decision model.",
+				"task": {"id": "c329a1f9-323d-4e91-b2aa-582dd4188d34", "name": "Text Generation"},
+				"properties": [
+					{"property_id": "context_window", "value": "65536"},
+					{"property_id": "vision", "value": "true"},
+					{"property_id": "price", "value": [{"unit": "per M input tokens", "price": 0.24, "currency": "USD"}]}
+				]
+			}
+		]
+	}`
+	models, err := parseModelList([]byte(body))
+	if err != nil || len(models) != 3 {
+		t.Fatalf("models=%+v err=%v", models, err)
+	}
+	if models[0].ID != "@cf/meta/llama-3.1-8b-instruct" || models[0].OwnedBy != "meta" ||
+		models[0].ContextLength != 131072 || models[0].MaxOutput != 4096 {
+		t.Errorf("unexpected llama model: %+v", models[0])
+	}
+	if models[1].ID != "@cf/baai/bge-large-en-v1.5" || models[1].Capability != "embeddings" || models[1].ContextLength != 512 {
+		t.Errorf("unexpected bge model: %+v", models[1])
+	}
+	if models[2].Capability != "decisions" || !models[2].Vision || models[2].InputPrice == nil || *models[2].InputPrice != 0.24 || models[2].OutputPrice != nil {
+		t.Errorf("unexpected clef-2 decision model: %+v", models[2])
+	}
+}
