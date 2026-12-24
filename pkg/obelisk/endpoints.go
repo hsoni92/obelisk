@@ -38,6 +38,9 @@ type InstanceConnection struct {
 	BunqueueHealthHTTP string               `json:"bunqueue_health_http,omitempty"`
 	BrowserlessHTTP    string               `json:"browserless_http,omitempty"`
 	BrowserlessWS      string               `json:"browserless_ws,omitempty"`
+	LightpandaHTTP     string               `json:"lightpanda_http,omitempty"`
+	LightpandaWS       string               `json:"lightpanda_ws,omitempty"`
+	LightpandaMCPHTTP  string               `json:"lightpanda_mcp_http,omitempty"`
 	ForgejoHTTP        string               `json:"forgejo_http,omitempty"`
 	SilverbulletHTTP   string               `json:"silverbullet_http,omitempty"`
 	AdminUIHTTP        string               `json:"admin_ui_http,omitempty"`
@@ -208,6 +211,15 @@ func BuildConnections(spec Spec, states map[string]string) Connections {
 				ic.BrowserlessHTTP = fmt.Sprintf("http://%s:3000", inst.ReleaseName())
 				ic.BrowserlessWS = fmt.Sprintf("ws://%s:3000", inst.ReleaseName())
 			}
+		case "lightpanda":
+			cdpBase := fmt.Sprintf("http://%s:%d", inst.ReleaseName(), LightpandaCDPPort)
+			if vpsEdge {
+				if u := PublicHTTPEdgeURL(inst); u != "" {
+					cdpBase = u
+				}
+			}
+			mcpBase := fmt.Sprintf("http://%s:%d", inst.ReleaseName(), LightpandaMCPPort)
+			FillLightpandaConnection(&ic, inst, cdpBase, mcpBase)
 		case "opensandbox":
 			if vpsEdge && AdminUIEdgeEnabled(inst) {
 				ic.OpenSandboxHTTP = PublicHTTPEdgeURL(inst)

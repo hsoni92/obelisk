@@ -72,6 +72,7 @@ const TYPE_ICONS = {
   unimeter: Activity,
   bunqueue: ListOrdered,
   browserless: Globe,
+  lightpanda: Globe,
   forgejo: GitBranch,
   silverbullet: BookOpen,
   victorialogs: ScrollText,

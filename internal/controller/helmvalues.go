@@ -23,7 +23,7 @@ func writeInstanceValues(vpsEdge, edgeTLSReady bool, inst obelisk.ServiceInstanc
 		creds["secretKey"] = inst.Credentials.SecretKey
 	case "qdrant", "opensandbox":
 		creds["apiKey"] = inst.Credentials.AccessKey
-	case "browserless":
+	case "browserless", "lightpanda":
 		creds["token"] = inst.Credentials.AccessKey
 	case "searxng":
 		creds["secretKey"] = inst.Credentials.SecretKey

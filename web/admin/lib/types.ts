@@ -118,6 +118,7 @@ export type ServiceInstance = {
     | "unimeter"
     | "bunqueue"
     | "browserless"
+    | "lightpanda"
     | "forgejo"
     | "silverbullet"
     | "victorialogs"
@@ -399,6 +400,9 @@ export type ConnectionBlock = {
   bunqueue_health_http?: string;
   browserless_http?: string;
   browserless_ws?: string;
+  lightpanda_http?: string;
+  lightpanda_ws?: string;
+  lightpanda_mcp_http?: string;
   forgejo_http?: string;
   silverbullet_http?: string;
   admin_ui_http?: string;
@@ -444,6 +448,9 @@ export type ConnectionsResponse = {
   bunqueue_health_http?: string;
     browserless_http?: string;
     browserless_ws?: string;
+    lightpanda_http?: string;
+    lightpanda_ws?: string;
+    lightpanda_mcp_http?: string;
     forgejo_http?: string;
     silverbullet_http?: string;
     victorialogs_http?: string;

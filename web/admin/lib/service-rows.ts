@@ -89,6 +89,9 @@ export function resolveConnection(
       inner.bunqueue_health_http ?? conn.bunqueue_health_http,
     browserless_http: inner.browserless_http ?? conn.browserless_http,
     browserless_ws: inner.browserless_ws ?? conn.browserless_ws,
+    lightpanda_http: inner.lightpanda_http ?? conn.lightpanda_http,
+    lightpanda_ws: inner.lightpanda_ws ?? conn.lightpanda_ws,
+    lightpanda_mcp_http: inner.lightpanda_mcp_http ?? conn.lightpanda_mcp_http,
     forgejo_http: inner.forgejo_http ?? conn.forgejo_http,
     silverbullet_http: inner.silverbullet_http ?? conn.silverbullet_http,
     victorialogs_http: inner.victorialogs_http ?? conn.victorialogs_http,
@@ -140,6 +143,12 @@ export function connectionEntries(
     out.push({ label: "Browserless HTTP", value: view.browserless_http });
   if (view.browserless_ws)
     out.push({ label: "Browserless WS", value: view.browserless_ws });
+  if (view.lightpanda_http)
+    out.push({ label: "Lightpanda HTTP", value: view.lightpanda_http });
+  if (view.lightpanda_ws)
+    out.push({ label: "Lightpanda WS", value: view.lightpanda_ws });
+  if (view.lightpanda_mcp_http)
+    out.push({ label: "Lightpanda MCP", value: view.lightpanda_mcp_http });
   if (view.forgejo_http)
     out.push({ label: "Forgejo", value: view.forgejo_http });
   if (view.silverbullet_http)

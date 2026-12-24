@@ -63,7 +63,8 @@ type ServiceFlags struct {
 	Redpanda    ServiceToggle `yaml:"redpanda"`
 	Unimeter    ServiceToggle `yaml:"unimeter"`
 	Bunqueue    ServiceToggle `yaml:"bunqueue"`
-	Browserless ServiceToggle `yaml:"browserless"`
+	Browserless  ServiceToggle `yaml:"browserless"`
+	Lightpanda   ServiceToggle `yaml:"lightpanda"`
 	Forgejo      ServiceToggle `yaml:"forgejo"`
 	Silverbullet ServiceToggle `yaml:"silverbullet"`
 	VictoriaLogs ServiceToggle `yaml:"victorialogs"`

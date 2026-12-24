@@ -1,0 +1,5 @@
+apiVersion: v2
+name: obelisk-lightpanda
+type: application
+version: 0.1.0
+description: Lightpanda headless browser with CDP and native MCP (https://lightpanda.io/docs/run-locally/installation/docker)
