@@ -77,17 +77,12 @@ Only the first segment is checked, and it counts only when it matches a configur
 the whole string is a plain model id (`anthropic/claude-sonnet-4`). A provider alias therefore
 shadows any model-id vendor prefix equal to it. A plain id still means any provider that lists it.
 
-`GET /models` for a model listed by several providers:
+`GET /models` lists every model as `alias/model`, once per provider that serves it, so a client can
+paste any listed id as is. Routes are the only plain names, since a route pools providers.
 
-| Key | Listed as |
-|---|---|
-| Unrestricted | one `alias/model` per provider |
-| Allows the plain id | `model` |
-| Allows `alias/model` entries | those entries |
-
-A model listed by one provider stays `model` unless the key only allows its qualified name.
-Allowing `model` also allows every `alias/model`; allowing `alias/model` does not allow `model`.
-A route's name grants the route only: a model sharing it is listed and allowed as `alias/model`.
+Allowlists: allowing `model` allows `alias/model` on every provider; allowing `alias/model` allows
+that provider's copy only and does not allow `model`. A route's name grants the route only. Plain
+ids are still accepted in requests and are spread across providers that list them.
 `alias/` names can't be used in a `models` fallback list, nor can a qualified request carry one.
 Pooling two providers is what routes are for.
 

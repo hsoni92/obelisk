@@ -123,7 +123,7 @@ Each access key can carry a **model allowlist**. Set it in the admin UI when cre
 - For restricted keys, request bodies must spell `model` / `models` in lowercase (`400` otherwise), and are re-encoded before forwarding.
 - The picker groups models by configured provider, listed with that provider's own key (`GET /api/v1/openrouter/catalog`, cached for 1 minute by the controller). A provider whose list fails shows the error in its group header.
 - Each row shows what the provider reports: price in USD per 1M tokens (input / output), free or plan tier, remaining allowance, context size, max output, vision and tool support. Providers that report less show less. The route editor's model list shows the same figures.
-- A model served by several providers is ticked per provider and listed as `alias/model`, one entry each; calls go to that provider only. The alias is shown as **Model prefix** in the provider's details. Ticking a route instead pools providers.
+- A model served by several providers is ticked per provider. Every model is listed as `alias/model`, one entry per provider; calls go to that provider only. The alias is shown as **Model prefix** in the provider's details. Ticking a route instead pools providers.
 - A plain id saved earlier still means any provider (shown as "allowed on any provider"); untick it and tick the providers you want. See [model_gateway.md](../designs/model_gateway.md#choosing-a-provider-modelalias).
 - In the picker, sections collapse one at a time or all at once, and **Selected** shows only what the key allows. Rows unticked there stay until you switch back to **All**.
 - The stored allowlist lives in `openrouter.credentials.json` next to `obelisk.yaml`, as `allowed_models` on each access key.

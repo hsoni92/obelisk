@@ -47,9 +47,9 @@ func TestProviderQualifiedModels(t *testing.T) {
 	}
 
 	for token, want := range map[string][]string{
-		"obk_open":  {"a/shared", "b/shared", "only-a", "only-b"},
+		"obk_open":  {"a/shared", "b/shared", "a/only-a", "b/only-b"},
 		"obk_one":   {"b/shared"},
-		"obk_plain": {"shared"},
+		"obk_plain": {"a/shared", "b/shared"},
 	} {
 		rec := do(t, s.Handler(), http.MethodGet, "/v1/models", token, "", false)
 		if ids := modelIDs(t, rec.Body.Bytes()); !slices.Equal(ids, want) {

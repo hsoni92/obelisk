@@ -49,7 +49,8 @@ func newTestGateway(t *testing.T, upstreamURL string) *Server {
 		{ID: "restricted", Value: "obk_restricted", Enabled: true, AllowedModels: []string{"openai/gpt-4o", "anthropic/claude"}},
 		{ID: "open", Value: "obk_open", Enabled: true},
 	}
-	s.selector = NewSelector([]upstreamAccount{{ID: "acc", Key: "sk-upstream", BaseURL: upstreamURL + "/api/v1"}})
+	s.aliases = map[string]string{"acc": "acc"}
+	s.selector = NewSelector([]upstreamAccount{{ID: "acc", Alias: "acc", Key: "sk-upstream", BaseURL: upstreamURL + "/api/v1"}})
 	return s
 }
 
@@ -99,7 +100,7 @@ func TestGatewayEnforcesKeyModelAllowlist(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("models status=%d body=%s", rec.Code, rec.Body)
 	}
-	if got := modelIDs(t, rec.Body.Bytes()); strings.Join(got, ",") != "openai/gpt-4o,anthropic/claude" {
+	if got := modelIDs(t, rec.Body.Bytes()); strings.Join(got, ",") != "acc/openai/gpt-4o,acc/anthropic/claude" {
 		t.Fatalf("restricted listing = %v", got)
 	}
 	if ce := rec.Header().Get("Content-Encoding"); ce != "" {
