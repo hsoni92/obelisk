@@ -43,7 +43,7 @@ curl https://<vps>/ai/v1/decisions -H "Authorization: Bearer $KEY" -H "Content-T
    - To rename a provider or replace its key, use the pencil on its row. Routes and access keys keep working. The URL can't be changed; add a new provider instead.
 4. Point clients at `{origin}/ai/v1` (OpenAI `base_url`) with the access key as `api_key`. The bare `{origin}/v1`, the older `{origin}/llm/v1`, `{origin}/openrouter/api/v1` and the controller's `/api/v1/*` also work.
 
-A request whose `model` is not a route name goes to `model@alias`'s provider, or for a plain id is round-robined across the enabled providers that list it (all of them if none is known to). Providers in `obelisk.yaml` are `openrouter_gateway.accounts[]` with optional `kind` (`openrouter` | `openai_compat`) and `base_url`; existing accounts default to OpenRouter.
+A request whose `model` is not a route name goes to `alias/model`'s provider, or for a plain id is round-robined across the enabled providers that list it (all of them if none is known to). Providers in `obelisk.yaml` are `openrouter_gateway.accounts[]` with optional `kind` (`openrouter` | `openai_compat`) and `base_url`; existing accounts default to OpenRouter.
 
 ## Routes
 
@@ -123,7 +123,7 @@ Each access key can carry a **model allowlist**. Set it in the admin UI when cre
 - For restricted keys, request bodies must spell `model` / `models` in lowercase (`400` otherwise), and are re-encoded before forwarding.
 - The picker groups models by configured provider, listed with that provider's own key (`GET /api/v1/openrouter/catalog`, cached for 1 minute by the controller). A provider whose list fails shows the error in its group header.
 - Each row shows what the provider reports: price in USD per 1M tokens (input / output), free or plan tier, remaining allowance, context size, max output, vision and tool support. Providers that report less show less. The route editor's model list shows the same figures.
-- A model served by several providers is ticked per provider and listed as `model@alias`, one entry each; calls go to that provider only. The alias is shown as **Model suffix** in the provider's details. Ticking a route instead pools providers.
+- A model served by several providers is ticked per provider. Every model is listed as `alias/model`, one entry per provider; calls go to that provider only. The alias is shown as **Model prefix** in the provider's details. Ticking a route instead pools providers.
 - A plain id saved earlier still means any provider (shown as "allowed on any provider"); untick it and tick the providers you want. See [model_gateway.md](../designs/model_gateway.md#choosing-a-provider-modelalias).
 - In the picker, sections collapse one at a time or all at once, and **Selected** shows only what the key allows. Rows unticked there stay until you switch back to **All**.
 - The stored allowlist lives in `openrouter.credentials.json` next to `obelisk.yaml`, as `allowed_models` on each access key.

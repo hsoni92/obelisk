@@ -161,8 +161,7 @@ func routeCapability(r obelisk.LLMRoute) string {
 }
 
 // serveModels answers GET /models with the routes and every provider's models that the key may
-// use. A model several providers serve is listed as model@alias, unless the key allows it by its
-// plain id.
+// use. Models are listed as alias/model, one entry per provider; routes keep their plain name.
 func (s *Server) serveModels(w http.ResponseWriter, r *http.Request, key gatewaykeys.AccessKey, accounts []upstreamAccount, routes []obelisk.LLMRoute) {
 	listings := make([][]listedModel, len(accounts))
 	failures := make([]*listingError, len(accounts))
@@ -235,21 +234,11 @@ func (s *Server) serveModels(w http.ResponseWriter, r *http.Request, key gateway
 		}
 		items = append(items, fields)
 	}
-	restricted := len(key.AllowedModels) > 0
+	// Every model is listed once per provider as alias/model; only routes keep a plain name.
 	for _, id := range order {
-		list := offers[id]
-		// A route takes the plain name, leaving only the qualified ones for the model.
-		shadowed := seen[id]
-		plain := !shadowed && gatewaykeys.ModelAllowed(key.AllowedModels, id)
-		if plain && (restricted || len(list) == 1) {
-			if i := slices.IndexFunc(list, func(o offer) bool { return capable(o.model.capability) }); i >= 0 {
-				add(list[i], id)
-			}
-			continue
-		}
-		for _, o := range list {
-			qualified := id + "@" + o.acc.Alias
-			if capable(o.model.capability) && gatewaykeys.ModelAllowed(key.AllowedModels, qualified) {
+		for _, o := range offers[id] {
+			qualified := o.acc.Alias + "/" + id
+			if capable(o.model.capability) && s.modelAllowed(key.AllowedModels, qualified) {
 				add(o, qualified)
 			}
 		}

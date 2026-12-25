@@ -65,28 +65,25 @@ Job ids returned to clients are gateway ids: signed, and carrying the provider a
 that created the job. Follow-up calls go to that provider only, and another key gets 404. Upstream
 URLs in job responses are rewritten to gateway paths. Listing jobs is not offered.
 
-## Choosing a provider: `model@alias`
+## Choosing a provider: `alias/model`
 
 Each provider has an **alias**: a slug of its label, set when it is added and kept across renames
 (`accounts[].alias`). New or changed labels are limited to 40 letters, digits, `.`, `_` and `-`
 (starting and ending with a letter or digit), so a new provider's alias is its lowercased label. A
 label can't match another provider's label or alias, ignoring case. Older labels are accepted
-until renamed. `model@alias` goes to that provider only, with no failover, and the provider
-receives `model`. The suffix counts only when it matches a configured alias, since model ids may
-contain `@`. A plain id still means any provider that lists it.
+until renamed. `alias/model` goes to that provider only, with no failover, and the provider
+receives `model` verbatim, even when it contains `/` or `@` (`cloudflare/@cf/meta/llama-3.1-8b-instruct`).
+Only the first segment is checked, and it counts only when it matches a configured alias; otherwise
+the whole string is a plain model id (`anthropic/claude-sonnet-4`). A provider alias therefore
+shadows any model-id vendor prefix equal to it. A plain id still means any provider that lists it.
 
-`GET /models` for a model listed by several providers:
+`GET /models` lists every model as `alias/model`, once per provider that serves it, so a client can
+paste any listed id as is. Routes are the only plain names, since a route pools providers.
 
-| Key | Listed as |
-|---|---|
-| Unrestricted | one `model@alias` per provider |
-| Allows the plain id | `model` |
-| Allows `model@alias` entries | those entries |
-
-A model listed by one provider stays `model` unless the key only allows its qualified name.
-Allowing `model` also allows every `model@alias`; allowing `model@alias` does not allow `model`.
-A route's name grants the route only: a model sharing it is listed and allowed as `model@alias`.
-`@alias` names can't be used in a `models` fallback list, nor can a qualified request carry one.
+Allowlists: allowing `model` allows `alias/model` on every provider; allowing `alias/model` allows
+that provider's copy only and does not allow `model`. A route's name grants the route only. Plain
+ids are still accepted in requests and are spread across providers that list them.
+`alias/` names can't be used in a `models` fallback list, nor can a qualified request carry one.
 Pooling two providers is what routes are for.
 
 Deleting a provider leaves its entries in key allowlists (removing them could empty a list, which

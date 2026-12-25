@@ -16,7 +16,11 @@ func newMultiProviderGateway(accounts []upstreamAccount) *Server {
 	s.enabled = true
 	s.accessKeys = []gatewaykeys.AccessKey{{ID: "open", Value: "obk_open", Enabled: true}}
 	s.selector = NewSelector(accounts)
+	s.aliases = map[string]string{}
 	for _, a := range accounts {
+		if a.Alias != "" {
+			s.aliases[a.Alias] = a.ID
+		}
 		s.providers = append(s.providers, ProviderInfo{ID: a.ID, Label: a.Label, Kind: a.Kind, BaseURL: a.BaseURL, Enabled: true})
 	}
 	return s

@@ -357,7 +357,7 @@ func (s *Server) serveInference(w http.ResponseWriter, r *http.Request, key gate
 	if body.hasModels && body.boundary == "" {
 		names, _ := requestedModels(body.raw)
 		if pinned || slices.ContainsFunc(names, func(n string) bool { _, _, ok := s.splitModel(n); return ok }) {
-			writeGatewayJSON(w, http.StatusBadRequest, `"models" fallbacks cannot be combined with a model@provider name`)
+			writeGatewayJSON(w, http.StatusBadRequest, `"models" fallbacks cannot be combined with a provider/model name`)
 			return
 		}
 	}

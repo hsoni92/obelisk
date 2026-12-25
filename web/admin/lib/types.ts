@@ -514,7 +514,7 @@ export type CreateInstanceResponse = {
 
 export type OpenRouterAccountView = {
   id: string;
-  /** Names the provider in "model@alias". */
+  /** Names the provider in "alias/model". */
   alias?: string;
   label: string;
   enabled: boolean;

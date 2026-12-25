@@ -162,7 +162,7 @@ export function OpenRouterPanel({
       : undefined;
     const details: GatewayAccount["details"] = [
       { label: "Endpoint", value: hostOf(a.base_url) },
-      { label: "Model suffix", value: a.alias ? `@${a.alias}` : "" },
+      { label: "Model prefix", value: a.alias ? `${a.alias}/` : "" },
       { label: "Key", value: a.key_tail ? `…${a.key_tail}` : "" },
       // OpenRouter's own name for the key; for other providers there is none.
       { label: "Key name", value: (openRouter && a.upstream_label) || "" },
