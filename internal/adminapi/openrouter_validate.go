@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -145,6 +146,21 @@ func validateProvider(ctx context.Context, req validateProviderRequest, existing
 	resp.Checks = append(resp.Checks,
 		validateCheck{Name: "Reachable", Status: "ok", LatencyMS: latency},
 		validateCheck{Name: "API key", Status: "ok", Message: "Accepted"})
+
+	// Cloudflare tokens can list models yet lack the permission to run them, so probe a completion.
+	if kind != obelisk.ProviderKindOpenRouter && isCloudflareWorkersAI(baseURL) {
+		pstatus, perr := probeCloudflareCompletion(ctx, baseURL, apiKey)
+		switch {
+		case pstatus == http.StatusUnauthorized || pstatus == http.StatusForbidden:
+			resp.Checks = append(resp.Checks, validateCheck{Name: "Completions", Status: "fail",
+				Message: fmt.Sprintf("Key can list models but not run them (HTTP %d). Grant the token Workers AI: Edit as well as Read.", pstatus)})
+			return fail("The key can list Workers AI models but is not allowed to run them")
+		case perr != nil:
+			resp.Checks = append(resp.Checks, validateCheck{Name: "Completions", Status: "warn", Message: perr.Error()})
+		default:
+			resp.Checks = append(resp.Checks, validateCheck{Name: "Completions", Status: "ok", Message: "Key can run models"})
+		}
+	}
 
 	resp.Models = summarizeModels(models)
 	mc := validateCheck{Name: "Model list", Status: "ok", Message: fmt.Sprintf("%d models available", len(models))}
@@ -340,4 +356,36 @@ func summarizeModels(ids []string) *validateModelsInfo {
 		info.Sample = append(info.Sample, ids[i])
 	}
 	return info
+}
+
+// cloudflareProbeModel is a small, long-lived Workers AI model used only to test run permission.
+const cloudflareProbeModel = "@cf/meta/llama-3.1-8b-instruct"
+
+// probeCloudflareCompletion sends a one-token chat completion. The status is what matters: 401/403
+// means the token cannot run inference; other statuses (e.g. 404 for a retired model) are not auth.
+func probeCloudflareCompletion(ctx context.Context, baseURL, apiKey string) (int, error) {
+	return postCompletionProbe(ctx, strings.TrimRight(baseURL, "/")+"/chat/completions", apiKey, cloudflareProbeModel)
+}
+
+func postCompletionProbe(ctx context.Context, endpoint, apiKey, model string) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, validateTimeout)
+	defer cancel()
+	payload, _ := json.Marshal(map[string]any{
+		"model":      model,
+		"max_tokens": 1,
+		"messages":   []map[string]string{{"role": "user", "content": "hi"}},
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, validateModelsBytes))
+	return resp.StatusCode, nil
 }

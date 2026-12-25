@@ -445,6 +445,9 @@ func (s *Server) serveInference(w http.ResponseWriter, r *http.Request, key gate
 
 		kind := classifyUpstream(resp.StatusCode, nil)
 		event.Status, event.ErrKind = resp.StatusCode, kind
+		if kind == llmmetrics.KindAuth {
+			logUpstreamAuthFailure(resp, acc, a.model)
+		}
 		again := retryable(ep.class, routed, resp.StatusCode) ||
 			(routed && resp.StatusCode == http.StatusBadRequest && targetUnsupported(resp))
 		if again && more() {

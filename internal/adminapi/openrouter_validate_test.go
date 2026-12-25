@@ -100,3 +100,19 @@ func TestModelsListURL(t *testing.T) {
 		}
 	}
 }
+
+func TestPostCompletionProbe(t *testing.T) {
+	for _, code := range []int{200, 401, 403, 404} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer k" {
+				t.Errorf("unexpected request %s auth=%q", r.Method, r.Header.Get("Authorization"))
+			}
+			w.WriteHeader(code)
+		}))
+		got, err := postCompletionProbe(context.Background(), srv.URL, "k", "m")
+		srv.Close()
+		if err != nil || got != code {
+			t.Errorf("status %d: got %d err %v", code, got, err)
+		}
+	}
+}
