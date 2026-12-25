@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 )
@@ -107,4 +108,16 @@ func forwardResponse(w http.ResponseWriter, resp *http.Response) {
 			return
 		}
 	}
+}
+
+// logUpstreamAuthFailure records why a provider refused the key. The body is peeked, not consumed,
+// so the client still receives it. Keys never appear in it; the account is logged by ID only.
+func logUpstreamAuthFailure(resp *http.Response, acc upstreamAccount, model string) {
+	head, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
+	log.Printf("model gateway: provider %q (%s) rejected the key for model %q: HTTP %d %s",
+		acc.ID, acc.Kind, model, resp.StatusCode, strings.Join(strings.Fields(string(head)), " "))
 }
