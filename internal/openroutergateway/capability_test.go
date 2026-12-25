@@ -226,7 +226,7 @@ func TestModelListUnionAndDirectModelRouting(t *testing.T) {
 		rec := do(t, h, http.MethodGet, "/v1/models"+query, "obk_open", "", false)
 		return strings.Join(modelIDs(t, rec.Body.Bytes()), ",")
 	}
-	if got := list(""); got != "x/decider,shared@a,shared@b,only-b" {
+	if got := list(""); got != "x/decider,a/shared,b/shared,only-b" {
 		t.Fatalf("union = %q", got)
 	}
 	if got := list("?capability=decisions"); got != "x/decider" {

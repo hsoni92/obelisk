@@ -54,7 +54,7 @@ type OpenRouterGateway struct {
 type OpenRouterAccount struct {
 	ID    string `yaml:"id" json:"id"`
 	Label string `yaml:"label" json:"label"`
-	// Alias names the provider in "model@alias". It does not follow later label changes.
+	// Alias names the provider in "alias/model". It does not follow later label changes.
 	Alias          string `yaml:"alias,omitempty" json:"alias,omitempty"`
 	Enabled        bool   `yaml:"enabled" json:"enabled"`
 	Kind           string `yaml:"kind,omitempty" json:"kind,omitempty"`

@@ -16,7 +16,7 @@ func TestRouteGrantDoesNotAllowQualifiedModel(t *testing.T) {
 	s := newRouteGateway(t, up)
 	s.aliases = map[string]string{"a": "a"}
 	s.accessKeys = []gatewaykeys.AccessKey{{ID: "r", Value: "obk_route", Enabled: true, AllowedModels: []string{"free-chat"}}}
-	rec := do(t, s.Handler(), http.MethodPost, "/v1/chat/completions", "obk_route", `{"model":"free-chat@a"}`, false)
+	rec := do(t, s.Handler(), http.MethodPost, "/v1/chat/completions", "obk_route", `{"model":"a/free-chat"}`, false)
 	if got := up.take(); rec.Code != http.StatusForbidden || got != "" {
 		t.Fatalf("status=%d calls=%q", rec.Code, got)
 	}
@@ -42,13 +42,13 @@ func TestProviderQualifiedModels(t *testing.T) {
 	s.aliases = map[string]string{"a": "a", "b": "b", "off": "off"}
 	s.accessKeys = []gatewaykeys.AccessKey{
 		{ID: "open", Value: "obk_open", Enabled: true},
-		{ID: "one", Value: "obk_one", Enabled: true, AllowedModels: []string{"shared@b"}},
+		{ID: "one", Value: "obk_one", Enabled: true, AllowedModels: []string{"b/shared"}},
 		{ID: "plain", Value: "obk_plain", Enabled: true, AllowedModels: []string{"shared"}},
 	}
 
 	for token, want := range map[string][]string{
-		"obk_open":  {"shared@a", "shared@b", "only-a", "only-b"},
-		"obk_one":   {"shared@b"},
+		"obk_open":  {"a/shared", "b/shared", "only-a", "only-b"},
+		"obk_one":   {"b/shared"},
 		"obk_plain": {"shared"},
 	} {
 		rec := do(t, s.Handler(), http.MethodGet, "/v1/models", token, "", false)
@@ -61,17 +61,17 @@ func TestProviderQualifiedModels(t *testing.T) {
 		token, body, sent string
 		status            int
 	}{
-		{"obk_one", `{"model":"shared@b"}`, "b shared", 200},
-		{"obk_one", `{"model":"shared@b"}`, "b shared", 200},
-		{"obk_one", `{"model":"shared@a"}`, "", 403},
+		{"obk_one", `{"model":"b/shared"}`, "b shared", 200},
+		{"obk_one", `{"model":"b/shared"}`, "b shared", 200},
+		{"obk_one", `{"model":"a/shared"}`, "", 403},
 		{"obk_one", `{"model":"shared"}`, "", 403},
-		{"obk_plain", `{"model":"shared@a"}`, "a shared", 200},
-		{"obk_open", `{"model":"only-a@b"}`, "b only-a", 200},
-		{"obk_open", `{"model":"shared@off"}`, "", 503},
-		{"obk_open", `{"model":"x@2024"}`, "", 200}, // not an alias: part of the id
-		{"obk_open", `{"model":"shared@a","models":["shared"]}`, "", 400},
-		{"obk_open", `{"model":"shared","models":["shared@a"]}`, "", 400},
-		{"obk_open", `{"Model":"shared@a"}`, "", 400},
+		{"obk_plain", `{"model":"a/shared"}`, "a shared", 200},
+		{"obk_open", `{"model":"b/only-a"}`, "b only-a", 200},
+		{"obk_open", `{"model":"off/shared"}`, "", 503},
+		{"obk_open", `{"model":"nope/x"}`, "", 200}, // first segment is not an alias: part of the id
+		{"obk_open", `{"model":"a/shared","models":["shared"]}`, "", 400},
+		{"obk_open", `{"model":"shared","models":["a/shared"]}`, "", 400},
+		{"obk_open", `{"Model":"a/shared"}`, "", 400},
 	} {
 		got = nil
 		rec := do(t, s.Handler(), http.MethodPost, "/v1/chat/completions", tc.token, tc.body, false)

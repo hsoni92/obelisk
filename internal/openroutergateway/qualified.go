@@ -6,19 +6,22 @@ import (
 	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 )
 
-// splitModel reads "model@alias". Model ids may contain "@", so only a configured alias counts.
+// splitModel reads "alias/model", where alias is a configured provider alias and model is passed
+// to that provider verbatim (it may itself contain "/" or "@", e.g. "cloudflare/@cf/meta/llama").
+// Only the first segment is checked, and only a configured alias counts: anything else is a plain
+// model id such as "anthropic/claude-sonnet-4".
 func (s *Server) splitModel(name string) (model, accountID string, ok bool) {
-	i := strings.LastIndex(name, "@")
-	if i <= 0 {
+	i := strings.Index(name, "/")
+	if i <= 0 || i == len(name)-1 {
 		return name, "", false
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	id, ok := s.aliases[name[i+1:]]
+	id, ok := s.aliases[name[:i]]
 	if !ok {
 		return name, "", false
 	}
-	return name[:i], id, true
+	return name[i+1:], id, true
 }
 
 // modelAllowed applies a key's allowlist to a requested name: allowing a plain model id also

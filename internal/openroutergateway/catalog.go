@@ -161,7 +161,7 @@ func routeCapability(r obelisk.LLMRoute) string {
 }
 
 // serveModels answers GET /models with the routes and every provider's models that the key may
-// use. A model several providers serve is listed as model@alias, unless the key allows it by its
+// use. A model several providers serve is listed as alias/model, unless the key allows it by its
 // plain id.
 func (s *Server) serveModels(w http.ResponseWriter, r *http.Request, key gatewaykeys.AccessKey, accounts []upstreamAccount, routes []obelisk.LLMRoute) {
 	listings := make([][]listedModel, len(accounts))
@@ -248,7 +248,7 @@ func (s *Server) serveModels(w http.ResponseWriter, r *http.Request, key gateway
 			continue
 		}
 		for _, o := range list {
-			qualified := id + "@" + o.acc.Alias
+			qualified := o.acc.Alias + "/" + id
 			if capable(o.model.capability) && gatewaykeys.ModelAllowed(key.AllowedModels, qualified) {
 				add(o, qualified)
 			}

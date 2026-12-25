@@ -148,7 +148,7 @@ func TestRouteAccessAndCatalog(t *testing.T) {
 		t.Fatalf("ungranted route status=%d", rec.Code)
 	}
 	for token, want := range map[string]string{
-		"obk_open":   "free-chat,vendor/direct@a,vendor/direct@b,vendor/direct@c,free-chat@a,free-chat@b,free-chat@c",
+		"obk_open":   "free-chat,a/vendor/direct,b/vendor/direct,c/vendor/direct,a/free-chat,b/free-chat,c/free-chat",
 		"obk_route":  "free-chat",
 		"obk_direct": "vendor/direct",
 	} {
