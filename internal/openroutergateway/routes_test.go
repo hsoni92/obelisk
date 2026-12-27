@@ -148,8 +148,8 @@ func TestRouteAccessAndCatalog(t *testing.T) {
 		t.Fatalf("ungranted route status=%d", rec.Code)
 	}
 	for token, want := range map[string]string{
-		"obk_open":   "free-chat,a/vendor/direct,b/vendor/direct,c/vendor/direct,a/free-chat,b/free-chat,c/free-chat",
-		"obk_route":  "free-chat",
+		"obk_open":   "route/free-chat,a/vendor/direct,b/vendor/direct,c/vendor/direct,a/free-chat,b/free-chat,c/free-chat",
+		"obk_route":  "route/free-chat",
 		"obk_direct": "a/vendor/direct,b/vendor/direct,c/vendor/direct",
 	} {
 		rec := do(t, h, http.MethodGet, "/v1/models", token, "", false)
@@ -159,6 +159,12 @@ func TestRouteAccessAndCatalog(t *testing.T) {
 	}
 	if rec := do(t, h, http.MethodGet, "/v1/models/free-chat", "obk_route", "", false); rec.Code != http.StatusOK {
 		t.Fatalf("retrieve route status=%d", rec.Code)
+	}
+	if rec := do(t, h, http.MethodGet, "/v1/models/route/free-chat", "obk_route", "", false); rec.Code != http.StatusOK {
+		t.Fatalf("retrieve route/free-chat status=%d", rec.Code)
+	}
+	if rec := chatRoute(t, s, "obk_route", `{"model":"route/free-chat"}`); rec.Code != http.StatusOK {
+		t.Fatalf("granted route/free-chat status=%d", rec.Code)
 	}
 	if rec := do(t, h, http.MethodGet, "/v1/models/free-chat", "obk_direct", "", false); rec.Code != http.StatusNotFound {
 		t.Fatalf("retrieve hidden route status=%d", rec.Code)

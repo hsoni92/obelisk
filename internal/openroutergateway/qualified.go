@@ -24,11 +24,24 @@ func (s *Server) splitModel(name string) (model, accountID string, ok bool) {
 	return name[i+1:], id, true
 }
 
+// routeAllowed checks whether a key's allowlist permits a route under either its plain name or route/<name>.
+func routeAllowed(allowed []string, routeName string) bool {
+	return gatewaykeys.ModelAllowed(allowed, routeName) || gatewaykeys.ModelAllowed(allowed, routeModelID(routeName))
+}
+
 // modelAllowed applies a key's allowlist to a requested name: allowing a plain model id also
-// allows it on any one provider. A route's name grants the route only.
+// allows it on any one provider. A route's name grants the route only (under either name or route/name).
 func (s *Server) modelAllowed(allowed []string, name string) bool {
 	if gatewaykeys.ModelAllowed(allowed, name) {
 		return true
+	}
+	if strings.HasPrefix(name, routeModelPrefix) {
+		s.mu.RLock()
+		route, ok := findRoute(s.routes, name)
+		s.mu.RUnlock()
+		if ok && routeAllowed(allowed, route.Name) {
+			return true
+		}
 	}
 	model, _, ok := s.splitModel(name)
 	if !ok || !gatewaykeys.ModelAllowed(allowed, model) {
