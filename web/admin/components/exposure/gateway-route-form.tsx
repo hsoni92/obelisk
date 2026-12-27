@@ -208,9 +208,9 @@ export function RouteForm({
         </div>
       </DialogHeader>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:overflow-hidden">
         {/* Left: name + tier flow */}
-        <div className="min-h-0 space-y-4 border-border md:overflow-y-auto md:border-r md:px-6 md:py-5 max-md:px-5 max-md:py-4">
+        <div className="min-h-0 space-y-4 border-border max-md:shrink-0 max-md:px-5 max-md:py-4 md:overflow-y-auto md:border-r md:px-6 md:py-5">
           <div>
             <label htmlFor="route-name" className="mb-1.5 flex items-center gap-2 text-[12px] font-medium">
               <StepDot n={1} /> Name your route
@@ -298,7 +298,7 @@ export function RouteForm({
                           : "ring-border/70 hover:ring-border",
                       )}
                     >
-                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => setActiveId(tier.id)}
@@ -320,55 +320,63 @@ export function RouteForm({
                             {tier.targets.length}
                           </span>
                         </button>
-                        <StrategyIcon strategy={tier.strategy} />
-                        <Select
-                          value={tier.strategy}
-                          onValueChange={(v) =>
-                            patchTier(tier.id, { strategy: v as LLMRouteTier["strategy"] })
-                          }
-                        >
-                          <SelectTrigger
-                            aria-label={`Tier ${i + 1} selection`}
-                            className="h-7 w-36 px-2 text-[11px]"
+                        <div className="ml-auto flex items-center gap-1">
+                          <StrategyIcon strategy={tier.strategy} />
+                          <Select
+                            value={tier.strategy}
+                            onValueChange={(v) =>
+                              patchTier(tier.id, { strategy: v as LLMRouteTier["strategy"] })
+                            }
                           >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {Object.entries(STRATEGY_LABEL).map(([value, label]) => (
-                              <SelectItem key={value} value={value}>
-                                {label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <IconButton
-                          label={`Move tier ${i + 1} up`}
-                          disabled={i === 0}
-                          onClick={() => setTiers((l) => move(l, i, i - 1))}
-                        >
-                          <ArrowUp className="size-3.5" />
-                        </IconButton>
-                        <IconButton
-                          label={`Move tier ${i + 1} down`}
-                          disabled={i === tiers.length - 1}
-                          onClick={() => setTiers((l) => move(l, i, i + 1))}
-                        >
-                          <ArrowDown className="size-3.5" />
-                        </IconButton>
-                        <IconButton
-                          label={`Remove tier ${i + 1}`}
-                          disabled={tiers.length === 1}
-                          onClick={() => setTiers((l) => l.filter((_, j) => j !== i))}
-                        >
-                          <X className="size-3.5" />
-                        </IconButton>
+                            <SelectTrigger
+                              aria-label={`Tier ${i + 1} selection`}
+                              className="h-7 w-32 px-2 text-[11px] sm:w-36"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {Object.entries(STRATEGY_LABEL).map(([value, label]) => (
+                                <SelectItem key={value} value={value}>
+                                  {label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <IconButton
+                            label={`Move tier ${i + 1} up`}
+                            disabled={i === 0}
+                            onClick={() => setTiers((l) => move(l, i, i - 1))}
+                          >
+                            <ArrowUp className="size-3.5" />
+                          </IconButton>
+                          <IconButton
+                            label={`Move tier ${i + 1} down`}
+                            disabled={i === tiers.length - 1}
+                            onClick={() => setTiers((l) => move(l, i, i + 1))}
+                          >
+                            <ArrowDown className="size-3.5" />
+                          </IconButton>
+                          <IconButton
+                            label={`Remove tier ${i + 1}`}
+                            disabled={tiers.length === 1}
+                            onClick={() => setTiers((l) => l.filter((_, j) => j !== i))}
+                          >
+                            <X className="size-3.5" />
+                          </IconButton>
+                        </div>
                       </div>
 
                       {tier.targets.length === 0 ? (
                         <p className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-primary/30 px-3 py-3 text-center text-[11px] text-muted-foreground">
                           <Layers className="size-3.5 text-primary/60" aria-hidden />
                           {isActive
-                            ? "Pick models from the list on the right."
+                            ? (
+                              <>
+                                Pick models from the list
+                                <span className="hidden md:inline"> on the right</span>
+                                <span className="md:hidden"> below</span>.
+                              </>
+                            )
                             : "No models yet. Select this tier to add some."}
                         </p>
                       ) : (
@@ -474,7 +482,7 @@ export function RouteForm({
         />
       </div>
 
-      <DialogFooter className="justify-between">
+      <DialogFooter className="flex-wrap justify-between gap-2">
         <span className="text-[11px] text-muted-foreground" aria-live="polite">
           {hint ?? `${total} model${total === 1 ? "" : "s"} in ${tiers.length} tier${tiers.length === 1 ? "" : "s"}`}
         </span>
@@ -589,7 +597,7 @@ function ModelBrowser({
     !takenMap.has(custom);
 
   return (
-    <div className="flex min-h-0 flex-col bg-muted/20 max-md:h-[420px] max-md:border-t max-md:border-border">
+    <div className="flex min-h-0 flex-col bg-muted/20 max-md:h-[420px] max-md:shrink-0 max-md:border-t max-md:border-border">
       <div className="space-y-2.5 border-b border-border/60 px-5 py-4 md:px-6">
         <div className="flex items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-[13px] font-medium">

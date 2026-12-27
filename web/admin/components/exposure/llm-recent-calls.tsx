@@ -48,7 +48,7 @@ export function RecentCalls({
             row per attempt.
           </DialogDescription>
         </DialogHeader>
-        <DialogBody className="space-y-0 px-0 py-0">
+        <DialogBody className="space-y-0 overflow-x-auto px-0 py-0">
           <table className="w-full border-collapse text-[11px] tabular-nums">
             <thead className="sticky top-0 z-10 bg-card text-left text-muted-foreground shadow-[0_1px_0_var(--border)]">
               <tr>

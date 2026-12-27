@@ -145,7 +145,7 @@ export function EndpointDocs({
 
             <section>
               <SectionTitle>Input</SectionTitle>
-              <div className="overflow-hidden rounded-xl ring-1 ring-border/70">
+              <div className="overflow-x-auto rounded-xl ring-1 ring-border/70">
                 <table className="w-full border-collapse text-left text-[12px]">
                   <thead className="bg-muted/60 text-[11px] text-muted-foreground">
                     <tr>
