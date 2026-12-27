@@ -150,7 +150,7 @@ type routeModel struct {
 }
 
 func newRouteModel(r obelisk.LLMRoute) routeModel {
-	return routeModel{ID: r.Name, Object: "model", OwnedBy: "obelisk", Name: r.Name, Capability: routeCapability(r)}
+	return routeModel{ID: routeModelID(r.Name), Object: "model", OwnedBy: "obelisk", Name: r.Name, Capability: routeCapability(r)}
 }
 
 func routeCapability(r obelisk.LLMRoute) string {
@@ -161,7 +161,7 @@ func routeCapability(r obelisk.LLMRoute) string {
 }
 
 // serveModels answers GET /models with the routes and every provider's models that the key may
-// use. Models are listed as alias/model, one entry per provider; routes keep their plain name.
+// use. Models are listed as alias/model, one entry per provider; routes use route/<name>.
 func (s *Server) serveModels(w http.ResponseWriter, r *http.Request, key gatewaykeys.AccessKey, accounts []upstreamAccount, routes []obelisk.LLMRoute) {
 	listings := make([][]listedModel, len(accounts))
 	failures := make([]*listingError, len(accounts))
@@ -193,7 +193,7 @@ func (s *Server) serveModels(w http.ResponseWriter, r *http.Request, key gateway
 	seen := map[string]bool{}
 	for _, route := range routes {
 		seen[route.Name] = true
-		if gatewaykeys.ModelAllowed(key.AllowedModels, route.Name) && capable(routeCapability(route)) {
+		if routeAllowed(key.AllowedModels, route.Name) && capable(routeCapability(route)) {
 			items = append(items, newRouteModel(route))
 		}
 	}
@@ -234,7 +234,7 @@ func (s *Server) serveModels(w http.ResponseWriter, r *http.Request, key gateway
 		}
 		items = append(items, fields)
 	}
-	// Every model is listed once per provider as alias/model; only routes keep a plain name.
+	// Every model is listed once per provider as alias/model; routes use route/<name>.
 	for _, id := range order {
 		for _, o := range offers[id] {
 			qualified := o.acc.Alias + "/" + id

@@ -223,7 +223,7 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, accounts []upstr
 func (s *Server) serveModel(w http.ResponseWriter, r *http.Request, key gatewaykeys.AccessKey, accounts []upstreamAccount, routes []obelisk.LLMRoute, rest string) {
 	name := strings.TrimPrefix(rest, pathModels+"/")
 	if route, ok := findRoute(routes, name); ok {
-		if !gatewaykeys.ModelAllowed(key.AllowedModels, name) || !capabilityAllowed(key, routeCapability(route)) {
+		if !routeAllowed(key.AllowedModels, route.Name) || !capabilityAllowed(key, routeCapability(route)) {
 			writeGatewayJSON(w, http.StatusNotFound, "model not found")
 			return
 		}

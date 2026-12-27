@@ -2,6 +2,7 @@ package openroutergateway
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hsoni92/obelisk/pkg/obelisk"
@@ -10,6 +11,8 @@ import (
 const (
 	// routeFailoverBudget stops new attempts; it never cuts a response already being returned.
 	routeFailoverBudget = 2 * time.Minute
+
+	routeModelPrefix = "route/"
 
 	headerRoute    = "X-Obelisk-Route"
 	headerTarget   = "X-Obelisk-Target"
@@ -72,7 +75,12 @@ func (s *Server) planRoute(route obelisk.LLMRoute, accounts []upstreamAccount, b
 	return plan, nil
 }
 
+func routeModelID(name string) string {
+	return routeModelPrefix + name
+}
+
 func findRoute(routes []obelisk.LLMRoute, name string) (obelisk.LLMRoute, bool) {
+	name = strings.TrimPrefix(name, routeModelPrefix)
 	for _, r := range routes {
 		if r.Name == name {
 			return r, true
