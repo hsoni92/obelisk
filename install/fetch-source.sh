@@ -29,15 +29,37 @@ obelisk_extract_archive() {
 
   if [[ "${OBELISK_INSTALL_UPGRADE:-false}" == "true" ]]; then
     mkdir -p "$dest"
-    rsync -a --delete \
-      --exclude node_modules --exclude .next --exclude bin --exclude dev \
-      "$top/" "$dest/"
+    if command -v rsync >/dev/null 2>&1; then
+      rsync -a --delete \
+        --exclude node_modules --exclude .next --exclude bin --exclude dev \
+        "$top/" "$dest/"
+    else
+      # Match `rsync -a --delete` semantics while preserving excluded runtime directories.
+      while IFS= read -r -d '' rel; do
+        if [[ ! -e "$top/$rel" && ! -L "$top/$rel" ]]; then
+          rm -rf "$dest/$rel"
+        fi
+      done < <(
+        cd "$dest" && find . -mindepth 1 \
+          \( -name node_modules -o -name .next -o -name bin -o -name dev \) -prune -o \
+          -print0
+      )
+      tar -cf - -C "$top" \
+        --exclude=node_modules --exclude=.next --exclude=bin --exclude=dev . \
+        | tar -xf - -C "$dest"
+    fi
   else
     rm -rf "$dest"
     mkdir -p "$dest"
-    rsync -a \
-      --exclude node_modules --exclude .next --exclude bin --exclude dev \
-      "$top/" "$dest/"
+    if command -v rsync >/dev/null 2>&1; then
+      rsync -a \
+        --exclude node_modules --exclude .next --exclude bin --exclude dev \
+        "$top/" "$dest/"
+    else
+      tar -cf - -C "$top" \
+        --exclude=node_modules --exclude=.next --exclude=bin --exclude=dev . \
+        | tar -xf - -C "$dest"
+    fi
   fi
   rm -rf "$tmp"
 }
