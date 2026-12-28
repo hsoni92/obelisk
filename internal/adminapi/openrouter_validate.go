@@ -214,29 +214,12 @@ func fetchProviderModels(ctx context.Context, baseURL, apiKey string) ([]string,
 // isCloudflareWorkersAI reports whether baseURL is a Cloudflare Workers AI OpenAI-compatible
 // base URL, e.g. https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1.
 func isCloudflareWorkersAI(baseURL string) bool {
-	u, err := url.Parse(baseURL)
-	if err != nil {
-		return false
-	}
-	host := strings.ToLower(u.Hostname())
-	if host != "api.cloudflare.com" {
-		return false
-	}
-	p := strings.TrimRight(u.Path, "/")
-	return strings.Contains(p, "/accounts/") && strings.HasSuffix(p, "/ai/v1")
+	return obelisk.IsCloudflareWorkersAI(baseURL)
 }
 
 // modelsListURL returns the URL used to list models for a provider base URL.
-// Cloudflare Workers AI does not expose /ai/v1/models; it uses /ai/models/search.
 func modelsListURL(baseURL string) string {
-	base := strings.TrimRight(baseURL, "/")
-	if strings.Contains(base, "openrouter.ai") {
-		return base + "/models?output_modalities=all" // otherwise only text models are listed
-	}
-	if isCloudflareWorkersAI(base) {
-		return strings.TrimSuffix(base, "/v1") + "/models/search?per_page=100"
-	}
-	return base + "/models"
+	return obelisk.ModelsListURL(baseURL)
 }
 
 // fetchModelEntries GETs the provider's model listing endpoint and keeps the metadata OpenRouter,

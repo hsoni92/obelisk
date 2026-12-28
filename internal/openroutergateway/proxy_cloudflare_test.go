@@ -2,6 +2,7 @@ package openroutergateway
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 )
 
@@ -54,5 +55,58 @@ func TestNormalizeCloudflareChatBodyNoChange(t *testing.T) {
 	out, changed := normalizeCloudflareChatBody(in)
 	if changed {
 		t.Fatalf("expected no rewrite, got %s", out)
+	}
+}
+
+func TestCopyHeadersStripsContentLength(t *testing.T) {
+	src := http.Header{}
+	src.Set("Content-Length", "999")
+	src.Set("Authorization", "Bearer client")
+	src.Set("Content-Type", "application/json")
+	dst := http.Header{}
+	copyHeaders(dst, src, "upstream-key")
+	if got := dst.Get("Content-Length"); got != "" {
+		t.Fatalf("Content-Length should be stripped, got %q", got)
+	}
+	if got := dst.Get("Authorization"); got != "Bearer upstream-key" {
+		t.Fatalf("Authorization=%q", got)
+	}
+	if got := dst.Get("Content-Type"); got != "application/json" {
+		t.Fatalf("Content-Type=%q", got)
+	}
+}
+
+func TestNormalizeReasoningMaxTokens(t *testing.T) {
+	cases := []struct {
+		name    string
+		in      string
+		changed bool
+		wantKey string
+		wantVal float64
+	}{
+		{"o3 converts", `{"model":"openai/o3-mini","max_tokens":512}`, true, "max_completion_tokens", 512},
+		{"gpt-5 converts", `{"model":"gpt-5","max_tokens":1024}`, true, "max_completion_tokens", 1024},
+		{"existing max_completion_tokens preserved", `{"model":"o1","max_tokens":10,"max_completion_tokens":200}`, true, "max_completion_tokens", 200},
+		{"gpt-4o untouched", `{"model":"gpt-4o","max_tokens":256}`, false, "max_tokens", 256},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, changed := normalizeReasoningMaxTokens([]byte(tc.in))
+			if changed != tc.changed {
+				t.Fatalf("changed=%v, want %v (out=%s)", changed, tc.changed, out)
+			}
+			var doc map[string]any
+			if err := json.Unmarshal(out, &doc); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if tc.changed {
+				if _, ok := doc["max_tokens"]; ok {
+					t.Fatalf("expected max_tokens removed: %s", out)
+				}
+			}
+			if got, _ := doc[tc.wantKey].(float64); got != tc.wantVal {
+				t.Fatalf("%s=%v, want %v", tc.wantKey, got, tc.wantVal)
+			}
+		})
 	}
 }

@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -120,18 +120,9 @@ func (s *Server) fetchListing(ctx context.Context, acc upstreamAccount) ([]liste
 	return models, nil
 }
 
-// isCloudflareWorkersAI reports whether baseURL is a Cloudflare Workers AI OpenAI-compatible
-// base URL, e.g. https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1.
+// isCloudflareWorkersAI delegates to the shared helper in pkg/obelisk.
 func isCloudflareWorkersAI(baseURL string) bool {
-	u, err := url.Parse(baseURL)
-	if err != nil {
-		return false
-	}
-	if strings.ToLower(u.Hostname()) != "api.cloudflare.com" {
-		return false
-	}
-	p := strings.TrimRight(u.Path, "/")
-	return strings.Contains(p, "/accounts/") && strings.HasSuffix(p, "/ai/v1")
+	return obelisk.IsCloudflareWorkersAI(baseURL)
 }
 
 // parseCloudflareListing reads Cloudflare's /ai/models/search response envelope.
@@ -314,6 +305,12 @@ func (s *Server) serveModels(w http.ResponseWriter, r *http.Request, key gateway
 		w.WriteHeader(failures[0].status)
 		_, _ = w.Write(failures[0].body)
 		return
+	}
+	for i, f := range failures {
+		if f != nil {
+			log.Printf("model gateway: failed to list models for provider %q (%s): HTTP %d",
+				accounts[i].ID, accounts[i].Label, f.status)
+		}
 	}
 
 	wanted := r.URL.Query().Get("capability")
