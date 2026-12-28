@@ -135,7 +135,8 @@ func isCloudflareWorkersAI(baseURL string) bool {
 }
 
 // parseCloudflareListing reads Cloudflare's /ai/models/search response envelope.
-func parseCloudflareListing(data []byte) ([]listedModel, int, error) {
+// Returns parsed models, the raw entry count on this page (for pagination), and total_count.
+func parseCloudflareListing(data []byte) ([]listedModel, int, int, error) {
 	var doc struct {
 		Result []struct {
 			Name        string `json:"name"`
@@ -152,7 +153,11 @@ func parseCloudflareListing(data []byte) ([]listedModel, int, error) {
 		} `json:"result_info"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
+	}
+	rawCount := len(doc.Result)
+	if doc.ResultInfo.Count > rawCount {
+		rawCount = doc.ResultInfo.Count
 	}
 	out := make([]listedModel, 0, len(doc.Result))
 	for _, r := range doc.Result {
@@ -164,11 +169,11 @@ func parseCloudflareListing(data []byte) ([]listedModel, int, error) {
 		if capability == "" {
 			task := strings.ToLower(r.Task.Name)
 			switch {
-			case strings.Contains(task, "text generation"):
+			case strings.Contains(task, "text generation"), strings.Contains(task, "image-to-text"):
 				capability = obelisk.CapabilityChat
 			case strings.Contains(task, "embedding"):
 				capability = obelisk.CapabilityEmbeddings
-			case strings.Contains(task, "image"):
+			case strings.Contains(task, "text-to-image"), strings.Contains(task, "image"):
 				capability = obelisk.CapabilityImages
 			case strings.Contains(task, "speech recognition"):
 				capability = obelisk.CapabilityTranscription
@@ -191,7 +196,7 @@ func parseCloudflareListing(data []byte) ([]listedModel, int, error) {
 		}
 		out = append(out, listedModel{id: id, capability: capability, fields: fields})
 	}
-	return out, doc.ResultInfo.TotalCount, nil
+	return out, rawCount, doc.ResultInfo.TotalCount, nil
 }
 
 func (s *Server) fetchCloudflareListing(ctx context.Context, acc upstreamAccount) ([]listedModel, *listingError) {
@@ -224,7 +229,7 @@ func (s *Server) fetchCloudflareListing(ctx context.Context, acc upstreamAccount
 		if err != nil || len(data) > maxModelsRespLen {
 			return nil, fail(http.StatusBadGateway, "upstream models response unavailable")
 		}
-		models, totalCount, err := parseCloudflareListing(data)
+		models, rawCount, totalCount, err := parseCloudflareListing(data)
 		if err != nil {
 			return nil, fail(http.StatusBadGateway, "upstream models response unavailable")
 		}
@@ -234,7 +239,7 @@ func (s *Server) fetchCloudflareListing(ctx context.Context, acc upstreamAccount
 				all = append(all, m)
 			}
 		}
-		if len(models) < perPage || (totalCount > 0 && len(all) >= totalCount) {
+		if rawCount < perPage || (totalCount > 0 && page*perPage >= totalCount) {
 			break
 		}
 	}
