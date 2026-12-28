@@ -83,6 +83,9 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		// Avoid origin/referer mismatches rejecting proxied peer mutations.
+		if r.TLS != nil && req.Header.Get("X-Forwarded-Proto") == "" {
+			req.Header.Set("X-Forwarded-Proto", "https")
+		}
 		if req.Header.Get("Origin") != "" {
 			req.Header.Set("Origin", "http://"+upstreamHost)
 		}
@@ -269,6 +272,9 @@ func rewritePeerUIPaths(body []byte, prefix string) []byte {
 		`"/favicon.ico`, `"`+prefix+`/favicon.ico`,
 	)
 	out := replacer.Replace(string(body))
+	// Browser omits cookies on <link rel="manifest"> by default, causing 401 behind auth proxy.
+	out = strings.ReplaceAll(out, `<link rel="manifest" href="`, `<link rel="manifest" crossorigin="use-credentials" href="`)
+	out = strings.ReplaceAll(out, `crossorigin="use-credentials" crossorigin="use-credentials"`, `crossorigin="use-credentials"`)
 	// Guard against double-prefixing if upstream already contained the prefix.
 	double := prefix + prefix
 	escapedDouble := escapedPrefix + escapedPrefix
@@ -285,7 +291,7 @@ func rewritePeerUIPaths(body []byte, prefix string) []byte {
 // navigations (history.pushState/replaceState) and RSC/API/SSE fetches stay
 // under the peer proxy prefix instead of hitting the gateway's root Admin UI.
 func injectPeerUIShim(body []byte, prefix string) []byte {
-	script := `<script>(function(){var p=` + strconv.Quote(prefix) + `;function fix(u){if(typeof u==="string"&&u.startsWith("/")&&!u.startsWith("//")&&!u.startsWith(p+"/")&&u!==p){return p+u;}return u;}var op=history.pushState;history.pushState=function(s,t,u){return op.call(this,s,t,fix(u));};var or=history.replaceState;history.replaceState=function(s,t,u){return or.call(this,s,t,fix(u));};var of=window.fetch;window.fetch=function(i,n){if(typeof i==="string"){i=fix(i);}else if(i instanceof Request){var u=new URL(i.url);if(u.origin===location.origin&&!u.pathname.startsWith(p+"/")&&u.pathname!==p){i=new Request(p+u.pathname+u.search+u.hash,i);}}return of.call(this,i,n);};if(window.EventSource){var oe=window.EventSource;window.EventSource=function(u,c){return new oe(fix(String(u)),c);};window.EventSource.prototype=oe.prototype;}document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a[href]"):null;if(!a)return;var h=a.getAttribute("href");if(h&&h.startsWith("/")&&!h.startsWith("//")&&!h.startsWith(p+"/")&&h!==p){a.setAttribute("href",p+h);}},true);})();</script>`
+	script := `<script>(function(){var p=` + strconv.Quote(prefix) + `;if(window.__obeliskPeerShim===p)return;window.__obeliskPeerShim=p;function prefixPath(path){if(!path.startsWith("/")||path.startsWith("//")||path.startsWith(p+"/")||path===p){return path;}return p+path;}function fix(u){if(u==null)return u;if(typeof URL!=="undefined"&&u instanceof URL){if(u.origin===location.origin){var np=prefixPath(u.pathname);if(np!==u.pathname){return new URL(np+u.search+u.hash,u.origin);}}return u;}if(typeof u==="string"){if(u.startsWith("/")&&!u.startsWith("//")){return prefixPath(u);}try{var pu=new URL(u,location.href);if(pu.origin===location.origin){var pnp=prefixPath(pu.pathname);if(pnp!==pu.pathname){return pu.origin+pnp+pu.search+pu.hash;}}}catch(_){}}return u;}var op=history.pushState;history.pushState=function(s,t,u){return op.call(this,s,t,fix(u));};var or=history.replaceState;history.replaceState=function(s,t,u){return or.call(this,s,t,fix(u));};var of=window.fetch;window.fetch=function(i,n){if(typeof i==="string"||(typeof URL!=="undefined"&&i instanceof URL)){i=fix(i);}else if(typeof Request!=="undefined"&&i instanceof Request){try{var ru=new URL(i.url);if(ru.origin===location.origin){var rnp=prefixPath(ru.pathname);if(rnp!==ru.pathname){i=new Request(ru.origin+rnp+ru.search+ru.hash,i);}}}catch(_){}}return of.call(this,i,n);};if(window.EventSource){var oe=window.EventSource;window.EventSource=function(u,c){return new oe(fix(u),c);};window.EventSource.prototype=oe.prototype;}document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a[href]"):null;if(!a)return;var h=a.getAttribute("href");if(h&&h.startsWith("/")&&!h.startsWith("//")&&!h.startsWith(p+"/")&&h!==p){a.setAttribute("href",p+h);}},true);})();</script>`
 	s := string(body)
 	if idx := strings.Index(strings.ToLower(s), "<head>"); idx != -1 {
 		pos := idx + len("<head>")

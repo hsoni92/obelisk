@@ -9,6 +9,10 @@ import {
   type GitHubHealth,
 } from "@/lib/api";
 import { toast } from "@/lib/toast";
+import {
+  consumePendingOAuthPeer,
+  getPeerUIContextFromPathname,
+} from "@/lib/peer-context";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -43,6 +47,8 @@ export function CallbackClient() {
   const [asyncFailed, setAsyncFailed] = useState(false);
   const [githubError, setGithubError] = useState<GitHubHealth | null>(null);
   const toasted = useRef(false);
+  const relayTargetRef = useRef<string | null>(null);
+  const relayHandledRef = useRef(false);
 
   const code = params.get("code");
   const state = params.get("state");
@@ -50,16 +56,35 @@ export function CallbackClient() {
   const syncFailed =
     Boolean(oauthError) || (!oauthError && (!code || !state));
 
+  // If browser OAuth was initiated from a peered Admin UI, GitHub returns to
+  // the gateway's registered /login/callback URL. Perform the relay check inside
+  // the effects with a persistent ref so we never race to exchange the peer's
+  // single-use code/state on the gateway.
   useEffect(() => {
-    if (!syncFailed || toasted.current) return;
-    toasted.current = true;
-    toast.error(
-      oauthError ?? "GitHub did not return an authorization code",
-    );
-  }, [syncFailed, oauthError]);
-
-  useEffect(() => {
-    if (syncFailed || !code || !state) return;
+    if (!relayHandledRef.current) {
+      relayHandledRef.current = true;
+      const peerCtx = getPeerUIContextFromPathname(window.location.pathname);
+      if (!peerCtx.isPeerUI) {
+        const pendingPeerId = consumePendingOAuthPeer();
+        if (pendingPeerId) {
+          const target = `/api/v1/peers/${encodeURIComponent(pendingPeerId)}/ui/login/callback${window.location.search}`;
+          relayTargetRef.current = target;
+          window.location.replace(target);
+          return;
+        }
+      }
+    }
+    if (relayTargetRef.current) return;
+    if (syncFailed) {
+      if (!toasted.current) {
+        toasted.current = true;
+        toast.error(
+          oauthError ?? "GitHub did not return an authorization code",
+        );
+      }
+      return;
+    }
+    if (!code || !state) return;
     let cancelled = false;
     void finishGitHubOAuth(complete, router, code, state).catch((e) => {
       if (!cancelled) {
@@ -81,7 +106,7 @@ export function CallbackClient() {
     return () => {
       cancelled = true;
     };
-  }, [syncFailed, code, state, complete, router]);
+  }, [syncFailed, oauthError, code, state, complete, router]);
 
   const failed = syncFailed || asyncFailed;
 
