@@ -34,6 +34,16 @@ obelisk_extract_archive() {
         --exclude node_modules --exclude .next --exclude bin --exclude dev \
         "$top/" "$dest/"
     else
+      # Match `rsync -a --delete` semantics while preserving excluded runtime directories.
+      while IFS= read -r -d '' rel; do
+        if [[ ! -e "$top/$rel" && ! -L "$top/$rel" ]]; then
+          rm -rf "$dest/$rel"
+        fi
+      done < <(
+        cd "$dest" && find . -mindepth 1 \
+          \( -name node_modules -o -name .next -o -name bin -o -name dev \) -prune -o \
+          -print0
+      )
       tar -cf - -C "$top" \
         --exclude=node_modules --exclude=.next --exclude=bin --exclude=dev . \
         | tar -xf - -C "$dest"
