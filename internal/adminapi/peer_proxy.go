@@ -65,6 +65,11 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	peerCookieName := peerSessionCookieName(peerID)
+	proxy := newPeerUIReverseProxy(upstreamHost, rt, prefix, trimmed, peerCookieName)
+	proxy.ServeHTTP(w, r)
+}
+
+func newPeerUIReverseProxy(upstreamHost string, rt http.RoundTripper, prefix, trimmed, peerCookieName string) *httputil.ReverseProxy {
 	targetURL := &url.URL{Scheme: "http", Host: upstreamHost}
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
 	proxy.Transport = rt
@@ -74,6 +79,9 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 		req.URL.Path = trimmed
 		req.URL.RawPath = ""
 		req.Header.Del("Accept-Encoding")
+		// Never let upstream answer 304 for bodies we rewrite with the peer prefix/shim.
+		req.Header.Del("If-None-Match")
+		req.Header.Del("If-Modified-Since")
 		// Isolate peer session cookies from the gateway's own obelisk_session.
 		if raw := req.Header.Get("Cookie"); raw != "" {
 			if rewritten := rewritePeerRequestCookies(raw, peerCookieName); rewritten != "" {
@@ -83,7 +91,7 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		// Avoid origin/referer mismatches rejecting proxied peer mutations.
-		if r.TLS != nil && req.Header.Get("X-Forwarded-Proto") == "" {
+		if req.TLS != nil && req.Header.Get("X-Forwarded-Proto") == "" {
 			req.Header.Set("X-Forwarded-Proto", "https")
 		}
 		if req.Header.Get("Origin") != "" {
@@ -137,12 +145,22 @@ func (s *Server) handlePeerAdminProxy(w http.ResponseWriter, r *http.Request) {
 		resp.ContentLength = int64(len(rewritten))
 		resp.Header.Set("Content-Length", strconv.Itoa(len(rewritten)))
 		resp.Header.Del("Content-Encoding")
+		// Upstream validators (ETag/Last-Modified) and long Cache-Control belong to
+		// the unmodified peer body; keeping them lets browsers replay stale pre-fix
+		// HTML/shims via 304 Not Modified after a gateway update.
+		resp.Header.Del("ETag")
+		resp.Header.Del("Last-Modified")
+		if strings.Contains(ct, "text/html") {
+			resp.Header.Set("Cache-Control", "no-store")
+		} else {
+			resp.Header.Set("Cache-Control", "private, no-store")
+		}
 		return nil
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, "peer admin UI unreachable: "+err.Error(), http.StatusBadGateway)
 	}
-	proxy.ServeHTTP(w, r)
+	return proxy
 }
 
 func (s *Server) peerAdminProxyRoundTripper(peerID, trimmed string) (http.RoundTripper, string, error) {
