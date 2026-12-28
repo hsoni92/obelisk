@@ -18,6 +18,20 @@ spec:
         runAsGroup: 70
         fsGroup: 70
       initContainers:
+        - name: fix-data-permissions
+          image: {{ .Values.image }}
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              chown 70:70 /var/lib/postgresql/data
+              chmod 0700 /var/lib/postgresql/data
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
         - name: stale-pid-cleanup
           image: {{ .Values.image }}
           command:
