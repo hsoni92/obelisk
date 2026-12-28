@@ -1,14 +1,23 @@
 package openroutergateway
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
 	"testing"
+
+	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
 func TestNormalizeCloudflareChatBody(t *testing.T) {
 	in := []byte(`{
 		"model": "@cf/qwen/qwen2.5-coder-32b-instruct",
+		"seed": 9007199254740993,
 		"messages": [
 			{"role": "system", "content": "You are helpful."},
 			{"role": "user", "content": "Say hi"},
@@ -20,6 +29,9 @@ func TestNormalizeCloudflareChatBody(t *testing.T) {
 	if !changed {
 		t.Fatal("expected body to be rewritten")
 	}
+	if !strings.Contains(string(out), `"seed":9007199254740993`) {
+		t.Fatalf("expected large integer seed preserved verbatim, got %s", out)
+	}
 	var doc struct {
 		Messages []struct {
 			Role    string `json:"role"`
@@ -29,20 +41,16 @@ func TestNormalizeCloudflareChatBody(t *testing.T) {
 	if err := json.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	// First two string messages become content-part arrays.
-	for _, idx := range []int{0, 1} {
+	wantTexts := []string{"You are helpful.", "Say hi", "already array"}
+	for idx, want := range wantTexts {
 		parts, ok := doc.Messages[idx].Content.([]any)
 		if !ok || len(parts) != 1 {
 			t.Fatalf("messages[%d].content=%#v, want 1-element array", idx, doc.Messages[idx].Content)
 		}
 		part := parts[0].(map[string]any)
-		if part["type"] != "text" || part["text"] == "" {
-			t.Fatalf("messages[%d].content[0]=%#v", idx, part)
+		if part["type"] != "text" || part["text"] != want {
+			t.Fatalf("messages[%d].content[0]=%#v, want text=%q", idx, part, want)
 		}
-	}
-	// Existing array left intact.
-	if parts, ok := doc.Messages[2].Content.([]any); !ok || len(parts) != 1 {
-		t.Fatalf("messages[2].content mutated: %#v", doc.Messages[2].Content)
 	}
 	// Null content left intact.
 	if doc.Messages[3].Content != nil {
@@ -55,6 +63,54 @@ func TestNormalizeCloudflareChatBodyNoChange(t *testing.T) {
 	out, changed := normalizeCloudflareChatBody(in)
 	if changed {
 		t.Fatalf("expected no rewrite, got %s", out)
+	}
+}
+
+func TestDoUpstreamCloudflareNormalizesAndUpdatesContentLength(t *testing.T) {
+	var (
+		gotBody          []byte
+		gotContentLength string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotContentLength = r.Header.Get("Content-Length")
+		gotBody, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[]}`))
+	}))
+	defer srv.Close()
+
+	target, _ := url.Parse(srv.URL)
+	s := NewServer("")
+	s.client = &http.Client{Transport: rewriteHostTransport{target: target, base: http.DefaultTransport}}
+
+	orig := []byte(`{"model":"@cf/qwen/qwen2.5-coder-32b-instruct","seed":9007199254740993,"messages":[{"role":"user","content":"Hello CF"}]}`)
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(orig))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Length", strconv.Itoa(len(orig)))
+
+	acc := upstreamAccount{
+		ID:      "cf1",
+		Key:     "tok",
+		Kind:    obelisk.ProviderKindOpenAICompat,
+		BaseURL: "https://api.cloudflare.com/client/v4/accounts/acc1/ai/v1",
+	}
+	resp, err := s.doUpstream(req, orig, acc, "/chat/completions")
+	if err != nil {
+		t.Fatalf("doUpstream: %v", err)
+	}
+	resp.Body.Close()
+
+	if len(gotBody) <= len(orig) {
+		t.Fatalf("expected expanded normalized body, got len=%d (orig=%d) body=%s", len(gotBody), len(orig), gotBody)
+	}
+	if gotContentLength != strconv.Itoa(len(gotBody)) {
+		t.Fatalf("Content-Length=%q, want %d", gotContentLength, len(gotBody))
+	}
+	if !strings.Contains(string(gotBody), `"seed":9007199254740993`) {
+		t.Fatalf("expected seed preserved verbatim, got %s", gotBody)
+	}
+	if !strings.Contains(string(gotBody), `[{"text":"Hello CF","type":"text"}]`) && !strings.Contains(string(gotBody), `[{"type":"text","text":"Hello CF"}]`) {
+		t.Fatalf("expected wrapped content array, got %s", gotBody)
 	}
 }
 
@@ -82,12 +138,12 @@ func TestNormalizeReasoningMaxTokens(t *testing.T) {
 		in      string
 		changed bool
 		wantKey string
-		wantVal float64
+		wantVal string
 	}{
-		{"o3 converts", `{"model":"openai/o3-mini","max_tokens":512}`, true, "max_completion_tokens", 512},
-		{"gpt-5 converts", `{"model":"gpt-5","max_tokens":1024}`, true, "max_completion_tokens", 1024},
-		{"existing max_completion_tokens preserved", `{"model":"o1","max_tokens":10,"max_completion_tokens":200}`, true, "max_completion_tokens", 200},
-		{"gpt-4o untouched", `{"model":"gpt-4o","max_tokens":256}`, false, "max_tokens", 256},
+		{"o3 converts and preserves large seed", `{"model":"openai/o3-mini","seed":9007199254740993,"max_tokens":512}`, true, "max_completion_tokens", "512"},
+		{"gpt-5 converts", `{"model":"gpt-5","max_tokens":1024}`, true, "max_completion_tokens", "1024"},
+		{"existing max_completion_tokens preserved", `{"model":"o1","max_tokens":10,"max_completion_tokens":200}`, true, "max_completion_tokens", "200"},
+		{"gpt-4o untouched", `{"model":"gpt-4o","max_tokens":256}`, false, "max_tokens", "256"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -95,17 +151,21 @@ func TestNormalizeReasoningMaxTokens(t *testing.T) {
 			if changed != tc.changed {
 				t.Fatalf("changed=%v, want %v (out=%s)", changed, tc.changed, out)
 			}
-			var doc map[string]any
-			if err := json.Unmarshal(out, &doc); err != nil {
-				t.Fatalf("unmarshal: %v", err)
+			if strings.Contains(tc.in, "9007199254740993") && !strings.Contains(string(out), "9007199254740993") {
+				t.Fatalf("expected large integer seed preserved verbatim, got %s", out)
+			}
+			doc, err := decodeJSONObjectUseNumber(out)
+			if err != nil {
+				t.Fatalf("decode: %v", err)
 			}
 			if tc.changed {
 				if _, ok := doc["max_tokens"]; ok {
 					t.Fatalf("expected max_tokens removed: %s", out)
 				}
 			}
-			if got, _ := doc[tc.wantKey].(float64); got != tc.wantVal {
-				t.Fatalf("%s=%v, want %v", tc.wantKey, got, tc.wantVal)
+			got, ok := doc[tc.wantKey].(json.Number)
+			if !ok || got.String() != tc.wantVal {
+				t.Fatalf("%s=%v, want %s", tc.wantKey, doc[tc.wantKey], tc.wantVal)
 			}
 		})
 	}

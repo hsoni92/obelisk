@@ -34,6 +34,16 @@ func copyHeaders(dst, src http.Header, upstreamKey string) {
 	dst.Set("Authorization", "Bearer "+upstreamKey)
 }
 
+func decodeJSONObjectUseNumber(body []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var doc map[string]any
+	if err := dec.Decode(&doc); err != nil {
+		return nil, err
+	}
+	return doc, nil
+}
+
 // normalizeCloudflareChatBody converts string message content to OpenAI content-part arrays
 // (`[{"type":"text","text":"..."}]`) for Cloudflare Workers AI, which rejects plain strings
 // on some models with AiError 5006 ("Type mismatch of '/messages/i/content', 'string' not in 'array'").
@@ -41,8 +51,8 @@ func normalizeCloudflareChatBody(body []byte) ([]byte, bool) {
 	if len(body) == 0 {
 		return body, false
 	}
-	var doc map[string]any
-	if err := json.Unmarshal(body, &doc); err != nil {
+	doc, err := decodeJSONObjectUseNumber(body)
+	if err != nil {
 		return body, false
 	}
 	msgs, ok := doc["messages"].([]any)
@@ -90,8 +100,8 @@ func normalizeReasoningMaxTokens(body []byte) ([]byte, bool) {
 	if len(body) == 0 {
 		return body, false
 	}
-	var doc map[string]any
-	if err := json.Unmarshal(body, &doc); err != nil {
+	doc, err := decodeJSONObjectUseNumber(body)
+	if err != nil {
 		return body, false
 	}
 	model, _ := doc["model"].(string)
