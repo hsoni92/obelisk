@@ -60,6 +60,7 @@ func (s *Server) reconciler(cfg string) controller.Reconciler {
 }
 
 func (s *Server) Handler() http.Handler {
+	s.registerPeerUpdateHooks()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/tailscale/status", s.handleTailscaleStatus)
 	mux.HandleFunc("POST /api/v1/tailscale/connect", s.handleTailscaleConnect)
@@ -85,6 +86,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/peers", s.handleListPeers)
 	mux.HandleFunc("POST /api/v1/peers/{id}/admit", s.handleAdmitPeer)
 	mux.HandleFunc("POST /api/v1/peers/{id}/deny", s.handleDenyPeer)
+	mux.HandleFunc("POST /api/v1/peers/{id}/update", s.handleTriggerPeerUpdate)
 	mux.HandleFunc("DELETE /api/v1/peers/{id}", s.handleDeletePeer)
 	mux.HandleFunc("/api/v1/peers/{id}/ui", s.handlePeerAdminProxy)
 	mux.HandleFunc("/api/v1/peers/{id}/ui/{rest...}", s.handlePeerAdminProxy)

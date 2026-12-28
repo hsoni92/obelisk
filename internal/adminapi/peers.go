@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -157,6 +158,87 @@ func (s *Server) handleDeletePeer(w http.ResponseWriter, r *http.Request) {
 	rec := s.reconciler(cfg)
 	_ = rec.ReconcileExposurePeers(r.Context(), cfg)
 	writeJSON(w, map[string]any{"ok": true, "peer_id": id})
+}
+
+type peerUpdateRequest struct {
+	TargetBuild int `json:"target_build,omitempty"`
+}
+
+// handleTriggerPeerUpdate queues a target build update for an admitted peer.
+// The peer picks it up on its next authenticated advertise/heartbeat response
+// and launches its own one-shot obelisk-update Job.
+func (s *Server) handleTriggerPeerUpdate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		http.Error(w, "peer id required", http.StatusBadRequest)
+		return
+	}
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	spec, err := config.Load(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !obelisk.IsGateway(spec) {
+		http.Error(w, "not a gateway appliance", http.StatusForbidden)
+		return
+	}
+	var req peerUpdateRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	reg, err := peer.LoadRegistry(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	existing, ok := reg.Peer(id)
+	if !ok {
+		http.Error(w, "peer not found", http.StatusNotFound)
+		return
+	}
+	target := req.TargetBuild
+	if target <= 0 && existing.Identity != nil && existing.Identity.LatestBuild > 0 {
+		target = existing.Identity.LatestBuild
+	}
+	if target <= 0 {
+		st := s.checkUpdate(false)
+		if st.LatestBuild > 0 {
+			target = st.LatestBuild
+		}
+	}
+	if target <= 0 {
+		http.Error(w, "no target build available for this peer", http.StatusConflict)
+		return
+	}
+	if existing.Identity != nil && existing.Identity.UpdatePhase == "running" {
+		http.Error(w, "peer is already updating", http.StatusConflict)
+		return
+	}
+	updated, err := reg.RequestPeerUpdate(id, target)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	fromBuild := 0
+	if updated.Identity != nil {
+		fromBuild = updated.Identity.InstalledBuild
+	}
+	s.recordAudit("Peer update", "queued", fmt.Sprintf("Queued update for %s: build %d → %d", id, fromBuild, target))
+	w.WriteHeader(http.StatusAccepted)
+	writeJSON(w, map[string]any{
+		"ok":           true,
+		"peer_id":      id,
+		"target_build": target,
+		"status":       "queued",
+	})
 }
 
 func (s *Server) handleAdmitPeer(w http.ResponseWriter, r *http.Request) {

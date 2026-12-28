@@ -125,13 +125,13 @@ export function PlatformSettings() {
     <Tabs
       value={tab}
       onValueChange={onTabChange}
-      className={`max-w-3xl ${ready ? "" : "invisible"}`}
+      className={`max-w-5xl ${ready ? "" : "invisible"}`}
     >
       <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
         <TabsList
           variant="plain"
           aria-label="Platform settings"
-          className="grid h-auto w-full grid-cols-2 gap-1.5 sm:flex sm:flex-wrap md:sticky md:top-4 md:flex-col md:items-stretch md:gap-1 md:self-start"
+          className="flex h-auto w-full flex-wrap gap-1.5 md:sticky md:top-4 md:flex-col md:items-stretch md:gap-1 md:self-start"
         >
                     {PLATFORM_TABS.map((item) => {
             const Icon = item.icon;

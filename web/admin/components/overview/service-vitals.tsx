@@ -43,7 +43,7 @@ export function ServiceVitals({ vitals }: { vitals?: VitalsSnapshot }) {
     : "…";
 
   return (
-    <Card className="overflow-hidden">
+    <Card className="divide-y divide-border/60 overflow-hidden p-0">
       <CardHeading
         icon={Activity}
         tone="lime"
@@ -51,11 +51,8 @@ export function ServiceVitals({ vitals }: { vitals?: VitalsSnapshot }) {
         description="Live machine load, sampled about once a minute."
         actions={<VitalsMeta vitals={vitals} updated={updated} />}
       />
-      <div className="p-5 pt-0 sm:p-6 sm:pt-0">
       <MachineTotals vitals={vitals} />
-
       <ServiceVitalsSummary vitals={vitals} />
-      </div>
     </Card>
   );
 }
@@ -90,7 +87,7 @@ function MachineTotals({ vitals }: { vitals: VitalsSnapshot }) {
     !vitals.collecting &&
   (m.memory_total_bytes > 0 || m.cpu_percent > 0 || m.disk_total_bytes > 0);
   return (
-    <div className="mt-5 grid gap-4 md:grid-cols-3">
+    <div className="grid divide-y divide-border/60 md:grid-cols-3 md:divide-x md:divide-y-0">
       <MachineMeter
         label="Memory"
         icon={MemoryStick}
@@ -174,22 +171,27 @@ function MachineMeter({
       pct: Math.round(pt.percent * 10) / 10,
     }));
 
+  const hasTrend =
+    series.length > 2 &&
+    Math.max(...series.map((s) => s.pct)) - Math.min(...series.map((s) => s.pct)) >= 2;
+
   return (
-    <div className="relative flex min-h-[184px] flex-col overflow-clip rounded-2xl bg-muted p-5">
-      <div className="flex items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-eyebrow text-muted-foreground">
+    <div className="flex flex-col px-5 py-4 sm:px-6">
+      {/* Fixed row height keeps the big numbers aligned across all 3 columns */}
+      <div className="flex h-6 items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-eyebrow text-muted-foreground">
           <Icon className="size-3.5" aria-hidden />
           {label}
         </p>
         {meter.known && (
           <span
             className={cn(
-              "rounded-full px-2.5 py-0.5 text-[11px] tabular-nums",
+              "inline-flex items-center text-[11.5px] font-medium leading-none tabular-nums",
               hot
-                ? "bg-destructive-tint text-destructive"
+                ? "rounded-full bg-destructive-tint px-2 py-1 text-destructive"
                 : warm
-                  ? "bg-warning-tint text-warning"
-                  : "bg-card text-foreground shadow-rb-1",
+                  ? "rounded-full bg-warning-tint px-2 py-1 text-warning"
+                  : "text-muted-foreground",
             )}
           >
             {Math.round(meter.percent)}%
@@ -197,29 +199,26 @@ function MachineMeter({
         )}
       </div>
 
-      <div className="mt-3 flex items-baseline gap-1.5">
-        <span className="text-stat tabular-nums">{big}</span>
+      <div className="mt-2 flex items-baseline gap-1.5">
+        <span className="text-stat leading-none tabular-nums">{big}</span>
         {unit && (
-          <span className="text-base font-normal text-muted-foreground">
+          <span className="text-[15px] font-normal text-muted-foreground">
             {unit}
           </span>
         )}
       </div>
-      <p className="text-metadata text-muted-foreground">{sub}</p>
+      <p className="mt-1 text-metadata text-muted-foreground">{sub}</p>
 
-      <div className="mt-auto pt-4">
-        {series.length > 1 ? (
-          <ChartContainer
-            config={seriesConfig}
-            className="-mx-5 -mb-5 h-14 w-[calc(100%+2.5rem)]"
-          >
+      <div className="mt-3.5">
+        {hasTrend ? (
+          <ChartContainer config={seriesConfig} className="h-9 w-full">
             <AreaChart
               data={series}
-              margin={{ left: 0, right: 0, top: 4, bottom: 0 }}
+              margin={{ left: 0, right: 0, top: 2, bottom: 0 }}
             >
               <defs>
                 <linearGradient id={`vit-${id}`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={stroke} stopOpacity={0.35} />
+                  <stop offset="0%" stopColor={stroke} stopOpacity={0.25} />
                   <stop offset="100%" stopColor={stroke} stopOpacity={0} />
                 </linearGradient>
               </defs>
@@ -228,7 +227,7 @@ function MachineMeter({
                 type="monotone"
                 dataKey="pct"
                 stroke={stroke}
-                strokeWidth={1.75}
+                strokeWidth={1.5}
                 fill={`url(#vit-${id})`}
                 dot={false}
                 isAnimationActive={false}
@@ -237,7 +236,7 @@ function MachineMeter({
           </ChartContainer>
         ) : (
           <div
-            className="h-1.5 overflow-hidden rounded-full bg-card"
+            className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
             aria-hidden
           >
             <div
@@ -245,7 +244,7 @@ function MachineMeter({
                 "h-full rounded-full transition-[width] duration-500",
                 hot ? "bg-destructive" : warm ? "bg-warning" : "bg-feature",
               )}
-              style={{ width: `${p}%` }}
+              style={{ width: `${meter.known ? Math.max(p, p > 0 ? 2 : 0) : 0}%` }}
             />
           </div>
         )}
@@ -299,12 +298,13 @@ function ServiceVitalsSummary({ vitals }: { vitals: VitalsSnapshot }) {
 
   return (
     <>
-      <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-muted/60 p-3">
-        <span className="flex size-9 items-center justify-center rounded-full bg-card text-muted-foreground shadow-rb-1">
-          <ListTree className="size-4" aria-hidden />
-        </span>
+      <div className="flex flex-wrap items-center gap-3 bg-muted/20 px-5 py-3 sm:px-6">
+        <ListTree
+          className="size-4 shrink-0 text-muted-foreground"
+          aria-hidden
+        />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">
+          <p className="text-[13px] font-medium text-foreground">
             {rows.length} services
             <span className="font-normal text-muted-foreground">
               {" "}
@@ -312,7 +312,7 @@ function ServiceVitalsSummary({ vitals }: { vitals: VitalsSnapshot }) {
             </span>
           </p>
           {top.length > 0 && (
-            <p className="truncate text-metadata text-muted-foreground">
+            <p className="truncate text-[11.5px] text-muted-foreground">
               Top by {vitals.scarce_resource ?? "memory"}:{" "}
               {top.map((r) => r.name).join(", ")}
             </p>

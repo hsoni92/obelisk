@@ -13,7 +13,7 @@ const ToastViewport = React.forwardRef<
   <ToastPrimitive.Viewport
     ref={ref}
     className={cn(
-      "fixed bottom-0 right-0 z-[100] flex max-h-screen w-full flex-col-reverse gap-2 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-md:bottom-[calc(4.25rem+env(safe-area-inset-bottom))] sm:max-w-md sm:p-4",
+      "pointer-events-none fixed bottom-0 right-0 z-[100] flex max-h-[50vh] w-full flex-col-reverse gap-2 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-md:bottom-[calc(4.25rem+env(safe-area-inset-bottom))] sm:max-w-sm sm:p-4",
       className,
     )}
     {...props}
@@ -30,7 +30,7 @@ const ToastAction = React.forwardRef<
   <ToastPrimitive.Action
     ref={ref}
     className={cn(
-      "inline-flex h-8 shrink-0 items-center justify-center rounded-full bg-card px-3 text-xs font-medium ring-1 ring-border",
+      "inline-flex h-7 shrink-0 items-center justify-center rounded-full bg-card px-2.5 text-xs font-medium ring-1 ring-border",
       className,
     )}
     {...props}
@@ -45,7 +45,7 @@ const ToastClose = React.forwardRef<
   <ToastPrimitive.Close
     ref={ref}
     className={cn(
-      "absolute right-2 top-2 rounded-full p-1 text-muted-foreground hover:bg-surface",
+      "absolute right-2.5 top-2.5 rounded-full p-1 text-muted-foreground transition-colors hover:bg-surface hover:text-foreground",
       className,
     )}
     toast-close=""
@@ -61,7 +61,7 @@ const ToastTitle = ({
   ...props
 }: React.ComponentProps<typeof ToastPrimitive.Title>) => (
   <ToastPrimitive.Title
-    className={cn("text-[13px] font-semibold", className)}
+    className={cn("text-[13px] font-medium", className)}
     {...props}
   />
 );
@@ -83,7 +83,7 @@ function ToastSurface({
   return (
     <Toast
       className={cn(
-        "group relative flex w-full items-center gap-3 overflow-hidden rounded-2xl bg-card p-4 pb-5 shadow-rb-2",
+        "pointer-events-auto group relative flex w-full items-center gap-3 overflow-hidden rounded-2xl bg-card p-3 pb-3.5 shadow-rb-2 sm:p-3.5 sm:pb-4",
         className,
       )}
       {...props}

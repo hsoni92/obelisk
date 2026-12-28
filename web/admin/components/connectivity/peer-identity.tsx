@@ -1,15 +1,23 @@
+import {
+  diskUsedPct,
+  formatMemoryMB,
+  formatStorageMB,
+} from "@/components/connectivity/peer-stats";
 import { relativeTime } from "@/lib/overview-series";
 import type { PeerIdentity } from "@/lib/types";
-
-function memory(mb?: number): string | undefined {
-  if (!mb) return undefined;
-  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
-}
 
 /** One line for list rows: host · OS · platform. */
 export function identitySummary(id?: PeerIdentity): string {
   if (!id) return "";
   return [id.hostname, id.os, id.platform].filter(Boolean).join(" · ");
+}
+
+function formatDiskDetail(totalMB?: number, freeMB?: number): string | undefined {
+  if (!totalMB || totalMB <= 0) return undefined;
+  const total = formatStorageMB(totalMB);
+  const pct = diskUsedPct(totalMB, freeMB);
+  if (pct === null) return total;
+  return `${formatStorageMB(freeMB)} free / ${total} (${Math.round(pct)}% used)`;
 }
 
 /**
@@ -20,24 +28,33 @@ export function PeerIdentityGrid({
   identity,
   machineId,
   remoteAddr,
+  layout = "stacked",
 }: {
   identity?: PeerIdentity;
   machineId?: string;
   remoteAddr?: string;
+  layout?: "stacked" | "grid";
 }) {
   const rows: [string, string | undefined][] = [
     ["Host name", identity?.hostname],
     ["Machine ID", machineId],
     ["Seen from", remoteAddr],
+    ["Compute", identity?.cpus ? `${identity.cpus} vCPU` : undefined],
+    ["Memory", identity?.memory_mb ? formatMemoryMB(identity.memory_mb) : undefined],
+    ["Disk", formatDiskDetail(identity?.disk_total_mb, identity?.disk_free_mb)],
+    [
+      "Build",
+      identity?.installed_build
+        ? `build-${identity.installed_build}${
+            identity.update_available && identity.latest_build
+              ? ` (build-${identity.latest_build} available)`
+              : ""
+          }`
+        : undefined,
+    ],
     ["OS", identity?.os],
     ["Kernel", identity?.kernel],
     ["Platform", identity?.platform],
-    [
-      "Resources",
-      identity?.cpus
-        ? [`${identity.cpus} CPU`, memory(identity.memory_mb)].filter(Boolean).join(" · ")
-        : undefined,
-    ],
     ["Addresses", identity?.ips?.join(", ")],
     ["Public host", identity?.public_host],
     ["Profile", identity?.profile],
@@ -49,6 +66,25 @@ export function PeerIdentityGrid({
       <p className="text-metadata text-muted-foreground">
         No identity reported. This appliance may be running an older version.
       </p>
+    );
+  }
+  if (layout === "grid") {
+    return (
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 text-[12px] sm:grid-cols-2 lg:grid-cols-3">
+        {shown.map(([k, v]) => (
+          <div key={k} className="min-w-0">
+            <dt className="text-[10.5px] font-medium uppercase tracking-wide text-muted-foreground">
+              {k}
+            </dt>
+            <dd
+              className="mt-0.5 truncate font-mono text-[11.5px] text-foreground"
+              title={v}
+            >
+              {v}
+            </dd>
+          </div>
+        ))}
+      </dl>
     );
   }
   return (

@@ -250,6 +250,14 @@ export type PeerIdentity = {
   platform?: string;
   cpus?: number;
   memory_mb?: number;
+  disk_total_mb?: number;
+  disk_free_mb?: number;
+  installed_build?: number;
+  latest_build?: number;
+  update_available?: boolean;
+  update_phase?: "running" | "succeeded" | "failed" | "";
+  update_target_build?: number;
+  update_error?: string;
   profile?: string;
   ips?: string[];
   public_host?: string;
@@ -1027,6 +1035,8 @@ export type ConnectivityPeer = {
   identity?: PeerIdentity;
   approved_at?: string;
   remote_addr?: string;
+  pending_update_build?: number;
+  pending_update_requested_at?: string;
 };
 
 export type ConnectivityResponse = {

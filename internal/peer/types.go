@@ -32,9 +32,17 @@ type PeerIdentity struct {
 	OS         string   `json:"os,omitempty"`       // e.g. "Ubuntu 24.04.1 LTS"
 	Kernel     string   `json:"kernel,omitempty"`   // e.g. "6.8.0-45-generic"
 	Platform   string   `json:"platform,omitempty"` // GOOS/GOARCH
-	CPUs       int      `json:"cpus,omitempty"`
-	MemoryMB   int      `json:"memory_mb,omitempty"`
-	Profile    string   `json:"profile,omitempty"`
+	CPUs        int      `json:"cpus,omitempty"`
+	MemoryMB    int      `json:"memory_mb,omitempty"`
+	DiskTotalMB       int64    `json:"disk_total_mb,omitempty"`
+	DiskFreeMB        int64    `json:"disk_free_mb,omitempty"`
+	InstalledBuild    int      `json:"installed_build,omitempty"`
+	LatestBuild       int      `json:"latest_build,omitempty"`
+	UpdateAvailable   bool     `json:"update_available,omitempty"`
+	UpdatePhase       string   `json:"update_phase,omitempty"` // "running", "succeeded", "failed"
+	UpdateTargetBuild int      `json:"update_target_build,omitempty"`
+	UpdateError       string   `json:"update_error,omitempty"`
+	Profile           string   `json:"profile,omitempty"`
 	IPs        []string `json:"ips,omitempty"`
 	PublicHost string   `json:"public_host,omitempty"`
 	StartedAt  string   `json:"started_at,omitempty"`
@@ -60,11 +68,12 @@ type AdvertisedInstance struct {
 type AdvertiseResponse struct {
 	Accepted bool `json:"accepted"`
 	// Status is pending, approved or denied.
-	Status         string `json:"status,omitempty"`
-	Token          string `json:"token,omitempty"`
-	Message        string `json:"message,omitempty"`
-	EdgeBaseDomain string `json:"edge_base_domain,omitempty"`
-	TunnelGateway  string `json:"tunnel_gateway,omitempty"`
+	Status             string `json:"status,omitempty"`
+	Token              string `json:"token,omitempty"`
+	Message            string `json:"message,omitempty"`
+	EdgeBaseDomain     string `json:"edge_base_domain,omitempty"`
+	TunnelGateway      string `json:"tunnel_gateway,omitempty"`
+	DesiredUpdateBuild int    `json:"desired_update_build,omitempty"`
 }
 
 // FederatedTarget is an exposure upstream for a peer-owned instance.
@@ -97,9 +106,11 @@ type PeerRecord struct {
 	Identity   *PeerIdentity `json:"identity,omitempty"`
 	// PairingNonceHash binds the token claim to the appliance that requested pairing.
 	PairingNonceHash string                        `json:"pairing_nonce_hash,omitempty"`
-	TokenHash        string                        `json:"token_hash,omitempty"`
-	LastSeen         time.Time                     `json:"last_seen"`
-	Reachable        bool                          `json:"reachable"`
-	TunnelConnected  bool                          `json:"tunnel_connected,omitempty"`
-	Instances        map[string]AdvertisedInstance `json:"instances,omitempty"`
+	TokenHash                string                        `json:"token_hash,omitempty"`
+	LastSeen                 time.Time                     `json:"last_seen"`
+	Reachable                bool                          `json:"reachable"`
+	TunnelConnected          bool                          `json:"tunnel_connected,omitempty"`
+	PendingUpdateBuild       int                           `json:"pending_update_build,omitempty"`
+	PendingUpdateRequestedAt *time.Time                    `json:"pending_update_requested_at,omitempty"`
+	Instances                map[string]AdvertisedInstance `json:"instances,omitempty"`
 }

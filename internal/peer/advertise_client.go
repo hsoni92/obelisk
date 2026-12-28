@@ -182,6 +182,12 @@ func postAdvertiseOnce(ctx context.Context, configPath string, spec obelisk.Spec
 		if tok != "" && strings.TrimSpace(ar.TunnelGateway) != "" {
 			SyncTunnelClient(ctx, reqBody.PeerID, tok, ar.TunnelGateway)
 		}
+		if ar.DesiredUpdateBuild > 0 {
+			if handler := getUpdateCommandHandler(); handler != nil {
+				target := ar.DesiredUpdateBuild
+				go handler(context.Background(), target)
+			}
+		}
 	}
 	RecordAdvertiseAttempt(nil)
 	return nil
