@@ -24,8 +24,8 @@ func canonicalPath(path string) (canon, rest string, ok bool) {
 func copyHeaders(dst, src http.Header, upstreamKey string) {
 	for k, vals := range src {
 		switch strings.ToLower(k) {
-		case "authorization", "host", "connection", "cookie", "x-api-key":
-			continue // the caller's credentials stay here
+		case "authorization", "host", "connection", "cookie", "x-api-key", "content-length":
+			continue // the caller's credentials stay here; Content-Length is recomputed from body
 		}
 		for _, v := range vals {
 			dst.Add(k, v)
@@ -34,9 +34,105 @@ func copyHeaders(dst, src http.Header, upstreamKey string) {
 	dst.Set("Authorization", "Bearer "+upstreamKey)
 }
 
+func decodeJSONObjectUseNumber(body []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var doc map[string]any
+	if err := dec.Decode(&doc); err != nil {
+		return nil, err
+	}
+	return doc, nil
+}
+
+// normalizeCloudflareChatBody converts string message content to OpenAI content-part arrays
+// (`[{"type":"text","text":"..."}]`) for Cloudflare Workers AI, which rejects plain strings
+// on some models with AiError 5006 ("Type mismatch of '/messages/i/content', 'string' not in 'array'").
+func normalizeCloudflareChatBody(body []byte) ([]byte, bool) {
+	if len(body) == 0 {
+		return body, false
+	}
+	doc, err := decodeJSONObjectUseNumber(body)
+	if err != nil {
+		return body, false
+	}
+	msgs, ok := doc["messages"].([]any)
+	if !ok {
+		return body, false
+	}
+	changed := false
+	for _, raw := range msgs {
+		msg, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if text, ok := msg["content"].(string); ok {
+			msg["content"] = []map[string]string{{"type": "text", "text": text}}
+			changed = true
+		}
+	}
+	if !changed {
+		return body, false
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return body, false
+	}
+	return out, true
+}
+
+// isReasoningModel reports whether model uses max_completion_tokens instead of max_tokens.
+func isReasoningModel(model string) bool {
+	if i := strings.LastIndex(model, "/"); i >= 0 {
+		model = model[i+1:]
+	}
+	m := strings.ToLower(model)
+	for _, prefix := range []string{"o1", "o3", "o4", "gpt-5"} {
+		if m == prefix || strings.HasPrefix(m, prefix+"-") || strings.HasPrefix(m, prefix+".") {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeReasoningMaxTokens rewrites max_tokens to max_completion_tokens for OpenAI reasoning
+// models when max_completion_tokens is not already provided.
+func normalizeReasoningMaxTokens(body []byte) ([]byte, bool) {
+	if len(body) == 0 {
+		return body, false
+	}
+	doc, err := decodeJSONObjectUseNumber(body)
+	if err != nil {
+		return body, false
+	}
+	model, _ := doc["model"].(string)
+	if !isReasoningModel(model) {
+		return body, false
+	}
+	maxTok, hasMaxTok := doc["max_tokens"]
+	if !hasMaxTok {
+		return body, false
+	}
+	if _, hasMaxComp := doc["max_completion_tokens"]; !hasMaxComp {
+		doc["max_completion_tokens"] = maxTok
+	}
+	delete(doc, "max_tokens")
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return body, false
+	}
+	return out, true
+}
+
 // doUpstream forwards the request to the provider. Accept-Encoding is dropped so the transport
 // negotiates gzip itself and decodes it, leaving the body readable for token-usage extraction.
 func (s *Server) doUpstream(r *http.Request, body []byte, acc upstreamAccount, rest string) (*http.Response, error) {
+	isChat := rest == "/chat/completions" || strings.HasPrefix(rest, "/chat/completions/")
+	if isChat && isCloudflareWorkersAI(acc.BaseURL) {
+		body, _ = normalizeCloudflareChatBody(body)
+	}
+	if isChat && !isCloudflareWorkersAI(acc.BaseURL) {
+		body, _ = normalizeReasoningMaxTokens(body)
+	}
 	upstreamURL := acc.BaseURL + upstreamPath(acc.Kind, rest)
 	if r.URL.RawQuery != "" {
 		upstreamURL += "?" + r.URL.RawQuery
@@ -46,6 +142,7 @@ func (s *Server) doUpstream(r *http.Request, body []byte, acc upstreamAccount, r
 		return nil, err
 	}
 	copyHeaders(req.Header, r.Header, acc.Key)
+	req.ContentLength = int64(len(body))
 	req.Header.Del("Accept-Encoding")
 	return s.client.Do(req)
 }

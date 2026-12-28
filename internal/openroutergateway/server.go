@@ -246,6 +246,32 @@ func (s *Server) serveModel(w http.ResponseWriter, r *http.Request, key gatewayk
 			writeGatewayJSON(w, http.StatusNotFound, "model not found")
 			return
 		}
+		if suffix == "" && isCloudflareWorkersAI(acc.BaseURL) {
+			listed, fail := s.listModels(r.Context(), acc)
+			if fail != nil {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(fail.status)
+				_, _ = w.Write(fail.body)
+				return
+			}
+			for _, m := range listed {
+				if m.id == model {
+					fields := make(map[string]json.RawMessage, len(m.fields)+2)
+					for k, v := range m.fields {
+						fields[k] = v
+					}
+					if m.capability != "" {
+						fields["capability"], _ = json.Marshal(m.capability)
+					}
+					fields["id"], _ = json.Marshal(id)
+					w.Header().Set("Content-Type", "application/json")
+					_ = json.NewEncoder(w).Encode(fields)
+					return
+				}
+			}
+			writeGatewayJSON(w, http.StatusNotFound, "model not found")
+			return
+		}
 		accounts, rest = []upstreamAccount{acc}, pathModels+"/"+model+suffix
 	}
 	s.lookup(w, r, accounts, rest)

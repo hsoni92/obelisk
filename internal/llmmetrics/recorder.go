@@ -38,7 +38,7 @@ const (
 )
 
 // latencyBoundsMs are histogram upper bounds; one extra overflow bucket follows.
-var latencyBoundsMs = []int64{50, 100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200}
+var latencyBoundsMs = []int64{50, 100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200, 102400, 153600, 204800, 307200}
 
 // Event is one upstream attempt. A request retried on another provider yields several events.
 type Event struct {
@@ -151,7 +151,7 @@ func (a *agg) percentile(p float64) int64 {
 			if i < len(latencyBoundsMs) {
 				return latencyBoundsMs[i]
 			}
-			return latencyBoundsMs[len(latencyBoundsMs)-1] * 2
+			return latencyBoundsMs[len(latencyBoundsMs)-1]
 		}
 	}
 	return 0
