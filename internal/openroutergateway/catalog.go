@@ -3,8 +3,10 @@ package openroutergateway
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -81,6 +83,9 @@ func (s *Server) listModels(ctx context.Context, acc upstreamAccount) ([]listedM
 func (s *Server) fetchListing(ctx context.Context, acc upstreamAccount) ([]listedModel, *listingError) {
 	ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
 	defer cancel()
+	if isCloudflareWorkersAI(acc.BaseURL) {
+		return s.fetchCloudflareListing(ctx, acc)
+	}
 	url := acc.BaseURL + "/models"
 	if obelisk.NormalizeProviderKind(acc.Kind) == obelisk.ProviderKindOpenRouter {
 		url += "?output_modalities=all"
@@ -113,6 +118,130 @@ func (s *Server) fetchListing(ctx context.Context, acc upstreamAccount) ([]liste
 	s.listings[acc.ID] = providerListing{at: time.Now(), models: models}
 	s.mu.Unlock()
 	return models, nil
+}
+
+// isCloudflareWorkersAI reports whether baseURL is a Cloudflare Workers AI OpenAI-compatible
+// base URL, e.g. https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1.
+func isCloudflareWorkersAI(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return false
+	}
+	if strings.ToLower(u.Hostname()) != "api.cloudflare.com" {
+		return false
+	}
+	p := strings.TrimRight(u.Path, "/")
+	return strings.Contains(p, "/accounts/") && strings.HasSuffix(p, "/ai/v1")
+}
+
+// parseCloudflareListing reads Cloudflare's /ai/models/search response envelope.
+func parseCloudflareListing(data []byte) ([]listedModel, int, error) {
+	var doc struct {
+		Result []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Task        struct {
+				Name string `json:"name"`
+			} `json:"task"`
+		} `json:"result"`
+		ResultInfo struct {
+			Count      int `json:"count"`
+			Page       int `json:"page"`
+			PerPage    int `json:"per_page"`
+			TotalCount int `json:"total_count"`
+		} `json:"result_info"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, 0, err
+	}
+	out := make([]listedModel, 0, len(doc.Result))
+	for _, r := range doc.Result {
+		id := strings.TrimSpace(r.Name)
+		if id == "" {
+			continue
+		}
+		capability := obelisk.InferCapability(id, nil)
+		if capability == "" {
+			task := strings.ToLower(r.Task.Name)
+			switch {
+			case strings.Contains(task, "text generation"):
+				capability = obelisk.CapabilityChat
+			case strings.Contains(task, "embedding"):
+				capability = obelisk.CapabilityEmbeddings
+			case strings.Contains(task, "image"):
+				capability = obelisk.CapabilityImages
+			case strings.Contains(task, "speech recognition"):
+				capability = obelisk.CapabilityTranscription
+			case strings.Contains(task, "text-to-speech"):
+				capability = obelisk.CapabilitySpeech
+			}
+		}
+		idRaw, _ := json.Marshal(id)
+		objRaw, _ := json.Marshal("model")
+		ownedRaw, _ := json.Marshal("cloudflare")
+		nameRaw, _ := json.Marshal(id)
+		fields := map[string]json.RawMessage{
+			"id":       idRaw,
+			"object":   objRaw,
+			"owned_by": ownedRaw,
+			"name":     nameRaw,
+		}
+		if r.Description != "" {
+			fields["description"], _ = json.Marshal(r.Description)
+		}
+		out = append(out, listedModel{id: id, capability: capability, fields: fields})
+	}
+	return out, doc.ResultInfo.TotalCount, nil
+}
+
+func (s *Server) fetchCloudflareListing(ctx context.Context, acc upstreamAccount) ([]listedModel, *listingError) {
+	const (
+		perPage  = 100
+		maxPages = 10
+	)
+	baseListURL := strings.TrimSuffix(strings.TrimRight(acc.BaseURL, "/"), "/v1") + "/models/search"
+	fail := func(status int, message string) *listingError {
+		return &listingError{status: status, body: errorBody(status, message)}
+	}
+	seen := map[string]bool{}
+	var all []listedModel
+	for page := 1; page <= maxPages; page++ {
+		pageURL := fmt.Sprintf("%s?per_page=%d&page=%d", baseListURL, perPage, page)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
+		if err != nil {
+			return nil, fail(http.StatusBadGateway, "invalid provider URL")
+		}
+		req.Header.Set("Authorization", "Bearer "+acc.Key)
+		resp, err := s.client.Do(req)
+		if err != nil {
+			return nil, fail(http.StatusBadGateway, "provider unreachable")
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, maxModelsRespLen+1))
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, &listingError{status: resp.StatusCode, body: data}
+		}
+		if err != nil || len(data) > maxModelsRespLen {
+			return nil, fail(http.StatusBadGateway, "upstream models response unavailable")
+		}
+		models, totalCount, err := parseCloudflareListing(data)
+		if err != nil {
+			return nil, fail(http.StatusBadGateway, "upstream models response unavailable")
+		}
+		for _, m := range models {
+			if !seen[m.id] {
+				seen[m.id] = true
+				all = append(all, m)
+			}
+		}
+		if len(models) < perPage || (totalCount > 0 && len(all) >= totalCount) {
+			break
+		}
+	}
+	s.mu.Lock()
+	s.listings[acc.ID] = providerListing{at: time.Now(), models: all}
+	s.mu.Unlock()
+	return all, nil
 }
 
 // serving narrows accounts to those known to list the model. It never waits for a listing (a
@@ -237,7 +366,10 @@ func (s *Server) serveModels(w http.ResponseWriter, r *http.Request, key gateway
 	// Every model is listed once per provider as alias/model; routes use route/<name>.
 	for _, id := range order {
 		for _, o := range offers[id] {
-			qualified := o.acc.Alias + "/" + id
+			qualified := id
+			if o.acc.Alias != "" {
+				qualified = o.acc.Alias + "/" + id
+			}
 			if capable(o.model.capability) && s.modelAllowed(key.AllowedModels, qualified) {
 				add(o, qualified)
 			}
