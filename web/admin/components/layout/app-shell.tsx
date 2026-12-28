@@ -6,7 +6,7 @@ import { ConsoleNavList } from "@/components/layout/console-nav-list";
 import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { SidebarFooter } from "@/components/layout/sidebar-footer";
 import { InstallAppButton } from "@/components/pwa/install-app-button";
-import { CONSOLE_NAV } from "@/lib/console-nav";
+import { CONSOLE_NAV_GROUPS } from "@/lib/console-nav";
 import { type NavId } from "@/lib/nav";
 import { useIsMobile } from "@/lib/use-mobile";
 import { cn } from "@/lib/utils";
@@ -101,9 +101,10 @@ export function AppShell({
           >
             <div className="w-full rounded-[28px] bg-card p-2 shadow-rb-2">
               <ConsoleNavList
-                items={CONSOLE_NAV}
+                groups={CONSOLE_NAV_GROUPS}
                 active={active}
                 compact={rail}
+                showGroupLabels="auto"
                 maxHeight={navMaxHeight}
               />
             </div>
@@ -127,8 +128,10 @@ export function AppShell({
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">
               <div className="rounded-[28px] bg-muted/80 p-2">
                 <ConsoleNavList
-                  items={CONSOLE_NAV}
+                  groups={CONSOLE_NAV_GROUPS}
                   active={active}
+                  touchTargets
+                  showGroupLabels="always"
                   onNavigate={closeMobileNav}
                 />
               </div>

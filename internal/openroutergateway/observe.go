@@ -3,6 +3,8 @@ package openroutergateway
 import (
 	"context"
 	"errors"
+	"math"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"regexp"
@@ -16,11 +18,20 @@ import (
 const (
 	usageTailBytes = 16 << 10
 	// The served model is near the start of a response, after any SSE keep-alive comments.
-	modelHeadBytes  = 32 << 10
-	defaultCooldown = 30 * time.Second
-	outageCooldown  = 10 * time.Second
-	creditCooldown  = 60 * time.Second
-	maxCooldown     = 10 * time.Minute
+	modelHeadBytes = 32 << 10
+
+	// Circuit breaker states.
+	CircuitClosed   = "closed"
+	CircuitOpen     = "open"
+	CircuitHalfOpen = "half_open"
+
+	defaultCooldown    = 30 * time.Second
+	outageCooldown     = 15 * time.Second
+	creditCooldown     = 2 * time.Minute
+	notFoundCooldown   = 1 * time.Hour
+	maxBackoffCooldown = 30 * time.Minute
+
+	ewmaAlpha = 0.25
 )
 
 var (
@@ -137,6 +148,8 @@ func classifyUpstream(status int, err error) string {
 		return llmmetrics.KindQuota
 	case status == http.StatusRequestTimeout || status == http.StatusGatewayTimeout:
 		return llmmetrics.KindTimeout
+	case status == http.StatusNotFound:
+		return llmmetrics.KindNotFound
 	case status >= 500:
 		return llmmetrics.KindServer
 	case status >= 400:
@@ -145,18 +158,43 @@ func classifyUpstream(status int, err error) string {
 	return ""
 }
 
-// cooldownFor returns how long a provider should be skipped after a failed attempt (0 = none).
+// withJitter applies ±15% jitter so multiple open circuits don't re-enter simultaneously.
+func withJitter(d time.Duration) time.Duration {
+	if d <= 0 {
+		return d
+	}
+	factor := 0.85 + rand.Float64()*0.30
+	return time.Duration(float64(d) * factor)
+}
+
+func exponentialBackoff(base time.Duration, failures int, capDuration time.Duration) time.Duration {
+	if failures <= 1 {
+		return base
+	}
+	shift := min(failures-1, 10)
+	scaled := time.Duration(float64(base) * math.Pow(2, float64(shift)))
+	return min(scaled, capDuration)
+}
+
+// cooldownFor returns how long a target should be skipped after a failed attempt (0 = none).
 func cooldownFor(kind string, h http.Header) time.Duration {
+	return backoffFor(kind, 1, h)
+}
+
+func backoffFor(kind string, failures int, h http.Header) time.Duration {
 	switch kind {
 	case llmmetrics.KindRateLimit:
+		base := exponentialBackoff(defaultCooldown, failures, maxBackoffCooldown)
 		if d := parseRetryAfter(h.Get("Retry-After")); d > 0 {
-			return min(d, maxCooldown)
+			return min(max(d, base), maxBackoffCooldown)
 		}
-		return defaultCooldown
+		return withJitter(base)
+	case llmmetrics.KindNotFound:
+		return notFoundCooldown
 	case llmmetrics.KindAuth, llmmetrics.KindQuota:
-		return creditCooldown
+		return withJitter(exponentialBackoff(creditCooldown, failures, maxBackoffCooldown))
 	case llmmetrics.KindServer, llmmetrics.KindNetwork, llmmetrics.KindTimeout:
-		return outageCooldown
+		return withJitter(exponentialBackoff(outageCooldown, failures, maxBackoffCooldown))
 	}
 	return 0
 }
@@ -177,8 +215,19 @@ func parseRetryAfter(v string) time.Duration {
 }
 
 type cooldown struct {
-	until  time.Time
-	reason string
+	until         time.Time
+	reason        string
+	failures      int
+	state         string // open | half_open
+	probeInFlight bool
+	lastFailureAt time.Time
+}
+
+// targetHealth tracks rolling EWMA success rate and latency per (account, model).
+type targetHealth struct {
+	ewmaLatencyMs float64
+	ewmaSuccess   float64
+	samples       int
 }
 
 // cooldownKey scopes a cooldown to a whole provider (model "") or one model on it.
@@ -187,16 +236,16 @@ type cooldownKey struct {
 	model   string
 }
 
-// noteFailure cools down what failed. In a route, rate limits, outages and timeouts only
-// affect that model, so the provider's other models stay usable.
+// noteFailure opens/escalates the circuit for what failed. In a route, rate limits, outages,
+// timeouts and 404 model-not-found errors only affect that model, so the provider's other
+// models stay usable.
 func (s *Server) noteFailure(account, model, reason string, h http.Header, routed bool) {
-	d := cooldownFor(reason, h)
-	if d <= 0 {
+	if reason == "" || reason == llmmetrics.KindClient {
 		return
 	}
 	key := cooldownKey{account: account}
 	switch reason {
-	case llmmetrics.KindRateLimit, llmmetrics.KindServer, llmmetrics.KindTimeout:
+	case llmmetrics.KindRateLimit, llmmetrics.KindServer, llmmetrics.KindTimeout, llmmetrics.KindNotFound:
 		if routed {
 			key.model = model
 		}
@@ -206,19 +255,131 @@ func (s *Server) noteFailure(account, model, reason string, h http.Header, route
 	if s.cooldowns == nil {
 		s.cooldowns = map[cooldownKey]cooldown{}
 	}
-	until := time.Now().Add(d)
-	// A later, milder failure must not cut short a long Retry-After.
-	if s.cooldowns[key].until.After(until) {
+	now := time.Now()
+	prev := s.cooldowns[key]
+	failures := prev.failures + 1
+	d := backoffFor(reason, failures, h)
+	if d <= 0 {
 		return
 	}
-	s.cooldowns[key] = cooldown{until: until, reason: reason}
+	until := now.Add(d)
+	// A later, milder failure must not cut short a long Retry-After or open circuit.
+	if prev.until.After(until) {
+		until = prev.until
+	}
+	s.cooldowns[key] = cooldown{
+		until:         until,
+		reason:        reason,
+		failures:      failures,
+		state:         CircuitOpen,
+		probeInFlight: false,
+		lastFailureAt: now,
+	}
+	s.recordHealthSampleLocked(cooldownKey{account: account, model: model}, false, 0)
+}
+
+func (s *Server) recordHealthSampleLocked(key cooldownKey, ok bool, latencyMs int64) {
+	if s.health == nil {
+		s.health = map[cooldownKey]targetHealth{}
+	}
+	h := s.health[key]
+	successVal := 0.0
+	if ok {
+		successVal = 1.0
+	}
+	if h.samples == 0 {
+		h.ewmaSuccess = successVal
+		if ok && latencyMs > 0 {
+			h.ewmaLatencyMs = float64(latencyMs)
+		}
+	} else {
+		h.ewmaSuccess = ewmaAlpha*successVal + (1-ewmaAlpha)*h.ewmaSuccess
+		if ok && latencyMs > 0 {
+			if h.ewmaLatencyMs == 0 {
+				h.ewmaLatencyMs = float64(latencyMs)
+			} else {
+				h.ewmaLatencyMs = ewmaAlpha*float64(latencyMs) + (1-ewmaAlpha)*h.ewmaLatencyMs
+			}
+		}
+	}
+	h.samples++
+	s.health[key] = h
+}
+
+// ewmaScoreLocked returns a health+latency score in (0, 1] where higher is better.
+// Unseen targets return 1.0 so they are tried fairly.
+func (s *Server) ewmaScoreLocked(account, model string) float64 {
+	h, ok := s.health[cooldownKey{account: account, model: model}]
+	if !ok || h.samples == 0 {
+		return 1.0
+	}
+	success := max(0.05, h.ewmaSuccess)
+	latencySec := max(0.0, h.ewmaLatencyMs/1000.0)
+	return success / (1.0 + latencySec*0.15)
 }
 
 func (s *Server) clearCooldown(account, model string) {
+	s.recordSuccess(account, model, 0)
+}
+
+// recordSuccess closes the circuit for (account, model) and updates its EWMA health.
+func (s *Server) recordSuccess(account, model string, latencyMs int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.cooldowns, cooldownKey{account: account})
 	delete(s.cooldowns, cooldownKey{account: account, model: model})
+	s.recordHealthSampleLocked(cooldownKey{account: account, model: model}, true, latencyMs)
+}
+
+// ResetCircuit clears open/half-open circuits for an account, or for one model on it when
+// model is non-empty. Returns the number of cleared entries.
+func (s *Server) ResetCircuit(accountID, model string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cleared := 0
+	if model != "" {
+		k := cooldownKey{account: accountID, model: model}
+		if _, ok := s.cooldowns[k]; ok {
+			delete(s.cooldowns, k)
+			cleared++
+		}
+		return cleared
+	}
+	for k := range s.cooldowns {
+		if k.account == accountID {
+			delete(s.cooldowns, k)
+			cleared++
+		}
+	}
+	return cleared
+}
+
+// acquireTargetLocked evaluates the circuit state for (account, model) with single-flight
+// half-open probing. It returns (skip, until) where skip=true means the target is open or
+// already being probed by another request.
+func (s *Server) acquireTargetLocked(account, model string, now time.Time) (bool, time.Time) {
+	keys := [2]cooldownKey{{account: account}, {account: account, model: model}}
+	var latestUntil time.Time
+	for _, k := range keys {
+		c, ok := s.cooldowns[k]
+		if !ok {
+			continue
+		}
+		if c.until.After(now) {
+			if c.until.After(latestUntil) {
+				latestUntil = c.until
+			}
+			return true, latestUntil
+		}
+		// Cooldown elapsed: allow only one concurrent half-open probe.
+		if c.probeInFlight {
+			return true, c.until
+		}
+		c.state = CircuitHalfOpen
+		c.probeInFlight = true
+		s.cooldowns[k] = c
+	}
+	return false, time.Time{}
 }
 
 func (s *Server) coolingLocked(account, model string, now time.Time) bool {

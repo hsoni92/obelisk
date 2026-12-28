@@ -61,6 +61,7 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	go gw.StartProber(ctx)
 
 	bp, err := blueprint.NewRuntime(cfgFile, *helmRoot)
 	if err != nil {

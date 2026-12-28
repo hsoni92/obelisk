@@ -714,9 +714,17 @@ export type LLMProviderMetrics = LLMStats & {
   base_url: string;
   enabled: boolean;
   status: LLMHealth | "cooling" | "disabled";
+  circuit_state?: "closed" | "open" | "half_open";
+  failures?: number;
   cooldown_until_ms?: number;
   cooldown_reason?: string;
-  cooling_models?: { model: string; reason: string; until_ms: number }[];
+  cooling_models?: {
+    model: string;
+    reason: string;
+    state?: "closed" | "open" | "half_open";
+    failures?: number;
+    until_ms: number;
+  }[];
   series: LLMPoint[];
   children: LLMChild[];
 };

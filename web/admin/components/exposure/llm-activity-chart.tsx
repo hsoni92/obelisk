@@ -9,13 +9,24 @@ import {
 import type { LLMPoint } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import * as React from "react";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ComposedChart,
+  Line,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { fmtMs, fmtNum, fmtTime } from "./llm-format";
 
-type ChartView = "traffic" | "latency" | "tokens";
+type ChartView = "traffic" | "errors" | "latency" | "tokens";
 
 const VIEWS: { id: ChartView; label: string }[] = [
   { id: "traffic", label: "Traffic" },
+  { id: "errors", label: "Errors" },
   { id: "latency", label: "Latency" },
   { id: "tokens", label: "Tokens" },
 ];
@@ -35,7 +46,7 @@ export type ChartSeries = { name: string; points: LLMPoint[] };
 
 /**
  * Traffic is stacked by the busiest rows when nothing is focused, and split into
- * succeeded/failed for a focused row.
+ * succeeded/failed for a focused row. Errors shows failure counts alongside error rate %.
  */
 export function ActivityChart({
   total,
@@ -52,10 +63,12 @@ export function ActivityChart({
   const stacked = view === "traffic" && top.length > 0;
 
   const data = total.map((p, i) => {
+    const errRate = p.calls > 0 ? Math.round((p.errors / p.calls) * 1000) / 10 : 0;
     const row: Record<string, number | string> = {
       label: fmtTime(p.t, stepMinutes),
       ok: p.calls - p.errors,
       failed: p.errors,
+      errRate,
       p50: p.p50_ms,
       p95: p.p95_ms,
       prompt: p.prompt_tokens,
@@ -82,15 +95,20 @@ export function ActivityChart({
           { key: "ok", label: "Succeeded", color: "var(--success)" },
           { key: "failed", label: "Failed", color: "var(--destructive)" },
         ]
-      : view === "latency"
+      : view === "errors"
         ? [
-            { key: "p95", label: "p95", color: "var(--warning)" },
-            { key: "p50", label: "p50", color: "var(--success)" },
+            { key: "failed", label: "Failed calls", color: "var(--destructive)" },
+            { key: "errRate", label: "Error rate %", color: "var(--warning)" },
           ]
-        : [
-            { key: "prompt", label: "Prompt", color: "var(--link)" },
-            { key: "completion", label: "Completion", color: "var(--success)" },
-          ];
+        : view === "latency"
+          ? [
+              { key: "p95", label: "p95", color: "var(--warning)" },
+              { key: "p50", label: "p50", color: "var(--success)" },
+            ]
+          : [
+              { key: "prompt", label: "Prompt", color: "var(--link)" },
+              { key: "completion", label: "Completion", color: "var(--success)" },
+            ];
   const config: ChartConfig = Object.fromEntries(
     series.map((s) => [s.key, { label: s.label, color: s.color }]),
   );
@@ -98,8 +116,8 @@ export function ActivityChart({
   const empty = total.every((p) => p.calls === 0);
 
   return (
-    <div className="rounded-xl bg-gradient-to-b from-muted/50 to-muted/10 p-3 ring-1 ring-border/60">
-      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="rounded-xl bg-gradient-to-b from-muted/50 to-muted/10 p-3.5 ring-1 ring-border/60">
+      <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <div role="tablist" aria-label="Chart" className="flex gap-1">
           {VIEWS.map((v) => (
             <button
@@ -109,8 +127,10 @@ export function ActivityChart({
               aria-selected={view === v.id}
               onClick={() => setView(v.id)}
               className={cn(
-                "rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
-                view === v.id ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
+                "rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
+                view === v.id
+                  ? "bg-ink text-ink-foreground"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
             >
               {v.label}
@@ -120,7 +140,11 @@ export function ActivityChart({
         <ul className="ml-auto flex min-w-0 flex-wrap justify-end gap-x-3 text-[10px] text-muted-foreground">
           {series.map((s) => (
             <li key={s.key} className="flex min-w-0 items-center gap-1">
-              <span aria-hidden className="size-2 shrink-0 rounded-sm" style={{ background: s.color }} />
+              <span
+                aria-hidden
+                className="size-2 shrink-0 rounded-sm"
+                style={{ background: s.color }}
+              />
               <span className="max-w-32 truncate">{s.label}</span>
             </li>
           ))}
@@ -128,13 +152,13 @@ export function ActivityChart({
       </div>
 
       {empty ? (
-        <p className="flex h-44 items-center justify-center text-[12px] text-muted-foreground">
+        <p className="flex h-56 items-center justify-center text-[12px] text-muted-foreground">
           No calls in this window.
         </p>
       ) : (
-        <ChartContainer config={config} className="!aspect-auto h-44 w-full justify-stretch">
+        <ChartContainer config={config} className="!aspect-auto h-56 w-full justify-stretch sm:h-64">
           {view === "traffic" ? (
-            <BarChart data={data} margin={{ left: -16, right: 4, top: 8 }} barCategoryGap="22%">
+            <BarChart data={data} margin={{ left: -12, right: 6, top: 8 }} barCategoryGap="22%">
               <CartesianGrid vertical={false} strokeDasharray="2 6" strokeOpacity={0.5} />
               <XAxis {...AXIS} dataKey="label" interval={interval} />
               <YAxis {...AXIS} allowDecimals={false} />
@@ -143,16 +167,53 @@ export function ActivityChart({
                 content={<ChartTooltipContent />}
               />
               {series.map((s) => (
-                <Bar key={s.key} dataKey={s.key} stackId="c" fill={s.color} maxBarSize={14} />
+                <Bar key={s.key} dataKey={s.key} stackId="c" fill={s.color} maxBarSize={16} />
               ))}
             </BarChart>
+          ) : view === "errors" ? (
+            <ComposedChart data={data} margin={{ left: -12, right: -4, top: 8 }}>
+              <CartesianGrid vertical={false} strokeDasharray="2 6" strokeOpacity={0.5} />
+              <XAxis {...AXIS} dataKey="label" interval={interval} />
+              <YAxis yAxisId="left" {...AXIS} allowDecimals={false} />
+              <YAxis
+                yAxisId="right"
+                orientation="right"
+                {...AXIS}
+                domain={[0, 100]}
+                tickFormatter={(v) => `${v}%`}
+              />
+              <ChartTooltip
+                cursor={{ fill: "var(--foreground)", fillOpacity: 0.04 }}
+                content={<ChartTooltipContent />}
+              />
+              <Bar
+                yAxisId="left"
+                dataKey="failed"
+                fill="var(--destructive)"
+                fillOpacity={0.75}
+                radius={[4, 4, 0, 0]}
+                maxBarSize={16}
+              />
+              <Line
+                yAxisId="right"
+                dataKey="errRate"
+                type="monotone"
+                stroke="var(--warning)"
+                strokeWidth={2}
+                dot={false}
+              />
+            </ComposedChart>
           ) : (
             <AreaChart data={data} margin={{ left: -8, right: 8, top: 8 }}>
               <CartesianGrid vertical={false} strokeDasharray="2 6" strokeOpacity={0.5} />
               <XAxis {...AXIS} dataKey="label" interval={interval} />
               <YAxis {...AXIS} tickFormatter={view === "latency" ? fmtMs : fmtNum} />
               <ChartTooltip
-                cursor={{ stroke: "var(--muted-foreground)", strokeOpacity: 0.4, strokeDasharray: "3 3" }}
+                cursor={{
+                  stroke: "var(--muted-foreground)",
+                  strokeOpacity: 0.4,
+                  strokeDasharray: "3 3",
+                }}
                 content={<ChartTooltipContent />}
               />
               {series.map((s) => (
@@ -172,7 +233,7 @@ export function ActivityChart({
         </ChartContainer>
       )}
       {view === "latency" && !empty && (
-        <p className="mt-1 text-[10px] text-muted-foreground">
+        <p className="mt-1.5 text-[10px] text-muted-foreground">
           Approximate: latency is bucketed, so values snap to the bucket upper bound.
         </p>
       )}

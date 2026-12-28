@@ -178,6 +178,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/openrouter/test", s.handleOpenRouterTest)
 	mux.HandleFunc("POST /api/v1/openrouter/validate", s.handleValidateProvider)
 	mux.HandleFunc("GET /api/v1/openrouter/metrics", s.handleGetLLMMetrics)
+	mux.HandleFunc("POST /api/v1/openrouter/circuit/reset", s.handleResetLLMCircuit)
 	mux.HandleFunc("GET /api/v1/openrouter/models", s.handleGetOpenRouterModels)
 	mux.HandleFunc("GET /api/v1/openrouter/catalog", s.handleGetProviderCatalog)
 	mux.HandleFunc("POST /api/v1/openrouter/access-keys", s.handlePostOpenRouterAccessKey)

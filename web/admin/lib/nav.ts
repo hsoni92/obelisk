@@ -7,6 +7,7 @@ export type NavId =
   | "vault"
   | "dr"
   | "exposure"
+  | "model-gateway"
   | "connectivity"
   | "logs"
   | "platform";
@@ -20,6 +21,7 @@ export const NAV_ROUTES: Record<NavId, string> = {
   vault: "/vault",
   dr: "/dr",
   exposure: "/exposure",
+  "model-gateway": "/model-gateway",
   connectivity: "/connectivity",
   logs: "/logs",
   platform: "/platform",
@@ -67,6 +69,11 @@ export const PAGE_TITLES: Record<
   exposure: {
     title: "Exposure",
     subtitle: "Kong HTTP routes and public edge exposure.",
+  },
+  "model-gateway": {
+    title: "Model Gateway",
+    subtitle:
+      "One OpenAI-style API for chat, images, speech, decisions and more: named routes with fallbacks, or direct models.",
   },
   connectivity: {
     title: "Connectivity",
