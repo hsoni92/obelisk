@@ -62,8 +62,27 @@ func TestPeerSessionCookieIsolation(t *testing.T) {
 func TestInjectPeerUIShim(t *testing.T) {
 	prefix := "/api/v1/peers/home/ui"
 	out := string(injectPeerUIShim([]byte("<html><head><title>x</title></head></html>"), prefix))
-	if !strings.Contains(out, "history.pushState") || !strings.Contains(out, "EventSource") {
-		t.Fatalf("expected shim with pushState and EventSource, got: %s", out)
+	for _, want := range []string{
+		"window.__obeliskPeerShim===p",
+		"history.pushState",
+		"history.replaceState",
+		"i instanceof URL",
+		"i instanceof Request",
+		"EventSource",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected shim to contain %q, got: %s", want, out)
+		}
+	}
+}
+
+func TestRewritePeerUIManifestCredentials(t *testing.T) {
+	prefix := "/api/v1/peers/home/ui"
+	in := `<link rel="manifest" href="/manifest.webmanifest">`
+	got := string(rewritePeerUIPaths([]byte(in), prefix))
+	want := `<link rel="manifest" crossorigin="use-credentials" href="/api/v1/peers/home/ui/manifest.webmanifest">`
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 

@@ -19,6 +19,11 @@ import {
   type GitHubHealth,
 } from "@/lib/api";
 import { toast } from "@/lib/toast";
+import {
+  clearPendingOAuthPeer,
+  getPeerUIContextFromPathname,
+  setPendingOAuthPeer,
+} from "@/lib/peer-context";
 import { cn } from "@/lib/utils";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -100,6 +105,12 @@ export default function LoginPage() {
 
   async function browserLogin() {
     try {
+      const peerCtx = getPeerUIContextFromPathname(window.location.pathname);
+      if (peerCtx.isPeerUI && peerCtx.peerId) {
+        setPendingOAuthPeer(peerCtx.peerId);
+      } else {
+        clearPendingOAuthPeer();
+      }
       const start = await authorize({
         flow: "code",
         redirect_uri: `${window.location.origin}/login/callback`,
@@ -109,6 +120,7 @@ export default function LoginPage() {
         window.location.assign(start.authorize_url);
       }
     } catch (e) {
+      clearPendingOAuthPeer();
       setRedirecting(false);
       const gh = githubHealthFromError(e);
       if (gh?.blocking) {
