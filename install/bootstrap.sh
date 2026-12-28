@@ -99,6 +99,61 @@ ensure_basic_deps() {
   done
 }
 
+service_is_active() {
+  local svc="$1"
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl is-active --quiet "$svc" 2>/dev/null
+  elif command -v rc-service >/dev/null 2>&1; then
+    rc-service "$svc" status >/dev/null 2>&1
+  elif command -v service >/dev/null 2>&1; then
+    service "$svc" status >/dev/null 2>&1
+  else
+    return 1
+  fi
+}
+
+service_enable_start() {
+  local svc="$1"
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl enable --now "$svc"
+  elif command -v rc-service >/dev/null 2>&1; then
+    if command -v rc-update >/dev/null 2>&1; then
+      rc-update add "$svc" default >/dev/null 2>&1 || true
+    fi
+    rc-service "$svc" start
+  elif command -v service >/dev/null 2>&1; then
+    service "$svc" start
+  else
+    log "WARNING: no init manager found; start $svc manually"
+    return 1
+  fi
+}
+
+service_restart() {
+  local svc="$1"
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl restart "$svc"
+  elif command -v rc-service >/dev/null 2>&1; then
+    rc-service "$svc" restart
+  elif command -v service >/dev/null 2>&1; then
+    service "$svc" restart
+  else
+    log "WARNING: no init manager found; restart $svc manually"
+    return 1
+  fi
+}
+
+service_status() {
+  local svc="$1"
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --no-pager status "$svc" 2>&1 | tail -n 15 || true
+  elif command -v rc-service >/dev/null 2>&1; then
+    rc-service "$svc" status 2>&1 | tail -n 15 || true
+  elif command -v service >/dev/null 2>&1; then
+    service "$svc" status 2>&1 | tail -n 15 || true
+  fi
+}
+
 require_root() {
   [[ "$(id -u)" -eq 0 ]] || die "run as root"
 }
@@ -143,7 +198,7 @@ ensure_k3s_resolv_conf() {
       mkdir -p /etc/rancher/k3s
       echo "resolv-conf: /run/systemd/resolve/resolv.conf" >> "$cfg"
       log "configured k3s resolv-conf for systemd-resolved; restarting k3s and coredns"
-      systemctl restart k3s || true
+      service_restart k3s || true
       k3s kubectl rollout restart -n kube-system deploy/coredns >/dev/null 2>&1 || true
     fi
   fi
@@ -239,7 +294,7 @@ ensure_docker_running() {
     command -v docker >/dev/null 2>&1 || die "docker CLI still missing after install"
   fi
   log "starting docker daemon"
-  systemctl enable --now docker >/dev/null 2>&1 || systemctl restart docker >/dev/null 2>&1 || true
+  service_enable_start docker >/dev/null 2>&1 || service_restart docker >/dev/null 2>&1 || true
   local i
   for i in $(seq 1 30); do
     if docker info >/dev/null 2>&1; then
@@ -249,7 +304,7 @@ ensure_docker_running() {
     sleep 2
   done
   log "docker daemon status:"
-  systemctl --no-pager status docker 2>&1 | tail -n 15 || true
+  service_status docker
   die "Docker daemon is not running. Check: journalctl -u docker -n 50 — or set OBELISK_BUILD_IMAGES=false to skip image builds"
 }
 
@@ -272,21 +327,21 @@ maybe_tailscale() {
     return
   fi
   if command -v tailscale >/dev/null; then
-    if systemctl is-active --quiet tailscaled 2>/dev/null; then
+    if service_is_active tailscaled; then
       log "tailscaled running — join the tailnet from Platform → Tailscale or: obelisk gateway enable"
     else
-      log "tailscale CLI present — start tailscaled (systemctl enable --now tailscaled) or: sudo obelisk tailscale install"
+      log "tailscale CLI present — start tailscaled or run: sudo obelisk tailscale install"
     fi
   else
     if command -v apt-get >/dev/null 2>&1; then
       curl -fsSL https://pkgs.tailscale.com/stable/debian/"$(. /etc/os-release && echo "$VERSION_CODENAME")".noarmor.gpg | tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null
       curl -fsSL https://pkgs.tailscale.com/stable/debian/"$(. /etc/os-release && echo "$VERSION_CODENAME")".tailscale-keyring.list | tee /etc/apt/sources.list.d/tailscale.list
       pkg_install tailscale
-      systemctl enable --now tailscaled || true
+      service_enable_start tailscaled || true
       log "installed tailscale; join from admin UI Platform → Tailscale"
     else
       curl -fsSL https://tailscale.com/install.sh | sh
-      systemctl enable --now tailscaled >/dev/null 2>&1 || true
+      service_enable_start tailscaled >/dev/null 2>&1 || true
       log "installed tailscale; join from admin UI Platform → Tailscale"
     fi
   fi
