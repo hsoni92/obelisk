@@ -1060,6 +1060,17 @@ export const obeliskApi = createApi({
       }),
       invalidatesTags: ["Federation", "Instances", "Status", "Connections", "Overview"],
     }),
+    triggerPeerUpdate: builder.mutation<
+      { ok: boolean; peer_id: string; target_build: number; status: string },
+      { peerId: string; targetBuild?: number }
+    >({
+      query: ({ peerId, targetBuild }) => ({
+        url: `/peers/${encodeURIComponent(peerId)}/update`,
+        method: "POST",
+        body: targetBuild ? { target_build: targetBuild } : {},
+      }),
+      invalidatesTags: ["Federation"],
+    }),
     approveFederationPeer: builder.mutation<{ ok: boolean; peer_id: string }, string>({
       query: (peerId) => ({
         url: `/peers/${encodeURIComponent(peerId)}/admit`,
@@ -1351,6 +1362,7 @@ export const {
   useFederationAdvertiseNowMutation,
   useFederationUnregisterMutation,
   useDeleteFederationPeerMutation,
+  useTriggerPeerUpdateMutation,
   useApproveFederationPeerMutation,
   useDenyFederationPeerMutation,
 } = obeliskApi;

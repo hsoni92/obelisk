@@ -1,46 +1,55 @@
 "use client";
 
-import { CodeBlock } from "@/components/ui/code-block";
 import { Button } from "@/components/ui/button";
-import { rtkErrorMessage, useApplyUpdateMutation, useGetUpdateStatusQuery, useRecheckUpdateMutation } from "@/lib/api";
+import { Card } from "@/components/ui/card";
+import { CodeBlock } from "@/components/ui/code-block";
+import {
+  rtkErrorMessage,
+  useApplyUpdateMutation,
+  useGetUpdateStatusQuery,
+  useRecheckUpdateMutation,
+} from "@/lib/api";
+import { relativeTime } from "@/lib/overview-series";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { CheckCircle2, Download, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
-import { useState } from "react";
-
-function Build({ label, value, emphasis }: { label: string; value?: number; emphasis?: boolean }) {
-  return (
-    <div className="min-w-0 flex-1 rounded-lg bg-muted/60 px-3 py-2.5">
-      <p className="text-metadata text-muted-foreground">{label}</p>
-      <p className={cn("mt-0.5 text-lg font-semibold tabular-nums", emphasis && "text-broadcast")}>
-        {value ? `Build ${value}` : "—"}
-      </p>
-    </div>
-  );
-}
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  Loader2,
+  RefreshCw,
+  Terminal,
+  TriangleAlert,
+} from "lucide-react";
+import * as React from "react";
 
 export function SoftwareUpdatePanel() {
-  const [updating, setUpdating] = useState(false);
+  const [optimisticUpdating, setOptimisticUpdating] = React.useState(false);
+  const [copiedCmd, setCopiedCmd] = React.useState(false);
+
   const {
     data: update,
     refetch,
     isLoading,
-  } = useGetUpdateStatusQuery(undefined, { pollingInterval: updating ? 4000 : 5 * 60 * 1000 });
+  } = useGetUpdateStatusQuery(undefined, {
+    pollingInterval: optimisticUpdating ? 4000 : 5 * 60 * 1000,
+  });
   const [applyUpdate, { isLoading: starting }] = useApplyUpdateMutation();
   const [recheck, { isLoading: isFetching }] = useRecheckUpdateMutation();
 
   const phase = update?.apply?.phase;
-  // `updating` covers the gap after clicking, before the first poll reports the Job.
-  const applying = phase === "running" || (updating && phase !== "failed" && phase !== "succeeded");
+  const applying =
+    phase === "running" ||
+    (optimisticUpdating && phase !== "failed" && phase !== "succeeded");
   const failed = phase === "failed" && !applying;
-  if (applying !== updating && phase) setUpdating(applying);
 
   async function check() {
     try {
       const res = await recheck().unwrap();
       toast.success(
         res.update_available
-          ? `Update available: build ${res.latest_build}`
+          ? `Update available: build-${res.latest_build}`
           : res.error || "You are up to date",
       );
     } catch (e) {
@@ -51,7 +60,7 @@ export function SoftwareUpdatePanel() {
   async function install() {
     try {
       await applyUpdate().unwrap();
-      setUpdating(true);
+      setOptimisticUpdating(true);
       toast.success("Update started");
       void refetch();
     } catch (e) {
@@ -59,107 +68,206 @@ export function SoftwareUpdatePanel() {
     }
   }
 
-  let tone = "bg-muted text-muted-foreground";
+  function copyCommand(cmd: string) {
+    if (typeof navigator === "undefined" || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(cmd).then(
+      () => {
+        setCopiedCmd(true);
+        toast.success("Command copied");
+        window.setTimeout(() => setCopiedCmd(false), 1800);
+      },
+      () => toast.error("Failed to copy command"),
+    );
+  }
+
+  const targetBuild = update?.apply?.target_build ?? update?.latest_build;
+  const buildsBehind =
+    update?.installed_build && targetBuild && targetBuild > update.installed_build
+      ? targetBuild - update.installed_build
+      : 0;
+
+  let iconClass = "bg-muted text-muted-foreground";
   let Icon = CheckCircle2;
-  let headline = "You're up to date";
-  let sub = "This appliance is running the latest published build.";
+  let headline = "Obelisk is up to date";
+  let sub = update?.installed_build
+    ? `Running build-${update.installed_build}, the latest published release.`
+    : "This appliance is running the latest published release.";
+
   if (isLoading) {
     Icon = Loader2;
     headline = "Checking for updates…";
-    sub = "";
+    sub = "Contacting the release channel.";
   } else if (applying) {
-    tone = "bg-warning-tint text-warning";
+    iconClass = "bg-link-tint text-link";
     Icon = Loader2;
-    headline = `Updating to build ${update?.apply?.target_build ?? update?.latest_build ?? ""}…`;
-    sub = "The platform is being updated and will restart. This page reconnects by itself.";
+    headline = targetBuild
+      ? `Updating to build-${targetBuild}…`
+      : "Installing update…";
+    sub = "The platform restarts briefly and reconnects automatically.";
   } else if (failed) {
-    tone = "bg-destructive-tint text-destructive";
+    iconClass = "bg-destructive-tint text-destructive";
     Icon = TriangleAlert;
-    headline = "The last update failed";
-    sub = "Nothing was lost. You can retry, or run it on the appliance.";
+    headline = "Update failed";
+    sub = "Nothing was lost. Retry below or run the command on the host.";
   } else if (update?.update_available) {
-    tone = "bg-warning-tint text-warning";
+    iconClass = "bg-warning-tint text-warning";
     Icon = Download;
     headline = `Build ${update.latest_build} is available`;
-    sub = "Updating restarts the platform for a short while. Your data is kept.";
+    sub =
+      buildsBehind > 0
+        ? `${buildsBehind} ${buildsBehind === 1 ? "build" : "builds"} newer than your install. Restarts briefly; data is kept.`
+        : "Restarts the platform briefly. Your services and data are kept.";
   } else if (update && !update.checkable) {
     Icon = TriangleAlert;
     headline = "Updates can't be checked";
-    sub = update.error || "This install is not managed by releases (source build).";
+    sub =
+      update.error || "This install is not managed by releases (source build).";
   } else if (update?.error) {
     Icon = TriangleAlert;
     headline = "Couldn't reach the release server";
     sub = update.error;
   } else {
-    tone = "bg-success-tint text-success";
+    iconClass = "bg-success-tint text-success";
   }
 
-  const canInstall = !!update?.update_available || failed;
+  const canInstall = Boolean(update?.update_available) || failed;
 
   return (
-    <section aria-labelledby="software-update-heading">
-      <h2 id="software-update-heading" className="text-page-title">
-        Software update
-      </h2>
-      <p className="mt-0.5 text-body text-muted-foreground">
-        Keep this appliance on the latest Obelisk release.
-      </p>
-
-      <div className="mt-4 rounded-xl border border-border bg-card p-4 shadow-rb-2">
-        <div className="flex items-start gap-3">
-          <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", tone)}>
-            <Icon className={cn("size-5", (isLoading || applying) && "animate-spin")} aria-hidden />
-          </span>
-          <div className="min-w-0">
-            <p className="text-section-title">{headline}</p>
-            {sub ? <p className="mt-0.5 text-metadata text-muted-foreground">{sub}</p> : null}
-          </div>
-        </div>
-
-        {update?.checkable ? (
-          <div className="mt-4 flex gap-3">
-            <Build label="Installed" value={update.installed_build} />
-            <Build label="Latest" value={update.latest_build} emphasis={update.update_available} />
-          </div>
-        ) : null}
-
-        {failed && update?.apply?.log_tail ? (
-          <CodeBlock className="mt-4" language="text" title="Update log" maxLines={10} code={update.apply.log_tail} />
-        ) : null}
-
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {canInstall || applying ? (
-            <Button type="button" disabled={starting || applying} onClick={() => void install()}>
-              {starting || applying ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden />
-              ) : (
-                <Download className="size-4" aria-hidden />
-              )}
-              {applying ? "Updating…" : failed ? "Retry update" : "Install update"}
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={isFetching || applying}
-            onClick={() => void check()}
-          >
-            <RefreshCw className={cn("size-4", isFetching && "animate-spin")} aria-hidden />
-            Check for updates
-          </Button>
-        </div>
+    <section aria-labelledby="software-update-heading" className="space-y-4">
+      <div>
+        <h2 id="software-update-heading" className="text-page-title">
+          Software update
+        </h2>
+        <p className="mt-0.5 text-body text-muted-foreground">
+          Keep this appliance on the latest Obelisk release.
+        </p>
       </div>
 
-      {update ? (
-        <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-metadata">
-          <dt className="text-muted-foreground">Install type</dt>
-          <dd>{update.source === "dev" ? "Source build (developer)" : "Release"}</dd>
-          <dt className="text-muted-foreground">Last checked</dt>
-          <dd>{new Date(update.checked_at).toLocaleString()}</dd>
-          <dt className="text-muted-foreground">Manual command</dt>
-          <dd className="break-all font-mono">{update.command}</dd>
-        </dl>
-      ) : null}
+      <Card className="divide-y divide-border/60 overflow-hidden p-0">
+        {/* Main calm status row */}
+        <div className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-5">
+          <div className="flex min-w-0 flex-1 items-start gap-3.5 sm:items-center sm:gap-4">
+            <span
+              className={cn(
+                "flex size-10 shrink-0 items-center justify-center rounded-full",
+                iconClass,
+              )}
+            >
+              <Icon
+                className={cn("size-4.5", (isLoading || applying) && "animate-spin")}
+                aria-hidden
+              />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[15px] font-medium leading-snug text-foreground">
+                {headline}
+              </p>
+              <p className="mt-0.5 text-[13px] text-muted-foreground">{sub}</p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-nowrap">
+            {canInstall || applying ? (
+              <Button
+                type="button"
+                variant="ink"
+                size="sm"
+                disabled={starting || applying}
+                onClick={() => void install()}
+              >
+                {starting || applying ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Download className="size-3.5" aria-hidden />
+                )}
+                {applying
+                  ? "Updating…"
+                  : failed
+                    ? "Retry"
+                    : "Install update"}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isFetching || applying}
+              onClick={() => void check()}
+            >
+              <RefreshCw
+                className={cn("size-3.5", isFetching && "animate-spin")}
+                aria-hidden
+              />
+              Check
+            </Button>
+          </div>
+        </div>
+
+        {/* Hairline progress rail while updating */}
+        {applying ? (
+          <div className="h-0.5 w-full overflow-hidden bg-muted" aria-hidden>
+            <div className="h-full w-1/3 animate-pulse rounded-full bg-link" />
+          </div>
+        ) : null}
+
+        {/* Error log tail (only when failed) */}
+        {failed && update?.apply?.log_tail ? (
+          <div className="bg-muted/15 px-4 py-4 sm:px-6">
+            <CodeBlock
+              language="text"
+              title="Update log"
+              maxLines={10}
+              code={update.apply.log_tail}
+            />
+          </div>
+        ) : null}
+
+        {/* Clean horizontal metadata footer */}
+        {update ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 bg-muted/20 px-4 py-3 text-[12px] sm:px-6">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
+              <span className="text-muted-foreground">
+                Installed{" "}
+                <span className="ml-1 font-mono text-foreground tabular-nums">
+                  {update.installed_build ? `build-${update.installed_build}` : "—"}
+                </span>
+              </span>
+              <span className="text-muted-foreground">
+                Channel{" "}
+                <span className="ml-1 text-foreground">
+                  {update.source === "dev" ? "Dev" : "Stable"}
+                </span>
+              </span>
+              <span
+                className="text-muted-foreground"
+                title={new Date(update.checked_at).toLocaleString()}
+              >
+                Checked{" "}
+                <span className="ml-1 text-foreground tabular-nums">
+                  {relativeTime(update.checked_at)}
+                </span>
+              </span>
+            </div>
+
+            {update.command ? (
+              <button
+                type="button"
+                onClick={() => copyCommand(update.command)}
+                className="inline-flex max-w-full min-w-0 items-center gap-1.5 font-mono text-[11.5px] text-muted-foreground transition-colors hover:text-foreground"
+                title="Copy manual update command"
+              >
+                <Terminal className="size-3 shrink-0" aria-hidden />
+                <span className="truncate">{update.command}</span>
+                {copiedCmd ? (
+                  <Check className="size-3 text-success" aria-hidden />
+                ) : (
+                  <Copy className="size-3 opacity-60" aria-hidden />
+                )}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </Card>
     </section>
   );
 }

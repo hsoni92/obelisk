@@ -135,6 +135,22 @@ func currentUpdateApply(ctx context.Context) *updateApply {
 	return a
 }
 
+// startUpdateJob applies a one-shot Job that updates this appliance to targetBuild.
+func startUpdateJob(ctx context.Context, helmRoot string, targetBuild int) (string, error) {
+	if cur := currentUpdateApply(ctx); cur != nil && cur.Phase == "running" {
+		return "", fmt.Errorf("an update is already running")
+	}
+	image := strings.TrimSpace(os.Getenv("OBELISK_CONTROLLER_IMAGE"))
+	if image == "" {
+		return "", fmt.Errorf("controller image is unknown")
+	}
+	name, manifest := updateJobManifest(instanceNamespace(), image, helmRoot, targetBuild)
+	if _, err := runKubectl(ctx, manifest, "apply", "-f", "-"); err != nil {
+		return "", fmt.Errorf("could not start the update: %w", err)
+	}
+	return name, nil
+}
+
 // handleUpdateApply serves POST /api/v1/update/apply: it starts the update on the host.
 func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -154,9 +170,9 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "controller image is unknown; update from the appliance with: "+st.Command, http.StatusServiceUnavailable)
 		return
 	}
-	name, manifest := updateJobManifest(instanceNamespace(), image, s.HelmRoot, st.LatestBuild)
-	if _, err := runKubectl(ctx, manifest, "apply", "-f", "-"); err != nil {
-		http.Error(w, "could not start the update: "+err.Error(), http.StatusInternalServerError)
+	name, err := startUpdateJob(ctx, s.HelmRoot, st.LatestBuild)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	s.recordAudit("Update", "started", fmt.Sprintf("Updating build %d → %d (%s)", st.InstalledBuild, st.LatestBuild, name))

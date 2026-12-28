@@ -23,21 +23,32 @@ var processStart = time.Now().UTC()
 // CollectIdentity gathers what the gateway admin needs to recognise this
 // appliance: host name, OS, hardware size and network addresses.
 func CollectIdentity(spec obelisk.Spec) *PeerIdentity {
+	diskTotalMB, diskFreeMB := diskStatsMB("/")
 	id := &PeerIdentity{
-		OS:         osPrettyName(),
-		Kernel:     readTrim("/proc/sys/kernel/osrelease"),
-		Platform:   runtime.GOOS + "/" + runtime.GOARCH,
-		CPUs:       runtime.NumCPU(),
-		MemoryMB:   memTotalMB(),
-		Profile:    strings.TrimSpace(spec.Deployment.Profile),
-		IPs:        localIPs(),
-		PublicHost: strings.TrimSpace(os.Getenv("OBELISK_PUBLIC_HOST")),
-		StartedAt:  processStart.Format(time.RFC3339),
+		OS:          osPrettyName(),
+		Kernel:      readTrim("/proc/sys/kernel/osrelease"),
+		Platform:    runtime.GOOS + "/" + runtime.GOARCH,
+		CPUs:        runtime.NumCPU(),
+		MemoryMB:    memTotalMB(),
+		DiskTotalMB: diskTotalMB,
+		DiskFreeMB:  diskFreeMB,
+		Profile:     strings.TrimSpace(spec.Deployment.Profile),
+		IPs:         localIPs(),
+		PublicHost:  strings.TrimSpace(os.Getenv("OBELISK_PUBLIC_HOST")),
+		StartedAt:   processStart.Format(time.RFC3339),
 	}
 	if h := strings.TrimSpace(os.Getenv("OBELISK_HOST_NAME")); h != "" {
 		id.Hostname = h
 	} else if h, err := os.Hostname(); err == nil {
 		id.Hostname = strings.TrimSpace(h)
+	}
+	if info, ok := getIdentityUpdateInfo(); ok {
+		id.InstalledBuild = info.InstalledBuild
+		id.LatestBuild = info.LatestBuild
+		id.UpdateAvailable = info.UpdateAvailable
+		id.UpdatePhase = info.UpdatePhase
+		id.UpdateTargetBuild = info.UpdateTargetBuild
+		id.UpdateError = info.UpdateError
 	}
 	return id
 }

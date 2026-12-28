@@ -32,9 +32,11 @@ type connectivityPeer struct {
 	Strip            []string `json:"strip"`
 	// Identity is what the peer reported about itself; ApprovedAt and RemoteAddr
 	// come from the pairing step.
-	Identity   *peer.PeerIdentity `json:"identity,omitempty"`
-	ApprovedAt *time.Time         `json:"approved_at,omitempty"`
-	RemoteAddr string             `json:"remote_addr,omitempty"`
+	Identity                 *peer.PeerIdentity `json:"identity,omitempty"`
+	ApprovedAt               *time.Time         `json:"approved_at,omitempty"`
+	RemoteAddr               string             `json:"remote_addr,omitempty"`
+	PendingUpdateBuild       int                `json:"pending_update_build,omitempty"`
+	PendingUpdateRequestedAt *time.Time         `json:"pending_update_requested_at,omitempty"`
 }
 
 // pairingRequest is a peer waiting for (or denied) approval on the gateway.
@@ -145,8 +147,10 @@ func (s *Server) handleConnectivity(w http.ResponseWriter, r *http.Request) {
 			StateSince:         timePtr(since),
 			StateSinceCapped:   capped,
 			ObservedSeconds:    int64(peer.ObservedWithin(coverage, since, now) / time.Second),
-			Identity:           p.Identity,
-			RemoteAddr:         p.RemoteAddr,
+			Identity:                 p.Identity,
+			RemoteAddr:               p.RemoteAddr,
+			PendingUpdateBuild:       p.PendingUpdateBuild,
+			PendingUpdateRequestedAt: p.PendingUpdateRequestedAt,
 		}
 		if !p.ApprovedAt.IsZero() {
 			cp.ApprovedAt = timePtr(p.ApprovedAt)

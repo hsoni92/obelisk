@@ -256,16 +256,59 @@ func (r *Registry) ApplyAdvertisementFrom(req AdvertiseRequest, bearer string, a
 		key := inst.Type + "/" + inst.ID
 		rec.Instances[key] = inst
 	}
+	// Clear a queued update command once the peer has picked it up or reached the target.
+	if rec.PendingUpdateBuild > 0 && rec.Identity != nil {
+		reached := rec.Identity.InstalledBuild >= rec.PendingUpdateBuild
+		started := rec.Identity.UpdateTargetBuild == rec.PendingUpdateBuild &&
+			(rec.Identity.UpdatePhase == "running" || rec.Identity.UpdatePhase == "succeeded" || rec.Identity.UpdatePhase == "failed")
+		if reached || started {
+			rec.PendingUpdateBuild = 0
+			rec.PendingUpdateRequestedAt = nil
+		}
+	}
 	r.data.Peers[peerID] = rec
 	if err := r.save(); err != nil {
 		return AdvertiseResponse{}, err
 	}
-	resp := AdvertiseResponse{Accepted: true, Status: PairingApproved}
+	resp := AdvertiseResponse{
+		Accepted:           true,
+		Status:             PairingApproved,
+		DesiredUpdateBuild: rec.PendingUpdateBuild,
+	}
 	if issuedToken != "" {
 		resp.Token = issuedToken
 		resp.Message = "peer admitted"
 	}
 	return resp, nil
+}
+
+// RequestPeerUpdate queues a target build update to be delivered on the peer's
+// next authenticated advertise/heartbeat call.
+func (r *Registry) RequestPeerUpdate(peerID string, targetBuild int) (PeerRecord, error) {
+	peerID = strings.TrimSpace(peerID)
+	if peerID == "" {
+		return PeerRecord{}, fmt.Errorf("peer_id required")
+	}
+	if targetBuild <= 0 {
+		return PeerRecord{}, fmt.Errorf("target_build must be positive")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rec, ok := r.data.Peers[peerID]
+	if !ok {
+		return PeerRecord{}, fmt.Errorf("peer %s not found", peerID)
+	}
+	if !rec.Admitted {
+		return PeerRecord{}, fmt.Errorf("peer %s is not admitted", peerID)
+	}
+	now := time.Now().UTC()
+	rec.PendingUpdateBuild = targetBuild
+	rec.PendingUpdateRequestedAt = &now
+	r.data.Peers[peerID] = rec
+	if err := r.save(); err != nil {
+		return PeerRecord{}, err
+	}
+	return rec, nil
 }
 
 // applyReported copies self-reported identity fields onto the record.
