@@ -666,8 +666,8 @@ run_release_install() {
     die "release $OBELISK_REF has no install/install.sh"
   fi
   # Phase B: running the install.sh that shipped with the release.
+  # Docker installation/startup is guaranteed by bootstrap.sh main().
   preflight_os
-  ensure_docker
   if [[ "${OBELISK_INSTALL_MODE:-}" == "upgrade" ]]; then
     trap restore_tree_on_failure EXIT
   fi
