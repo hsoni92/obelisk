@@ -79,6 +79,39 @@ if ! declare -F obelisk_extract_archive >/dev/null; then
   }
 fi
 
+APT_UPDATED=false
+
+detect_pkg_manager() {
+  local pm
+  for pm in apt-get dnf yum zypper pacman apk; do
+    if command -v "$pm" >/dev/null 2>&1; then
+      echo "$pm"
+      return 0
+    fi
+  done
+  return 1
+}
+
+pkg_install() {
+  local pm
+  pm="$(detect_pkg_manager)" || die "no supported package manager found (tried apt-get, dnf, yum, zypper, pacman, apk); install manually: $*"
+  case "$pm" in
+    apt-get)
+      export DEBIAN_FRONTEND=noninteractive
+      if [[ "$APT_UPDATED" != "true" ]]; then
+        apt-get update -qq
+        APT_UPDATED=true
+      fi
+      apt-get install -y "$@"
+      ;;
+    dnf) dnf install -y "$@" ;;
+    yum) yum install -y "$@" ;;
+    zypper) zypper --non-interactive install -y "$@" ;;
+    pacman) pacman -Sy --noconfirm "$@" ;;
+    apk) apk add --no-cache "$@" ;;
+  esac
+}
+
 require_root() {
   [[ "$(id -u)" -eq 0 ]] || die "run as root (e.g. curl … | sudo bash)"
 }
@@ -111,14 +144,27 @@ ensure_docker() {
     log "docker ok"
     return
   fi
-  log "installing docker.io and docker-cli"
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq
-  apt-get install -y docker.io
-  # docker.io ships dockerd only; the `docker` client is a separate package.
-  if ! command -v docker >/dev/null 2>&1; then
-    apt-get install -y docker-cli
-  fi
+  log "installing docker"
+  local pm
+  pm="$(detect_pkg_manager)" || die "no supported package manager found; install docker manually"
+  case "$pm" in
+    apt-get)
+      pkg_install docker.io
+      # docker.io ships dockerd only on some Debian/Ubuntu builds; docker-cli is separate.
+      if ! command -v docker >/dev/null 2>&1; then
+        pkg_install docker-cli
+      fi
+      ;;
+    apk)
+      pkg_install docker
+      if ! command -v docker >/dev/null 2>&1; then
+        pkg_install docker-cli
+      fi
+      ;;
+    *)
+      pkg_install docker
+      ;;
+  esac
   command -v docker >/dev/null 2>&1 || die "docker CLI missing after install"
   systemctl enable --now docker
   log "docker installed"
