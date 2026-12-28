@@ -21,21 +21,91 @@ ENABLE_TAILSCALE="${OBELISK_TAILSCALE:-false}"
 log() { printf '[obelisk] %s\n' "$*"; }
 die() { log "ERROR: $*"; exit 1; }
 
+APT_UPDATED=false
+
+detect_pkg_manager() {
+  local pm
+  for pm in apt-get dnf yum zypper pacman apk; do
+    if command -v "$pm" >/dev/null 2>&1; then
+      echo "$pm"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# pkg_install installs one or more OS packages across supported Linux distros.
+pkg_install() {
+  local pm
+  pm="$(detect_pkg_manager)" || die "no supported package manager found (tried apt-get, dnf, yum, zypper, pacman, apk); install manually: $*"
+  case "$pm" in
+    apt-get)
+      export DEBIAN_FRONTEND=noninteractive
+      if [[ "$APT_UPDATED" != "true" ]]; then
+        apt-get update -qq
+        APT_UPDATED=true
+      fi
+      apt-get install -y "$@"
+      ;;
+    dnf) dnf install -y "$@" ;;
+    yum) yum install -y "$@" ;;
+    zypper) zypper --non-interactive install -y "$@" ;;
+    pacman) pacman -Sy --noconfirm "$@" ;;
+    apk) apk add --no-cache "$@" ;;
+  esac
+}
+
+install_docker_packages() {
+  local pm
+  pm="$(detect_pkg_manager)" || die "no supported package manager found; install docker manually"
+  case "$pm" in
+    apt-get)
+      pkg_install docker.io
+      # docker.io ships dockerd only on some Debian/Ubuntu builds; docker-cli is separate.
+      if ! command -v docker >/dev/null 2>&1; then
+        pkg_install docker-cli
+      fi
+      ;;
+    apk)
+      pkg_install docker
+      if ! command -v docker >/dev/null 2>&1; then
+        pkg_install docker-cli
+      fi
+      ;;
+    *)
+      pkg_install docker
+      ;;
+  esac
+}
+
+ensure_basic_deps() {
+  local missing=()
+  local cmd
+  for cmd in curl tar git sha256sum; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+      if [[ "$cmd" == "sha256sum" ]]; then
+        missing+=("coreutils")
+      else
+        missing+=("$cmd")
+      fi
+    fi
+  done
+  if (( ${#missing[@]} > 0 )); then
+    log "installing missing base dependencies: ${missing[*]}"
+    pkg_install "${missing[@]}"
+  fi
+  for cmd in curl tar git sha256sum; do
+    command -v "$cmd" >/dev/null 2>&1 || die "$cmd still missing after install"
+  done
+}
+
 require_root() {
   [[ "$(id -u)" -eq 0 ]] || die "run as root"
 }
 
 preflight() {
   require_root
-  command -v curl >/dev/null || die "curl required"
-  # git is needed by helm (plugin installs) and by the platform's source tooling.
-  if ! command -v git >/dev/null 2>&1; then
-    log "git missing; installing git"
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
-    apt-get install -y git
-    command -v git >/dev/null 2>&1 || die "git still missing after install"
-  fi
+  ensure_basic_deps
   if [[ "$PROFILE" != "vps" && "$PROFILE" != "local" ]]; then
     die "OBELISK_PROFILE must be vps or local"
   fi
@@ -164,15 +234,9 @@ ensure_docker_running() {
     return
   fi
   if ! command -v docker >/dev/null 2>&1; then
-    log "docker CLI missing; installing docker.io and docker-cli"
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
-    apt-get install -y docker.io
-    # docker.io ships dockerd only; the `docker` client is a separate package.
-    if ! command -v docker >/dev/null 2>&1; then
-      apt-get install -y docker-cli
-    fi
-    command -v docker >/dev/null 2>&1 || die "docker CLI still missing after installing docker-cli"
+    log "docker CLI missing; installing docker"
+    install_docker_packages
+    command -v docker >/dev/null 2>&1 || die "docker CLI still missing after install"
   fi
   log "starting docker daemon"
   systemctl enable --now docker >/dev/null 2>&1 || systemctl restart docker >/dev/null 2>&1 || true
@@ -217,11 +281,13 @@ maybe_tailscale() {
     if command -v apt-get >/dev/null 2>&1; then
       curl -fsSL https://pkgs.tailscale.com/stable/debian/"$(. /etc/os-release && echo "$VERSION_CODENAME")".noarmor.gpg | tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null
       curl -fsSL https://pkgs.tailscale.com/stable/debian/"$(. /etc/os-release && echo "$VERSION_CODENAME")".tailscale-keyring.list | tee /etc/apt/sources.list.d/tailscale.list
-      apt-get update -qq && apt-get install -y tailscale
+      pkg_install tailscale
       systemctl enable --now tailscaled || true
       log "installed tailscale; join from admin UI Platform → Tailscale"
     else
-      log "install tailscale: sudo obelisk tailscale install   or https://tailscale.com/download"
+      curl -fsSL https://tailscale.com/install.sh | sh
+      systemctl enable --now tailscaled >/dev/null 2>&1 || true
+      log "installed tailscale; join from admin UI Platform → Tailscale"
     fi
   fi
 }
