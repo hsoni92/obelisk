@@ -546,6 +546,16 @@ export const obeliskApi = createApi({
       query: ({ window, capability }) =>
         `/openrouter/metrics?window=${window}&capability=${capability}`,
     }),
+    resetLLMCircuit: builder.mutation<
+      { ok: boolean; cleared: number },
+      { account_id: string; model?: string }
+    >({
+      query: (body) => ({
+        url: "/openrouter/circuit/reset",
+        method: "POST",
+        body,
+      }),
+    }),
     patchOpenRouterConfig: builder.mutation<
       OpenRouterConfigResponse | { gateway_token: string },
       { enabled?: boolean; regenerate_gateway_token?: boolean }
@@ -1268,6 +1278,7 @@ export const {
   useRunBackupMutation,
   useGetOpenRouterConfigQuery,
   useGetLLMMetricsQuery,
+  useResetLLMCircuitMutation,
   usePatchOpenRouterConfigMutation,
   usePostOpenRouterAccountMutation,
   usePatchOpenRouterAccountMutation,

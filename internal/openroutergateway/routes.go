@@ -1,6 +1,7 @@
 package openroutergateway
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,8 +27,14 @@ type attempt struct {
 	body  []byte
 }
 
-// planRoute orders a route's usable targets: ready targets tier by tier (rotated within
-// round-robin tiers), then cooling ones, which are only reached when nothing else is left.
+type openCandidate struct {
+	target obelisk.LLMRouteTarget
+	until  time.Time
+}
+
+// planRoute orders a route's usable targets: ready (and single-flight half-open) targets tier
+// by tier — EWMA-aware rotated within round-robin tiers — followed by open/cooling targets
+// ordered by soonest cooldown expiry as a last resort.
 func (s *Server) planRoute(route obelisk.LLMRoute, accounts []upstreamAccount, body requestBody) ([]attempt, error) {
 	byID := make(map[string]upstreamAccount, len(accounts))
 	for _, a := range accounts {
@@ -35,7 +42,8 @@ func (s *Server) planRoute(route obelisk.LLMRoute, accounts []upstreamAccount, b
 	}
 
 	s.mu.Lock()
-	var ready, cooling []obelisk.LLMRouteTarget
+	var ready []obelisk.LLMRouteTarget
+	var cooling []openCandidate
 	now := time.Now()
 	for i, tier := range route.Tiers {
 		var tierReady []obelisk.LLMRouteTarget
@@ -43,8 +51,9 @@ func (s *Server) planRoute(route obelisk.LLMRoute, accounts []upstreamAccount, b
 			if _, ok := byID[t.AccountID]; !ok {
 				continue
 			}
-			if s.coolingLocked(t.AccountID, t.Model, now) {
-				cooling = append(cooling, t)
+			skip, until := s.acquireTargetLocked(t.AccountID, t.Model, now)
+			if skip {
+				cooling = append(cooling, openCandidate{target: t, until: until})
 				continue
 			}
 			tierReady = append(tierReady, t)
@@ -54,12 +63,45 @@ func (s *Server) planRoute(route obelisk.LLMRoute, accounts []upstreamAccount, b
 			start := int(s.cursors[key] % uint64(n))
 			s.cursors[key]++
 			tierReady = append(tierReady[start:], tierReady[:start]...)
+
+			// Gently drain clearly degraded/slow targets behind healthier peers while keeping
+			// equal-health peers rotating normally.
+			var best float64
+			scores := make(map[cooldownKey]float64, n)
+			for _, t := range tierReady {
+				sc := s.ewmaScoreLocked(t.AccountID, t.Model)
+				scores[cooldownKey{account: t.AccountID, model: t.Model}] = sc
+				if sc > best {
+					best = sc
+				}
+			}
+			threshold := best * 0.6
+			if best > 0 {
+				var fast, slow []obelisk.LLMRouteTarget
+				for _, t := range tierReady {
+					if scores[cooldownKey{account: t.AccountID, model: t.Model}] < threshold {
+						slow = append(slow, t)
+					} else {
+						fast = append(fast, t)
+					}
+				}
+				tierReady = append(fast, slow...)
+			}
 		}
 		ready = append(ready, tierReady...)
 	}
 	s.mu.Unlock()
 
-	targets := append(ready, cooling...)
+	// Last-resort fallback: try the open target whose cooldown expires soonest first.
+	slices.SortStableFunc(cooling, func(a, b openCandidate) int {
+		return a.until.Compare(b.until)
+	})
+
+	targets := make([]obelisk.LLMRouteTarget, 0, len(ready)+len(cooling))
+	targets = append(targets, ready...)
+	for _, c := range cooling {
+		targets = append(targets, c.target)
+	}
 	// Every target gets a turn, so a later tier is never cut off. The cap guards hand-edited config.
 	if len(targets) > obelisk.MaxLLMRouteTargets {
 		targets = targets[:obelisk.MaxLLMRouteTargets]

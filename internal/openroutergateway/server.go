@@ -35,6 +35,7 @@ type Server struct {
 	usage         *gatewaykeys.UsageTracker
 	providers     []ProviderInfo
 	cooldowns     map[cooldownKey]cooldown
+	health        map[cooldownKey]targetHealth
 	metrics       *llmmetrics.Recorder
 	routes        []obelisk.LLMRoute
 	cursors       map[string]uint64 // round-robin position per route tier
@@ -471,7 +472,7 @@ func (s *Server) serveInference(w http.ResponseWriter, r *http.Request, key gate
 			forwardResponse(cw, resp)
 		}
 		if kind == "" {
-			s.clearCooldown(acc.ID, a.model)
+			s.recordSuccess(acc.ID, a.model, time.Since(start).Milliseconds())
 		} else {
 			s.noteFailure(acc.ID, a.model, kind, resp.Header, routed)
 		}
@@ -499,11 +500,13 @@ type ProviderInfo struct {
 	Enabled bool   `json:"enabled"`
 }
 
-// CoolingModel is a model on a provider that routes are temporarily skipping.
+// CoolingModel is a model on a provider whose circuit is open or half-open.
 type CoolingModel struct {
-	Model   string `json:"model"`
-	Reason  string `json:"reason"`
-	UntilMs int64  `json:"until_ms"`
+	Model    string `json:"model"`
+	Reason   string `json:"reason"`
+	State    string `json:"state,omitempty"`
+	Failures int    `json:"failures,omitempty"`
+	UntilMs  int64  `json:"until_ms"`
 }
 
 // ProviderMetrics is a configured provider joined with its stats and live cooldown.
@@ -511,6 +514,8 @@ type ProviderMetrics struct {
 	ProviderInfo
 	llmmetrics.Stats
 	Status          string             `json:"status"` // healthy | degraded | unhealthy | idle | cooling | disabled
+	CircuitState    string             `json:"circuit_state,omitempty"`
+	Failures        int                `json:"failures,omitempty"`
 	CooldownUntilMs int64              `json:"cooldown_until_ms,omitempty"`
 	CooldownReason  string             `json:"cooldown_reason,omitempty"`
 	CoolingModels   []CoolingModel     `json:"cooling_models,omitempty"`
@@ -544,14 +549,29 @@ func (s *Server) Metrics(hours int, capability ...string) MetricsView {
 			pm.Series = s.metrics.EmptySeries(sum.WindowHours)
 			pm.Children = []llmmetrics.Child{}
 		}
-		if c, ok := s.cooldowns[cooldownKey{account: info.ID}]; ok && c.until.After(now) {
+		if c, ok := s.cooldowns[cooldownKey{account: info.ID}]; ok && (c.until.After(now) || c.probeInFlight) {
 			pm.Status = "cooling"
+			pm.CircuitState = c.state
+			if pm.CircuitState == "" {
+				pm.CircuitState = CircuitOpen
+			}
+			pm.Failures = c.failures
 			pm.CooldownUntilMs = c.until.UnixMilli()
 			pm.CooldownReason = c.reason
 		}
 		for k, c := range s.cooldowns {
-			if k.account == info.ID && k.model != "" && c.until.After(now) {
-				pm.CoolingModels = append(pm.CoolingModels, CoolingModel{Model: k.model, Reason: c.reason, UntilMs: c.until.UnixMilli()})
+			if k.account == info.ID && k.model != "" && (c.until.After(now) || c.probeInFlight) {
+				st := c.state
+				if st == "" {
+					st = CircuitOpen
+				}
+				pm.CoolingModels = append(pm.CoolingModels, CoolingModel{
+					Model:    k.model,
+					Reason:   c.reason,
+					State:    st,
+					Failures: c.failures,
+					UntilMs:  c.until.UnixMilli(),
+				})
 			}
 		}
 		slices.SortFunc(pm.CoolingModels, func(a, b CoolingModel) int { return strings.Compare(a.Model, b.Model) })

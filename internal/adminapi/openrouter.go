@@ -721,3 +721,20 @@ func (s *Server) handleGetLLMMetrics(w http.ResponseWriter, r *http.Request) {
 	window, _ := strconv.Atoi(r.URL.Query().Get("window"))
 	writeJSON(w, s.Gateway.Metrics(window, r.URL.Query().Get("capability")))
 }
+
+func (s *Server) handleResetLLMCircuit(w http.ResponseWriter, r *http.Request) {
+	if s.Gateway == nil {
+		http.Error(w, "gateway not running", http.StatusServiceUnavailable)
+		return
+	}
+	var req struct {
+		AccountID string `json:"account_id"`
+		Model     string `json:"model"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.AccountID) == "" {
+		http.Error(w, "account_id is required", http.StatusBadRequest)
+		return
+	}
+	cleared := s.Gateway.ResetCircuit(strings.TrimSpace(req.AccountID), strings.TrimSpace(req.Model))
+	writeJSON(w, map[string]any{"ok": true, "cleared": cleared})
+}

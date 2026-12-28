@@ -33,6 +33,7 @@ const (
 	KindTimeout   = "timeout"
 	KindServer    = "server"
 	KindNetwork   = "network"
+	KindNotFound  = "not_found"
 	KindClient    = "client"
 )
 

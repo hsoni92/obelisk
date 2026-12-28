@@ -559,7 +559,7 @@ function Block({
   );
 }
 
-function AddAccountDialog({
+export function AddAccountDialog({
   labelError,
   open,
   onOpenChange,

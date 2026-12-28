@@ -78,6 +78,7 @@ export {
   useTestBackupRemoteMutation,
   useGetOpenRouterConfigQuery,
   useGetLLMMetricsQuery,
+  useResetLLMCircuitMutation,
   usePatchOpenRouterConfigMutation,
   usePostOpenRouterAccountMutation,
   usePatchOpenRouterAccountMutation,

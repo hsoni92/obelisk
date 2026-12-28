@@ -1,5 +1,10 @@
 "use client";
 
+import { DeepAnalyticsRow } from "@/components/model-gateway/activity-deep-charts";
+import {
+  AnomalyStrip,
+  DiagnosticsRow,
+} from "@/components/model-gateway/activity-insights";
 import {
   Select,
   SelectContent,
@@ -12,7 +17,7 @@ import { useGetLLMMetricsQuery, useGetOpenRouterConfigQuery } from "@/lib/api";
 import { capabilityLabel } from "@/lib/capabilities";
 import type { LLMStats } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Activity, AlertTriangle, ChevronRight, X } from "lucide-react";
+import { Activity, ChevronRight, X } from "lucide-react";
 import * as React from "react";
 import { ActivityChart } from "./llm-activity-chart";
 import { activityRows, providerLabels, type ActivityView } from "./llm-activity-rows";
@@ -205,7 +210,6 @@ export function LLMMetricsPanel({ className }: { className?: string }) {
   const rows = activityRows(data, view, routes, now);
   const focused = rows.find((r) => r.key === focus && r.stats.calls > 0);
   const byRequest = !focused || view === "route";
-  const troubled = activityRows(data, "provider", routes, now).filter((r) => r.tone === "bad");
   const calls = focused
     ? data.recent.filter((c) =>
         view === "provider"
@@ -258,31 +262,15 @@ export function LLMMetricsPanel({ className }: { className?: string }) {
         </div>
       </div>
 
-      <div className="mt-3 space-y-3">
-        {troubled.length > 0 && (
-          <div
-            role="status"
-            className="flex items-center gap-2 rounded-lg bg-warning/10 px-3 py-2 text-[12px] ring-1 ring-warning/30"
-          >
-            <AlertTriangle aria-hidden className="size-3.5 shrink-0 text-warning" />
-            <p className="min-w-0 flex-1 truncate">
-              <span className="font-medium">{troubled[0].name}</span> · {troubled[0].state}
-              {troubled.length > 1 && (
-                <span className="text-muted-foreground"> · +{troubled.length - 1} more</span>
-              )}
-            </p>
-            <button
-              type="button"
-              className="shrink-0 font-medium text-link hover:underline"
-              onClick={() => {
-                setStoredView("provider");
-                setFocus(troubled[0].key);
-              }}
-            >
-              Show
-            </button>
-          </div>
-        )}
+      <div className="mt-3 space-y-3.5">
+        <AnomalyStrip
+          data={data}
+          windowHours={windowHours}
+          onFocus={(nextView, key) => {
+            setStoredView(nextView);
+            setFocus(key);
+          }}
+        />
 
         {focused && (
           <nav aria-label="Focus" className="flex items-center gap-1 text-[12px]">
@@ -317,6 +305,24 @@ export function LLMMetricsPanel({ className }: { className?: string }) {
           stepMinutes={data.bucket_minutes}
         />
 
+        <DiagnosticsRow
+          stats={focused?.stats ?? data.total}
+          data={data}
+          onFocusProvider={(id) => {
+            setStoredView("provider");
+            setFocus(id);
+          }}
+        />
+
+        <DeepAnalyticsRow
+          data={data}
+          stepMinutes={data.bucket_minutes}
+          onFocusProvider={(id) => {
+            setStoredView("provider");
+            setFocus(id);
+          }}
+        />
+
         <ActivityTable
           // Sort, search and expansion belong to one view.
           key={view}
@@ -329,7 +335,7 @@ export function LLMMetricsPanel({ className }: { className?: string }) {
           onFocus={setFocus}
         />
 
-        <RecentCalls calls={calls} labels={providerLabels(data)} scope={focused?.name} />
+        <RecentCalls calls={calls} labels={providerLabels(data)} scope={focused?.name} inline />
       </div>
     </section>
   );

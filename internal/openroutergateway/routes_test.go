@@ -102,15 +102,19 @@ func TestRouteRoundRobinThenFallbackTier(t *testing.T) {
 		t.Fatalf("trace=%+v", recent[:3])
 	}
 
-	// The 429 cooled only (a, m1): the next request skips it, and provider a stays usable.
+	// The 429 cooled (a, m1) and the 404 cooled (b, m1): the next request skips both and
+	// goes straight to healthy (c, m2), while provider a stays usable for other models.
 	up.status = nil
 	chatRoute(t, s, "obk_open", body)
-	if got, want := up.take(), "kb m1"; got != want {
+	if got, want := up.take(), "kc m2"; got != want {
 		t.Fatalf("cooldown: got %q want %q", got, want)
 	}
 	for _, p := range s.Metrics(24).Providers {
 		if p.ID == "a" && (p.Status == "cooling" || len(p.CoolingModels) != 1 || p.CoolingModels[0].Model != "m1") {
 			t.Fatalf("provider a=%+v", p)
+		}
+		if p.ID == "b" && (p.Status == "cooling" || len(p.CoolingModels) != 1 || p.CoolingModels[0].Reason != llmmetrics.KindNotFound) {
+			t.Fatalf("provider b=%+v", p)
 		}
 	}
 	chatRoute(t, s, "obk_open", `{"model":"other"}`)

@@ -7,6 +7,7 @@ export const KIND_LABEL: Record<string, string> = {
   timeout: "timeout",
   server: "5xx",
   network: "network",
+  not_found: "404 missing",
   client: "bad request",
 };
 
@@ -18,6 +19,7 @@ const KIND_STATE: Record<string, string> = {
   timeout: "Timing out",
   server: "Provider errors",
   network: "Unreachable",
+  not_found: "Model not found",
 };
 
 export function kindState(kind?: string): string {
