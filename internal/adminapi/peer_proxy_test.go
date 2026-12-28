@@ -107,10 +107,9 @@ func TestPeerAdminProxyRedirectEscapedPeerID(t *testing.T) {
 }
 
 func TestPeerAdminProxyStripsConditionalHeadersAndETag(t *testing.T) {
-	var sawIfNoneMatch, sawIfModifiedSince string
+	observed := make(chan [2]string, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sawIfNoneMatch = r.Header.Get("If-None-Match")
-		sawIfModifiedSince = r.Header.Get("If-Modified-Since")
+		observed <- [2]string{r.Header.Get("If-None-Match"), r.Header.Get("If-Modified-Since")}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("ETag", `"upstream-etag"`)
 		w.Header().Set("Last-Modified", "Mon, 28 Dec 2026 00:00:00 GMT")
@@ -128,8 +127,9 @@ func TestPeerAdminProxyStripsConditionalHeadersAndETag(t *testing.T) {
 	rec := httptest.NewRecorder()
 	p.ServeHTTP(rec, req)
 
-	if sawIfNoneMatch != "" || sawIfModifiedSince != "" {
-		t.Fatalf("conditional headers leaked upstream: If-None-Match=%q If-Modified-Since=%q", sawIfNoneMatch, sawIfModifiedSince)
+	gotHeaders := <-observed
+	if gotHeaders[0] != "" || gotHeaders[1] != "" {
+		t.Fatalf("conditional headers leaked upstream: If-None-Match=%q If-Modified-Since=%q", gotHeaders[0], gotHeaders[1])
 	}
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
