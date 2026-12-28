@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -102,5 +103,44 @@ func TestPeerAdminProxyRedirectEscapedPeerID(t *testing.T) {
 	wantLoc := "/api/v1/peers/home%201/ui/?tab=overview"
 	if got := rec.Header().Get("Location"); got != wantLoc {
 		t.Fatalf("Location = %q, want %q", got, wantLoc)
+	}
+}
+
+func TestPeerAdminProxyStripsConditionalHeadersAndETag(t *testing.T) {
+	var sawIfNoneMatch, sawIfModifiedSince string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawIfNoneMatch = r.Header.Get("If-None-Match")
+		sawIfModifiedSince = r.Header.Get("If-Modified-Since")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("ETag", `"upstream-etag"`)
+		w.Header().Set("Last-Modified", "Mon, 28 Dec 2026 00:00:00 GMT")
+		w.Header().Set("Cache-Control", "s-maxage=31536000")
+		_, _ = io.WriteString(w, `<html><head><link rel="manifest" href="/manifest.webmanifest"></head><body>ok</body></html>`)
+	}))
+	defer upstream.Close()
+
+	// Exercise the same Director/ModifyResponse behavior on a direct round trip.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/peers/home/ui/", nil)
+	req.Header.Set("If-None-Match", `"stale-etag"`)
+	req.Header.Set("If-Modified-Since", "Mon, 01 Jan 2026 00:00:00 GMT")
+
+	p := newPeerUIReverseProxy(upstream.URL[len("http://"):], http.DefaultTransport, "/api/v1/peers/home/ui", "/", "obelisk_peer_home_session")
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, req)
+
+	if sawIfNoneMatch != "" || sawIfModifiedSince != "" {
+		t.Fatalf("conditional headers leaked upstream: If-None-Match=%q If-Modified-Since=%q", sawIfNoneMatch, sawIfModifiedSince)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	if got := rec.Header().Get("ETag"); got != "" {
+		t.Fatalf("expected ETag to be stripped, got %q", got)
+	}
+	if got := rec.Header().Get("Last-Modified"); got != "" {
+		t.Fatalf("expected Last-Modified to be stripped, got %q", got)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
 	}
 }
