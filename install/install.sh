@@ -112,14 +112,51 @@ pkg_install() {
   esac
 }
 
+service_enable_start() {
+  local svc="$1"
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl enable --now "$svc"
+  elif command -v rc-service >/dev/null 2>&1; then
+    if command -v rc-update >/dev/null 2>&1; then
+      rc-update add "$svc" default >/dev/null 2>&1 || true
+    fi
+    rc-service "$svc" start
+  elif command -v service >/dev/null 2>&1; then
+    service "$svc" start
+  else
+    log "WARNING: no init manager found; start $svc manually"
+    return 1
+  fi
+}
+
+ensure_basic_deps() {
+  local missing=()
+  local cmd
+  for cmd in curl tar sha256sum; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+      if [[ "$cmd" == "sha256sum" ]]; then
+        missing+=("coreutils")
+      else
+        missing+=("$cmd")
+      fi
+    fi
+  done
+  if (( ${#missing[@]} > 0 )); then
+    log "installing missing base dependencies: ${missing[*]}"
+    pkg_install "${missing[@]}"
+  fi
+  for cmd in curl tar sha256sum; do
+    command -v "$cmd" >/dev/null 2>&1 || die "$cmd required (install manually)"
+  done
+}
+
 require_root() {
   [[ "$(id -u)" -eq 0 ]] || die "run as root (e.g. curl … | sudo bash)"
 }
 
 preflight_os() {
   require_root
-  command -v curl >/dev/null || die "curl required"
-  command -v tar >/dev/null || die "tar required"
+  ensure_basic_deps
   case "$(uname -m)" in
     x86_64|amd64) OBELISK_ARCH=amd64 ;;
     aarch64|arm64) OBELISK_ARCH=arm64 ;;
@@ -166,7 +203,7 @@ ensure_docker() {
       ;;
   esac
   command -v docker >/dev/null 2>&1 || die "docker CLI missing after install"
-  systemctl enable --now docker
+  service_enable_start docker
   log "docker installed"
 }
 
@@ -194,7 +231,20 @@ ensure_go() {
     log "go $(go version | awk '{print $3}') (from /snap/bin)"
     return
   fi
-  die "go not found and snap unavailable; install Go 1.22+ and re-run"
+  local pm
+  if pm="$(detect_pkg_manager)"; then
+    log "installing Go via $pm"
+    case "$pm" in
+      apk|pacman) pkg_install go ;;
+      *) pkg_install golang ;;
+    esac
+    hash -r
+    if command -v go >/dev/null 2>&1; then
+      log "go $(go version | awk '{print $3}') (from $pm)"
+      return
+    fi
+  fi
+  die "go not found; install Go 1.22+ and re-run"
 }
 
 build_cli() {
