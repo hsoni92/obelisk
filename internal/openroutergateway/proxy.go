@@ -34,9 +34,49 @@ func copyHeaders(dst, src http.Header, upstreamKey string) {
 	dst.Set("Authorization", "Bearer "+upstreamKey)
 }
 
+// normalizeCloudflareChatBody converts string message content to OpenAI content-part arrays
+// (`[{"type":"text","text":"..."}]`) for Cloudflare Workers AI, which rejects plain strings
+// on some models with AiError 5006 ("Type mismatch of '/messages/i/content', 'string' not in 'array'").
+func normalizeCloudflareChatBody(body []byte) ([]byte, bool) {
+	if len(body) == 0 {
+		return body, false
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return body, false
+	}
+	msgs, ok := doc["messages"].([]any)
+	if !ok {
+		return body, false
+	}
+	changed := false
+	for _, raw := range msgs {
+		msg, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if text, ok := msg["content"].(string); ok {
+			msg["content"] = []map[string]string{{"type": "text", "text": text}}
+			changed = true
+		}
+	}
+	if !changed {
+		return body, false
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return body, false
+	}
+	return out, true
+}
+
 // doUpstream forwards the request to the provider. Accept-Encoding is dropped so the transport
 // negotiates gzip itself and decodes it, leaving the body readable for token-usage extraction.
 func (s *Server) doUpstream(r *http.Request, body []byte, acc upstreamAccount, rest string) (*http.Response, error) {
+	rewritten := false
+	if isCloudflareWorkersAI(acc.BaseURL) && rest == "/chat/completions" {
+		body, rewritten = normalizeCloudflareChatBody(body)
+	}
 	upstreamURL := acc.BaseURL + upstreamPath(acc.Kind, rest)
 	if r.URL.RawQuery != "" {
 		upstreamURL += "?" + r.URL.RawQuery
@@ -46,6 +86,10 @@ func (s *Server) doUpstream(r *http.Request, body []byte, acc upstreamAccount, r
 		return nil, err
 	}
 	copyHeaders(req.Header, r.Header, acc.Key)
+	if rewritten {
+		req.Header.Del("Content-Length")
+		req.ContentLength = int64(len(body))
+	}
 	req.Header.Del("Accept-Encoding")
 	return s.client.Do(req)
 }
