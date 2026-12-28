@@ -57,25 +57,32 @@ pkg_install() {
 
 install_docker_packages() {
   local pm
-  pm="$(detect_pkg_manager)" || die "no supported package manager found; install docker manually"
-  case "$pm" in
-    apt-get)
-      pkg_install docker.io
-      # docker.io ships dockerd only on some Debian/Ubuntu builds; docker-cli is separate.
-      if ! command -v docker >/dev/null 2>&1; then
-        pkg_install docker-cli
-      fi
-      ;;
-    apk)
-      pkg_install docker
-      if ! command -v docker >/dev/null 2>&1; then
-        pkg_install docker-cli
-      fi
-      ;;
-    *)
-      pkg_install docker
-      ;;
-  esac
+  if pm="$(detect_pkg_manager)"; then
+    case "$pm" in
+      apt-get)
+        pkg_install docker.io || true
+        # docker.io ships dockerd only on some Debian/Ubuntu builds; docker-cli is separate.
+        if ! command -v docker >/dev/null 2>&1; then
+          pkg_install docker-cli || true
+        fi
+        ;;
+      apk)
+        pkg_install docker || true
+        if ! command -v docker >/dev/null 2>&1; then
+          pkg_install docker-cli || true
+        fi
+        ;;
+      *)
+        pkg_install docker || true
+        ;;
+    esac
+  fi
+  # Fallback to Docker's official convenience script when distro repos lack docker (e.g. OL/RHEL).
+  if ! command -v docker >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+    log "distro package unavailable; installing Docker via https://get.docker.com"
+    curl -fsSL https://get.docker.com | sh
+  fi
+  command -v docker >/dev/null 2>&1 || die "docker CLI still missing after install; install Docker Engine manually"
 }
 
 ensure_basic_deps() {
@@ -284,28 +291,28 @@ ensure_image_tag() {
 }
 
 ensure_docker_running() {
-  if docker info >/dev/null 2>&1; then
-    log "docker running"
+  if docker info >/dev/null 2>&1 && [[ -S /var/run/docker.sock ]]; then
+    log "docker running (/var/run/docker.sock ready)"
     return
   fi
   if ! command -v docker >/dev/null 2>&1; then
     log "docker CLI missing; installing docker"
     install_docker_packages
-    command -v docker >/dev/null 2>&1 || die "docker CLI still missing after install"
   fi
   log "starting docker daemon"
   service_enable_start docker >/dev/null 2>&1 || service_restart docker >/dev/null 2>&1 || true
   local i
   for i in $(seq 1 30); do
-    if docker info >/dev/null 2>&1; then
-      log "docker running"
+    if docker info >/dev/null 2>&1 && [[ -S /var/run/docker.sock ]]; then
+      log "docker running (/var/run/docker.sock ready)"
       return
     fi
     sleep 2
   done
   log "docker daemon status:"
   service_status docker
-  die "Docker daemon is not running. Check: journalctl -u docker -n 50 — or set OBELISK_BUILD_IMAGES=false to skip image builds"
+  [[ -S /var/run/docker.sock ]] || log "ERROR: /var/run/docker.sock does not exist (required by obelisk-controller)"
+  die "Docker daemon is not running or /var/run/docker.sock is missing. Check: journalctl -u docker -n 50"
 }
 
 build_images() {
@@ -547,6 +554,8 @@ post_install_cleanup() {
 
 main() {
   preflight
+  # obelisk-controller mounts /var/run/docker.sock unconditionally (for deployments/sandboxes).
+  ensure_docker_running
   install_k3s
   build_images
   prepull_release_images

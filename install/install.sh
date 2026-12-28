@@ -177,34 +177,49 @@ preflight_os() {
 }
 
 ensure_docker() {
-  if docker info >/dev/null 2>&1; then
-    log "docker ok"
+  if docker info >/dev/null 2>&1 && [[ -S /var/run/docker.sock ]]; then
+    log "docker ok (/var/run/docker.sock ready)"
     return
   fi
-  log "installing docker"
-  local pm
-  pm="$(detect_pkg_manager)" || die "no supported package manager found; install docker manually"
-  case "$pm" in
-    apt-get)
-      pkg_install docker.io
-      # docker.io ships dockerd only on some Debian/Ubuntu builds; docker-cli is separate.
-      if ! command -v docker >/dev/null 2>&1; then
-        pkg_install docker-cli
-      fi
-      ;;
-    apk)
-      pkg_install docker
-      if ! command -v docker >/dev/null 2>&1; then
-        pkg_install docker-cli
-      fi
-      ;;
-    *)
-      pkg_install docker
-      ;;
-  esac
-  command -v docker >/dev/null 2>&1 || die "docker CLI missing after install"
-  service_enable_start docker
-  log "docker installed"
+  if ! command -v docker >/dev/null 2>&1; then
+    log "installing docker"
+    local pm
+    if pm="$(detect_pkg_manager)"; then
+      case "$pm" in
+        apt-get)
+          pkg_install docker.io || true
+          # docker.io ships dockerd only on some Debian/Ubuntu builds; docker-cli is separate.
+          if ! command -v docker >/dev/null 2>&1; then
+            pkg_install docker-cli || true
+          fi
+          ;;
+        apk)
+          pkg_install docker || true
+          if ! command -v docker >/dev/null 2>&1; then
+            pkg_install docker-cli || true
+          fi
+          ;;
+        *)
+          pkg_install docker || true
+          ;;
+      esac
+    fi
+    if ! command -v docker >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+      log "distro package unavailable; installing Docker via https://get.docker.com"
+      curl -fsSL https://get.docker.com | sh
+    fi
+    command -v docker >/dev/null 2>&1 || die "docker CLI missing after install"
+  fi
+  service_enable_start docker >/dev/null 2>&1 || true
+  local i
+  for i in $(seq 1 30); do
+    if docker info >/dev/null 2>&1 && [[ -S /var/run/docker.sock ]]; then
+      log "docker ready (/var/run/docker.sock)"
+      return
+    fi
+    sleep 2
+  done
+  die "Docker daemon is not running or /var/run/docker.sock is missing"
 }
 
 ensure_go() {
@@ -606,9 +621,8 @@ run_dev_install() {
   preflight_os
   resolve_profile
   fetch_and_extract
-  if [[ "${OBELISK_BUILD_IMAGES:-true}" == "true" ]]; then
-    ensure_docker
-  fi
+  # obelisk-controller mounts /var/run/docker.sock unconditionally.
+  ensure_docker
   ensure_go
   build_cli
   if [[ -f "$OBELISK_ROOT/install/image-tag.sh" ]]; then
@@ -652,6 +666,7 @@ run_release_install() {
     die "release $OBELISK_REF has no install/install.sh"
   fi
   # Phase B: running the install.sh that shipped with the release.
+  # Docker installation/startup is guaranteed by bootstrap.sh main().
   preflight_os
   if [[ "${OBELISK_INSTALL_MODE:-}" == "upgrade" ]]; then
     trap restore_tree_on_failure EXIT
@@ -682,7 +697,7 @@ run_install_body() {
 main() {
   if [[ "${OBELISK_INSTALL_MODE:-}" == "upgrade" ]]; then
     export OBELISK_INSTALL_UPGRADE=true
-    log "upgrade: rsync source into $OBELISK_ROOT (config and credentials on disk are preserved)"
+    log "upgrade: syncing source into $OBELISK_ROOT (config and credentials on disk are preserved)"
   fi
   run_install_body
 }
