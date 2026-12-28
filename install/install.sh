@@ -68,7 +68,13 @@ if ! declare -F obelisk_extract_archive >/dev/null; then
     [[ -n "$top" ]] || die "archive layout unexpected"
     rm -rf "$dest"
     mkdir -p "$dest"
-    rsync -a --exclude node_modules --exclude .next --exclude bin --exclude dev "$top/" "$dest/"
+    if command -v rsync >/dev/null 2>&1; then
+      rsync -a --exclude node_modules --exclude .next --exclude bin --exclude dev "$top/" "$dest/"
+    else
+      tar -cf - -C "$top" \
+        --exclude=node_modules --exclude=.next --exclude=bin --exclude=dev . \
+        | tar -xf - -C "$dest"
+    fi
     rm -rf "$tmp"
   }
 fi
@@ -80,6 +86,7 @@ require_root() {
 preflight_os() {
   require_root
   command -v curl >/dev/null || die "curl required"
+  command -v tar >/dev/null || die "tar required"
   case "$(uname -m)" in
     x86_64|amd64) OBELISK_ARCH=amd64 ;;
     aarch64|arm64) OBELISK_ARCH=arm64 ;;
@@ -262,7 +269,11 @@ restore_tree_on_failure() {
   trap - EXIT
   if [[ $rc -ne 0 && -d "$OBELISK_ROOT.prev" ]]; then
     log "update failed (exit $rc); restoring previous source tree from $OBELISK_ROOT.prev"
-    rsync -a --delete "$OBELISK_ROOT.prev/" "$OBELISK_ROOT/" || log "WARNING: could not restore $OBELISK_ROOT.prev"
+    if command -v rsync >/dev/null 2>&1; then
+      rsync -a --delete "$OBELISK_ROOT.prev/" "$OBELISK_ROOT/" || log "WARNING: could not restore $OBELISK_ROOT.prev"
+    else
+      rm -rf "$OBELISK_ROOT" && cp -a "$OBELISK_ROOT.prev" "$OBELISK_ROOT" || log "WARNING: could not restore $OBELISK_ROOT.prev"
+    fi
   fi
   exit "$rc"
 }
