@@ -129,6 +129,31 @@ service_enable_start() {
   fi
 }
 
+service_restart() {
+  local svc="$1"
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl restart "$svc"
+  elif command -v rc-service >/dev/null 2>&1; then
+    rc-service "$svc" restart
+  elif command -v service >/dev/null 2>&1; then
+    service "$svc" restart
+  else
+    log "WARNING: no init manager found; restart $svc manually"
+    return 1
+  fi
+}
+
+service_status() {
+  local svc="$1"
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --no-pager status "$svc" 2>&1 | tail -n 15 || true
+  elif command -v rc-service >/dev/null 2>&1; then
+    rc-service "$svc" status 2>&1 | tail -n 15 || true
+  elif command -v service >/dev/null 2>&1; then
+    service "$svc" status 2>&1 | tail -n 15 || true
+  fi
+}
+
 ensure_basic_deps() {
   local missing=()
   local cmd
@@ -204,13 +229,17 @@ ensure_docker() {
           ;;
       esac
     fi
-    if ! command -v docker >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
-      log "distro package unavailable; installing Docker via https://get.docker.com"
-      curl -fsSL https://get.docker.com | sh
+    if ! command -v docker >/dev/null 2>&1; then
+      if [[ "${OBELISK_ALLOW_GET_DOCKER_SCRIPT:-false}" == "true" ]] && command -v curl >/dev/null 2>&1; then
+        log "OBELISK_ALLOW_GET_DOCKER_SCRIPT=true; installing Docker via https://get.docker.com"
+        curl -fsSL https://get.docker.com | sh
+      else
+        die "docker CLI missing after install; install Docker Engine from https://docs.docker.com/engine/install/ (or re-run with OBELISK_ALLOW_GET_DOCKER_SCRIPT=true)"
+      fi
     fi
     command -v docker >/dev/null 2>&1 || die "docker CLI missing after install"
   fi
-  service_enable_start docker >/dev/null 2>&1 || true
+  service_enable_start docker >/dev/null 2>&1 || service_restart docker >/dev/null 2>&1 || true
   local i
   for i in $(seq 1 30); do
     if docker info >/dev/null 2>&1 && [[ -S /var/run/docker.sock ]]; then
@@ -219,7 +248,10 @@ ensure_docker() {
     fi
     sleep 2
   done
-  die "Docker daemon is not running or /var/run/docker.sock is missing"
+  log "docker daemon status:"
+  service_status docker
+  [[ -S /var/run/docker.sock ]] || log "ERROR: /var/run/docker.sock does not exist (required by obelisk-controller)"
+  die "Docker daemon is not running or /var/run/docker.sock is missing. Check: journalctl -u docker -n 50"
 }
 
 ensure_go() {
