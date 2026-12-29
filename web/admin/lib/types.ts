@@ -994,6 +994,54 @@ export type VitalsSnapshot = {
   rows: VitalsRow[];
 };
 
+export type DiskUsageInfo = {
+  total_bytes: number;
+  used_bytes: number;
+  avail_bytes: number;
+};
+
+export type DiskCleanupCategory = {
+  id: string;
+  label: string;
+  description: string;
+  risk: "safe" | "review" | "protected";
+  default_selected: boolean;
+  available: boolean;
+  reason?: string;
+  bytes: number;
+  item_count?: number;
+};
+
+export type DiskScanResponse = {
+  scanned_at: string;
+  disk: DiskUsageInfo;
+  categories: DiskCleanupCategory[];
+};
+
+export type DiskCleanupCategoryResult = {
+  id: string;
+  label: string;
+  state: "pending" | "running" | "done" | "skipped" | "failed";
+  reclaimed_bytes: number;
+  message?: string;
+  duration_ms?: number;
+};
+
+export type DiskCleanupJobSnapshot = {
+  state: "idle" | "running" | "done" | "failed";
+  percent: number;
+  phase: string;
+  message: string;
+  current_category?: string;
+  started_at?: string;
+  finished_at?: string;
+  before_disk: DiskUsageInfo;
+  after_disk: DiskUsageInfo;
+  total_reclaimed_bytes: number;
+  results?: DiskCleanupCategoryResult[];
+  error?: string;
+};
+
 export type OverviewResponse = {
   generated_at: string;
   reconcileMode: string;
