@@ -23,18 +23,39 @@ type PruneReport struct {
 // It always protects each forest's ActiveBackupID, returns the object/manifest
 // keys of newly tombstoned nodes so the caller can delete them from remote storage.
 func PruneGFS(configPath string, slots obelisk.GFSSlots, dryRun bool) (PruneReport, error) {
+	return PruneGFSFor(configPath, "", "", func(_, _ string) obelisk.GFSSlots { return slots }, dryRun)
+}
+
+// PruneGFSFor applies Grandfather-Father-Son retention with a per-instance slot resolver.
+// When filterType and filterID are non-empty, only that instance's forest is evaluated.
+func PruneGFSFor(
+	configPath, filterType, filterID string,
+	resolveSlots func(serviceType, instanceID string) obelisk.GFSSlots,
+	dryRun bool,
+) (PruneReport, error) {
 	report := PruneReport{DryRun: dryRun}
+	if resolveSlots == nil {
+		resolveSlots = func(_, _ string) obelisk.GFSSlots {
+			return obelisk.GFSSlotsForPreset(obelisk.RetentionPresetStandard)
+		}
+	}
 	idx, err := Load(configPath)
 	if err != nil {
 		return report, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	changed := false
+	filterType = strings.TrimSpace(filterType)
+	filterID = strings.TrimSpace(filterID)
 
 	for key, f := range idx.Forests {
 		if len(f.Nodes) == 0 {
 			continue
 		}
+		if filterType != "" && filterID != "" && (f.ServiceType != filterType || f.InstanceID != filterID) {
+			continue
+		}
+		slots := resolveSlots(f.ServiceType, f.InstanceID)
 		type candidate struct {
 			id   string
 			node Node
@@ -61,7 +82,6 @@ func PruneGFS(configPath string, slots obelisk.GFSSlots, dryRun bool) (PruneRepo
 			return cands[i].ts.After(cands[j].ts)
 		})
 
-		kept := make(map[string]bool)
 		days := make(map[string]bool)
 		weeks := make(map[string]bool)
 		months := make(map[string]bool)
@@ -94,7 +114,6 @@ func PruneGFS(configPath string, slots obelisk.GFSSlots, dryRun bool) (PruneRepo
 				keep = true
 			}
 			if keep {
-				kept[c.id] = true
 				report.KeptIDs = append(report.KeptIDs, c.id)
 				continue
 			}

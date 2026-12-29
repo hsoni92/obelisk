@@ -86,3 +86,56 @@ func TestPruneGFSKeepsTiersAndProtectsActive(t *testing.T) {
 		t.Fatalf("expected %d swept keys, got obj=%d man=%d", len(applied.PrunedIDs), len(objKeys), len(manKeys))
 	}
 }
+
+func TestPruneGFSForScopesToTargetInstance(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "obelisk.yaml")
+
+	base := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	makeNodes := func(prefix string, count int) map[string]Node {
+		m := make(map[string]Node, count)
+		for i := 0; i < count; i++ {
+			id := fmt.Sprintf("%s-%02d", prefix, i)
+			m[id] = Node{
+				ID:        id,
+				CreatedAt: base.Add(-time.Duration(i) * 24 * time.Hour).Format(time.RFC3339),
+				ObjectKey: "data/" + prefix + "/" + id + ".dump",
+			}
+		}
+		return m
+	}
+
+	idx := Index{
+		Version: 1,
+		Forests: map[string]Forest{
+			"postgres/light-db":    {ServiceType: "postgres", InstanceID: "light-db", Nodes: makeNodes("light", 10)},
+			"postgres/extended-db": {ServiceType: "postgres", InstanceID: "extended-db", Nodes: makeNodes("ext", 10)},
+		},
+	}
+	if err := Save(cfg, idx); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	report, err := PruneGFSFor(cfg, "postgres", "light-db", func(_, id string) obelisk.GFSSlots {
+		if id == "light-db" {
+			return obelisk.GFSSlots{Recent: 2}
+		}
+		return obelisk.GFSSlots{Recent: 100}
+	}, false)
+	if err != nil {
+		t.Fatalf("prune scoped: %v", err)
+	}
+	if len(report.PrunedIDs) != 8 {
+		t.Fatalf("expected 8 pruned from light-db, got %d (%v)", len(report.PrunedIDs), report.PrunedIDs)
+	}
+
+	reloaded, err := Load(cfg)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	for id, n := range reloaded.Forests["postgres/extended-db"].Nodes {
+		if n.Tombstone {
+			t.Fatalf("extended-db node %s must not be touched by scoped prune", id)
+		}
+	}
+}

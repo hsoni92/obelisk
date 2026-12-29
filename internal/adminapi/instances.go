@@ -372,6 +372,14 @@ func (s *Server) handlePatchInstance(w http.ResponseWriter, r *http.Request) {
 			if req.Backup.PolicyOverride.ReplicationFactor != nil {
 				po.ReplicationFactor = req.Backup.PolicyOverride.ReplicationFactor
 			}
+			if req.Backup.PolicyOverride.RetentionPreset != nil {
+				if !obelisk.IsValidRetentionPreset(*req.Backup.PolicyOverride.RetentionPreset) {
+					http.Error(w, "invalid retention_preset (expected light, standard, or extended)", http.StatusBadRequest)
+					return
+				}
+				preset := obelisk.NormalizeRetentionPreset(*req.Backup.PolicyOverride.RetentionPreset)
+				po.RetentionPreset = &preset
+			}
 			if req.Backup.PolicyOverride.DataRetentionDays != nil {
 				po.DataRetentionDays = req.Backup.PolicyOverride.DataRetentionDays
 			}
