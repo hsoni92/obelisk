@@ -93,6 +93,8 @@ export function DiskCleanupDialog({
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [polling, setPolling] = React.useState(false);
+  const [hideLastResults, setHideLastResults] = React.useState(false);
+  const scannedForOpenRef = React.useRef(false);
 
   const statusQuery = useGetDiskCleanupStatusQuery(undefined, {
     skip: !open,
@@ -112,16 +114,28 @@ export function DiskCleanupDialog({
     }
   }, [isRunning, polling]);
 
-  // Scan when dialog opens (if not actively running a cleanup).
+  // Refresh job status when dialog opens; wait for status before scanning so
+  // reopening during an active background cleanup doesn't trigger a needless scan.
   React.useEffect(() => {
-    if (!open) return;
-    setActionError(null);
-    void statusQuery.refetch();
-    if (!isRunning) {
-      void triggerScan();
+    if (!open) {
+      scannedForOpenRef.current = false;
+      return;
     }
+    setActionError(null);
+    setHideLastResults(false);
+    void statusQuery.refetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  React.useEffect(() => {
+    if (!open || scannedForOpenRef.current || statusQuery.isLoading || statusQuery.isFetching) {
+      return;
+    }
+    scannedForOpenRef.current = true;
+    if (statusQuery.data?.state !== "running") {
+      void triggerScan();
+    }
+  }, [open, statusQuery.isLoading, statusQuery.isFetching, statusQuery.data?.state, triggerScan]);
 
   // Pre-select default safe categories on fresh scan.
   React.useEffect(() => {
@@ -158,6 +172,7 @@ export function DiskCleanupDialog({
 
   const handleRun = async () => {
     setActionError(null);
+    setHideLastResults(false);
     const ids = Array.from(selected);
     if (ids.length === 0) return;
     try {
@@ -171,6 +186,7 @@ export function DiskCleanupDialog({
 
   const handleRescan = () => {
     setActionError(null);
+    setHideLastResults(true);
     void triggerScan();
   };
 
@@ -217,7 +233,7 @@ export function DiskCleanupDialog({
           )}
 
           {/* Running / completed async progress view */}
-          {job && (isRunning || (isDone && (job.results?.length ?? 0) > 0)) ? (
+          {job && (isRunning || (!hideLastResults && isDone && (job.results?.length ?? 0) > 0)) ? (
             <div className="space-y-3">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">

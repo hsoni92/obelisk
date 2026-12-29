@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -389,7 +388,7 @@ func scanDiskUsage(ctx context.Context) diskScanResponse {
 	cats = append(cats, diskCleanupCategory{
 		ID:              "docker_build_cache",
 		Label:           "Docker build cache",
-		Description:     "Stale BuildKit layers from previous local image builds.",
+		Description:     "Clears all BuildKit build cache layers from local image builds.",
 		Risk:            "safe",
 		DefaultSelected: dockerOK && buildCacheBytes > 0,
 		Available:       dockerOK,
@@ -662,7 +661,7 @@ func summarizeLines(out, fallback string) string {
 func trimErrMsg(out string, err error) string {
 	msg := lastNonEmptyLine(out, err.Error())
 	if len(msg) > 220 {
-		return filepath.Base(msg[:220])
+		return msg[:220] + "…"
 	}
 	return msg
 }
