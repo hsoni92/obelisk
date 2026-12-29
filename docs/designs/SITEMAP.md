@@ -29,3 +29,4 @@ Index of specification documents for obelisk. Add a row when a design is approve
 | [../concepts_brief.md](../concepts_brief.md) | Ideation | Peer gateway brainstorm brief (repo root) |
 | [release_pipeline_concepts_brief.md](./release_pipeline_concepts_brief.md) | RFC | PR-only `main`, CI-built multi-arch releases (`build-N`), download-only `obelisk update` |
 | [secrets_vault_concepts_brief.md](./secrets_vault_concepts_brief.md) | Ideation | Standalone vault: encrypted SQLite, `vault.snap.enc` in appliance repo, blueprint passphrase |
+| [security_hardening.md](./security_hardening.md) | Proposed | Optional native VPS security stack (CrowdSec, AIDE, Lynis, Trivy, UFW/nftables, updates) + `web/admin` Security page |

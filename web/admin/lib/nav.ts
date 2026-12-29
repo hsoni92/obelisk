@@ -9,6 +9,7 @@ export type NavId =
   | "exposure"
   | "model-gateway"
   | "connectivity"
+  | "security"
   | "logs"
   | "platform";
 
@@ -23,6 +24,7 @@ export const NAV_ROUTES: Record<NavId, string> = {
   exposure: "/exposure",
   "model-gateway": "/model-gateway",
   connectivity: "/connectivity",
+  security: "/security",
   logs: "/logs",
   platform: "/platform",
 };
@@ -78,6 +80,11 @@ export const PAGE_TITLES: Record<
   connectivity: {
     title: "Connectivity",
     subtitle: "Gateway role and peer tunnels.",
+  },
+  security: {
+    title: "Security",
+    subtitle:
+      "Lightweight host hardening: CrowdSec IPS, AIDE integrity, Lynis audits, Trivy images, firewall, and updates.",
   },
   logs: {
     title: "Logs",

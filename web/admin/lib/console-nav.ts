@@ -11,6 +11,7 @@ import {
   ScrollText,
   Settings,
   Share2,
+  ShieldCheck,
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
@@ -63,6 +64,7 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
     label: "Operations",
     items: [
       { id: "dr", label: "Disaster Recovery", icon: HardDriveDownload, group: "operations" },
+      { id: "security", label: "Security", icon: ShieldCheck, group: "operations" },
       { id: "logs", label: "Logs", icon: ScrollText, group: "operations" },
       { id: "platform", label: "Platform", icon: Settings, group: "operations" },
     ],
