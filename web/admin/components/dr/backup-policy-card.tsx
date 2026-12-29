@@ -106,21 +106,6 @@ export function BackupPolicyCard({ config, busy, onSave }: Props) {
           Cron expression is invalid — fix the schedule below.
         </p>
       ) : null}
-      <p className="text-metadata text-muted-foreground">
-        Machine bucket <span className="font-mono">{config.machine_id}</span> —
-        data backups for{" "}
-        <span className="font-mono">
-          {(config.scope?.data_service_types ?? [
-            "postgres",
-            "mysql",
-            "mongodb",
-            "rustfs",
-            "qdrant",
-          ]).join(", ")}
-        </span>{" "}
-        only (not Redis). Defaults for every instance — override per service
-        under Services → Configure.
-      </p>
       <div className="space-y-2">
         <Label>Checkpoint retention (GFS)</Label>
         <RetentionPresetPicker

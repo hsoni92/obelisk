@@ -5,10 +5,35 @@ import (
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
+// RunProgress reports live progress for a running backup job.
+type RunProgress struct {
+	Percent int    `json:"percent"`
+	Phase   string `json:"phase"`
+	Message string `json:"message"`
+}
+
 // Runner orchestrates control-plane and data-plane backups to S3-compatible storage.
 type Runner struct {
 	ConfigPath     string
 	InstanceStates map[string]string
+	ProgressFn     func(RunProgress)
+}
+
+func (r *Runner) reportProgress(percent int, phase, message string) {
+	if r == nil || r.ProgressFn == nil {
+		return
+	}
+	if percent < 0 {
+		percent = 0
+	}
+	if percent > 100 {
+		percent = 100
+	}
+	r.ProgressFn(RunProgress{
+		Percent: percent,
+		Phase:   phase,
+		Message: message,
+	})
 }
 
 func (r *Runner) loadSpec() (obelisk.Spec, string, error) {
