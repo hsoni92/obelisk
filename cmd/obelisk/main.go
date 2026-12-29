@@ -47,6 +47,8 @@ func main() {
 		cmdUpdate(os.Args[2:])
 	case "cleanup":
 		cmdCleanup(os.Args[2:])
+	case "security":
+		cmdSecurity(os.Args[2:])
 	case "start":
 		cmdStart(os.Args[2:])
 	case "stop":
