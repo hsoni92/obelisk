@@ -14,11 +14,13 @@ import (
 )
 
 type backupPolicyView struct {
-	Schedule          string `json:"schedule"`
-	ReplicationFactor int    `json:"replication_factor"`
-	DataRetentionDays int    `json:"data_retention_days"`
-	ConfigKeepCount   int    `json:"config_keep_count"`
-	IncludeConfig     bool   `json:"include_config"`
+	Schedule          string           `json:"schedule"`
+	ReplicationFactor int              `json:"replication_factor"`
+	RetentionPreset   string           `json:"retention_preset"`
+	RetentionSlots    obelisk.GFSSlots `json:"retention_slots"`
+	DataRetentionDays int              `json:"data_retention_days"`
+	ConfigKeepCount   int              `json:"config_keep_count"`
+	IncludeConfig     bool             `json:"include_config"`
 }
 
 type backupDestinationView struct {
@@ -67,6 +69,7 @@ type backupConfigResponse struct {
 type patchBackupPolicyRequest struct {
 	Schedule          *string `json:"schedule,omitempty"`
 	ReplicationFactor *int    `json:"replication_factor,omitempty"`
+	RetentionPreset   *string `json:"retention_preset,omitempty"`
 	DataRetentionDays *int    `json:"data_retention_days,omitempty"`
 	ConfigKeepCount   *int    `json:"config_keep_count,omitempty"`
 	IncludeConfig     *bool   `json:"include_config,omitempty"`
@@ -183,6 +186,8 @@ func (s *Server) buildBackupConfig(cfg string, spec obelisk.Spec) backupConfigRe
 		Policy: backupPolicyView{
 			Schedule:          policy.Schedule,
 			ReplicationFactor: policy.ReplicationFactor,
+			RetentionPreset:   obelisk.NormalizeRetentionPreset(policy.RetentionPreset),
+			RetentionSlots:    obelisk.GFSSlotsForPreset(policy.RetentionPreset),
 			DataRetentionDays: policy.DataRetentionDays,
 			ConfigKeepCount:   policy.ConfigKeepCount,
 			IncludeConfig:     inc,
@@ -277,6 +282,13 @@ func (s *Server) handlePatchBackupPolicy(w http.ResponseWriter, r *http.Request)
 	}
 	if req.ReplicationFactor != nil {
 		p.ReplicationFactor = *req.ReplicationFactor
+	}
+	if req.RetentionPreset != nil {
+		if !obelisk.IsValidRetentionPreset(*req.RetentionPreset) {
+			http.Error(w, "invalid retention_preset (expected light, standard, or extended)", http.StatusBadRequest)
+			return
+		}
+		p.RetentionPreset = obelisk.NormalizeRetentionPreset(*req.RetentionPreset)
 	}
 	if req.DataRetentionDays != nil {
 		p.DataRetentionDays = *req.DataRetentionDays

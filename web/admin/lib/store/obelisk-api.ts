@@ -105,6 +105,7 @@ export const obeliskApi = createApi({
       {
         schedule?: string;
         replication_factor?: number;
+        retention_preset?: "light" | "standard" | "extended";
         data_retention_days?: number;
         config_keep_count?: number;
         include_config?: boolean;

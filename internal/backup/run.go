@@ -219,17 +219,37 @@ func (r *Runner) runScoped(ctx context.Context, filter InstanceFilter, trigger s
 		out.RegisteredBackups = append(out.RegisteredBackups, a.plannedNode.ID)
 	}
 	if len(artifacts) > 0 {
-		retDays := policy.DataRetentionDays
-		if filter.active() {
+		resolveSlots := func(serviceType, instanceID string) obelisk.GFSSlots {
 			for _, inst := range spec.Instances {
-				if inst.Type == filter.ServiceType && inst.ID == filter.InstanceID {
+				if inst.Type == serviceType && inst.ID == instanceID {
 					view, _ := obelisk.ResolvedInstanceBackupPolicy(inst, spec.Backup.Policy)
-					retDays = view.DataRetentionDays
-					break
+					return obelisk.GFSSlotsForPreset(view.RetentionPreset)
+				}
+			}
+			return obelisk.GFSSlotsForPreset(policy.RetentionPreset)
+		}
+		var filterType, filterID string
+		if filter.active() {
+			filterType = filter.ServiceType
+			filterID = filter.InstanceID
+		}
+		report, err := lineage.PruneGFSFor(cfg, filterType, filterID, resolveSlots, false)
+		if err != nil {
+			out.Errors = append(out.Errors, fmt.Sprintf("retention prune: %v", err))
+		} else {
+			keys := append([]string(nil), report.ObjectKeys...)
+			keys = append(keys, report.ManifestKeys...)
+			// Also sweep already-tombstoned keys from prior runs.
+			if sweptObj, sweptMan, sweepErr := lineage.SweepTombstonedKeys(cfg); sweepErr == nil {
+				keys = append(keys, sweptObj...)
+				keys = append(keys, sweptMan...)
+			}
+			if len(keys) > 0 {
+				if delErr := DeleteObjectsAllDestinations(ctx, cfg, spec, keys); delErr != nil {
+					out.Errors = append(out.Errors, fmt.Sprintf("retention delete: %v", delErr))
 				}
 			}
 		}
-		_, _ = lineage.PruneRetention(cfg, retDays, false)
 	}
 
 	keys := make([]string, 0, len(backedUp))

@@ -14,6 +14,10 @@ import {
   parseReplicationFactor,
   ReplicationFactorSelect,
 } from "@/components/backup/replication-factor-select";
+import {
+  normalizeRetentionPreset,
+  type RetentionPresetId,
+} from "@/components/backup/retention-preset-picker";
 import { Field } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select";
@@ -51,6 +55,7 @@ export type ConfigureInstanceSave = {
     policy_override?: {
       schedule?: string;
       replication_factor?: number;
+      retention_preset?: RetentionPresetId;
       data_retention_days?: number;
     };
     clear_policy_override?: boolean;
@@ -97,6 +102,11 @@ export function ConfigureInstanceDialog({
         1,
     ),
   );
+  const [retentionPreset, setRetentionPreset] = useState<RetentionPresetId>(
+    normalizeRetentionPreset(
+      effective?.retention_preset ?? globalBackup?.policy.retention_preset,
+    ),
+  );
   const [retention, setRetention] = useState(
     String(
       effective?.data_retention_days ??
@@ -139,10 +149,16 @@ export function ConfigureInstanceDialog({
     const scheduleOverride =
       !!g && !!pol && pol.schedule !== g.schedule;
     const retentionOverride =
-      !!g && !!pol && pol.data_retention_days !== g.data_retention_days;
+      !!g &&
+      !!pol &&
+      normalizeRetentionPreset(pol.retention_preset) !==
+        normalizeRetentionPreset(g.retention_preset);
     setCustomPolicy(scheduleOverride || retentionOverride);
     setSchedule(pol?.schedule ?? g?.schedule ?? "0 3 * * *");
     setRf(String(pol?.replication_factor ?? g?.replication_factor ?? 1));
+    setRetentionPreset(
+      normalizeRetentionPreset(pol?.retention_preset ?? g?.retention_preset),
+    );
     setRetention(
       String(pol?.data_retention_days ?? g?.data_retention_days ?? 14),
     );
@@ -188,6 +204,9 @@ export function ConfigureInstanceDialog({
       const g = globalBackup?.policy;
       const globalRf = g?.replication_factor ?? 1;
       const globalSchedule = g?.schedule ?? "0 3 * * *";
+      const globalRetentionPreset = normalizeRetentionPreset(
+        g?.retention_preset,
+      );
       const globalRetention = g?.data_retention_days ?? 14;
       const destCount = globalBackup?.enabled_destination_count ?? 0;
       const instanceRf = parseReplicationFactor(rf, destCount);
@@ -205,6 +224,9 @@ export function ConfigureInstanceDialog({
         const sched = resolvedSchedule || globalSchedule;
         if (sched !== globalSchedule) {
           policyOverride.schedule = sched;
+        }
+        if (retentionPreset !== globalRetentionPreset) {
+          policyOverride.retention_preset = retentionPreset;
         }
         if (instanceRetention !== globalRetention) {
           policyOverride.data_retention_days = instanceRetention;
@@ -702,12 +724,30 @@ export function ConfigureInstanceDialog({
                           />
                         )}
                       </div>
-                      <Field
-                        label="Data retention (days)"
-                        value={retention}
-                        onChange={(e) => setRetention(e.target.value)}
-                        inputMode="numeric"
-                      />
+                      <div>
+                        <Label htmlFor={`inst-retention-${instance.id}`}>
+                          Retention preset (GFS)
+                        </Label>
+                        <SelectField
+                          id={`inst-retention-${instance.id}`}
+                          className="mt-1.5"
+                          value={retentionPreset}
+                          onValueChange={(v) =>
+                            setRetentionPreset(normalizeRetentionPreset(v))
+                          }
+                          options={[
+                            { value: "light", label: "Light (~7 checkpoints)" },
+                            {
+                              value: "standard",
+                              label: "Standard (~15 checkpoints)",
+                            },
+                            {
+                              value: "extended",
+                              label: "Extended (~32 checkpoints)",
+                            },
+                          ]}
+                        />
+                      </div>
                     </div>
                   )}
                 </>
