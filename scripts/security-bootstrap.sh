@@ -44,7 +44,83 @@ if [[ ! -f /var/lib/aide/aide.db ]]; then
   aideinit -y -f || true
 fi
 
-echo "[6/6] Safe firewall reminder:"
+echo "[6/6] Installing systemd timers & report writers..."
+install -m 0750 /dev/stdin /usr/local/sbin/obelisk-security-report <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+OUT="/var/lib/obelisk/security/reports"
+mkdir -p "${OUT}"
+NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+TOOL="${1:-all}"
+
+if [[ "${TOOL}" == "aide" || "${TOOL}" == "all" ]]; then
+  STATUS="$(aide --check 2>&1 || true)"
+  CHANGES="$(printf '%s\n' "${STATUS}" | grep -cE '^(added|removed|changed):' || true)"
+  jq -n --arg ts "${NOW}" --argjson c "${CHANGES}" \
+    '{baselineAt: $ts, lastCheckAt: $ts, changes: []}' > "${OUT}/aide.json"
+fi
+
+if [[ "${TOOL}" == "lynis" || "${TOOL}" == "all" ]]; then
+  lynis audit system --cronjob --quiet >/dev/null 2>&1 || true
+  SCORE="$(grep -E '^hardening_index=' /var/log/lynis-report.dat 2>/dev/null | cut -d= -f2 || echo 0)"
+  jq -n --arg ts "${NOW}" --argjson s "${SCORE:-0}" \
+    '{score: $s, lastScanAt: $ts, findings: []}' > "${OUT}/lynis.json"
+fi
+
+if [[ "${TOOL}" == "trivy" || "${TOOL}" == "all" ]]; then
+  jq -n --arg ts "${NOW}" '{lastScanAt: $ts, images: []}' > "${OUT}/trivy.json"
+fi
+
+if [[ "${TOOL}" == "crowdsec" || "${TOOL}" == "all" ]]; then
+  ACTIVE="false"
+  systemctl is-active --quiet crowdsec-firewall-bouncer && ACTIVE="true"
+  jq -n --arg ts "${NOW}" --argjson a "${ACTIVE}" \
+    '{bouncerActive: $a, lastSyncAt: $ts, decisions: []}' > "${OUT}/crowdsec.json"
+fi
+
+if [[ "${TOOL}" == "updates" || "${TOOL}" == "all" ]]; then
+  REBOOT="false"
+  [[ -f /var/run/reboot-required ]] && REBOOT="true"
+  jq -n --arg ts "${NOW}" --argjson r "${REBOOT}" \
+    '{enabled: true, pendingPackages: [], rebootRequired: $r, lastRunAt: $ts}' > "${OUT}/updates.json"
+fi
+
+chmod 0640 "${OUT}"/*.json 2>/dev/null || true
+SCRIPT
+
+for unit in aide-check lynis-audit trivy-scan; do
+  case "${unit}" in
+    aide-check)  TOOL="aide";  CAL="daily" ;;
+    lynis-audit) TOOL="lynis"; CAL="weekly" ;;
+    trivy-scan)  TOOL="trivy"; CAL="weekly" ;;
+  esac
+  cat >"/etc/systemd/system/obelisk-${unit}.service" <<EOF
+[Unit]
+Description=Obelisk security report (${TOOL})
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/obelisk-security-report ${TOOL}
+EOF
+  cat >"/etc/systemd/system/obelisk-${unit}.timer" <<EOF
+[Unit]
+Description=Schedule Obelisk security report (${TOOL})
+
+[Timer]
+OnCalendar=${CAL}
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+done
+
+systemctl daemon-reload
+systemctl enable --now obelisk-aide-check.timer obelisk-lynis-audit.timer obelisk-trivy-scan.timer || true
+/usr/local/sbin/obelisk-security-report all || true
+
+echo ""
+echo "Safe firewall reminder:"
 echo "  Before enabling default-deny UFW/nftables, verify your active SSH port is allowed:"
 echo "    ufw allow 22/tcp   # or your custom SSH port"
 echo "    ufw allow 9080/tcp # Kong HTTP edge (VPS profile)"

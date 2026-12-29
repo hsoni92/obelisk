@@ -558,6 +558,8 @@ export function SecurityView() {
                               variant="outline"
                               size="sm"
                               className="h-7 text-xs"
+                              disabled={!overview?.helperConnected}
+                              title={!overview?.helperConnected ? "Host helper (obelisk-securityd) is not connected" : undefined}
                               onClick={() => setUnbanTarget(d.ip)}
                             >
                               <Trash2 className="mr-1 h-3 w-3" /> Unban
@@ -586,12 +588,20 @@ export function SecurityView() {
                 </CardDescription>
               </div>
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => void triggerScan("aide")}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!overview?.helperConnected}
+                  title={!overview?.helperConnected ? "Host helper (obelisk-securityd) is not connected" : undefined}
+                  onClick={() => void triggerScan("aide")}
+                >
                   Run check
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
+                  disabled={!overview?.helperConnected}
+                  title={!overview?.helperConnected ? "Host helper (obelisk-securityd) is not connected" : undefined}
                   onClick={() => setBaselineConfirmOpen(true)}
                 >
                   Accept baseline
@@ -625,7 +635,13 @@ export function SecurityView() {
                   {overview?.lynis.installed ? `${overview.lynis.score}/100` : "—"}
                 </CardDescription>
               </div>
-              <Button variant="outline" size="sm" onClick={() => void triggerScan("lynis")}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!overview?.helperConnected}
+                title={!overview?.helperConnected ? "Host helper (obelisk-securityd) is not connected" : undefined}
+                onClick={() => void triggerScan("lynis")}
+              >
                 Run audit
               </Button>
             </CardHeader>
@@ -674,7 +690,13 @@ export function SecurityView() {
                     <SelectItem value="critical">Critical only</SelectItem>
                   </SelectContent>
                 </Select>
-                <Button variant="outline" size="sm" onClick={() => void triggerScan("trivy")}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!overview?.helperConnected}
+                  title={!overview?.helperConnected ? "Host helper (obelisk-securityd) is not connected" : undefined}
+                  onClick={() => void triggerScan("trivy")}
+                >
                   Scan now
                 </Button>
               </div>

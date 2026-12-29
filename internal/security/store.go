@@ -253,13 +253,33 @@ func (s *Store) SaveExternalScan(rec ExternalScanRecord) (ExternalScanRecord, er
 
 // Overview aggregates all reports and computes actionable attention items.
 func (s *Store) Overview(profile, role string) (OverviewResponse, error) {
-	cs, _ := s.CrowdSec()
-	aide, _ := s.AIDE()
-	lynis, _ := s.Lynis()
-	trivy, _ := s.Trivy()
-	fw, _ := s.Firewall(profile, role)
-	upd, _ := s.Updates()
-	ext, _ := s.ListExternalScans()
+	attention := []AttentionItem{}
+	recordErr := func(source string, err error) {
+		if err != nil {
+			attention = append(attention, AttentionItem{
+				ID:       source + "-parse-error",
+				Severity: "warning",
+				Source:   source,
+				Title:    fmt.Sprintf("Could not read %s report", source),
+				Detail:   err.Error(),
+			})
+		}
+	}
+
+	cs, err := s.CrowdSec()
+	recordErr("crowdsec", err)
+	aide, err := s.AIDE()
+	recordErr("aide", err)
+	lynis, err := s.Lynis()
+	recordErr("lynis", err)
+	trivy, err := s.Trivy()
+	recordErr("trivy", err)
+	fw, err := s.Firewall(profile, role)
+	recordErr("firewall", err)
+	upd, err := s.Updates()
+	recordErr("updates", err)
+	ext, err := s.ListExternalScans()
+	recordErr("external", err)
 
 	enabled := cs.Installed || aide.Installed || lynis.Installed || trivy.Installed || fw.Installed || upd.Installed
 
@@ -277,8 +297,6 @@ func (s *Store) Overview(profile, role string) (OverviewResponse, error) {
 			unexpected++
 		}
 	}
-
-	attention := []AttentionItem{}
 	if unexpected > 0 {
 		attention = append(attention, AttentionItem{
 			ID:       "fw-unexpected",
