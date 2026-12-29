@@ -156,7 +156,14 @@ func (r *Runner) runScoped(ctx context.Context, filter InstanceFilter, trigger s
 
 	backedUp := map[string]bool{}
 	enabledDests := obelisk.EnabledBackupDestinations(spec)
-	totalUploads := len(enabledDests) * len(artifacts)
+	targetDests := rf
+	if targetDests < 1 {
+		targetDests = 1
+	}
+	if len(enabledDests) > 0 && targetDests > len(enabledDests) {
+		targetDests = len(enabledDests)
+	}
+	totalUploads := targetDests * len(artifacts)
 	uploadedCount := 0
 	for destIdx, d := range enabledDests {
 		destLabel := d.Label

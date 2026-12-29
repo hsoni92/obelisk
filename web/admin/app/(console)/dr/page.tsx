@@ -34,6 +34,7 @@ export default function DRPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [polling, setPolling] = useState(false);
   const lastNotifiedFinishRef = useRef<string | null>(null);
+  const wasRunningRef = useRef(false);
 
   const {
     data: status,
@@ -54,10 +55,18 @@ export default function DRPage() {
 
   useEffect(() => {
     if (runJob?.state === "running") {
+      wasRunningRef.current = true;
       setPolling(true);
       return;
     }
     setPolling(false);
+    if (!wasRunningRef.current) {
+      if (runJob?.finished_at) {
+        lastNotifiedFinishRef.current = runJob.finished_at;
+      }
+      return;
+    }
+    wasRunningRef.current = false;
     if (
       runJob?.finished_at &&
       runJob.finished_at !== lastNotifiedFinishRef.current
