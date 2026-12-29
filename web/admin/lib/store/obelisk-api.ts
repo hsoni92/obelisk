@@ -5,6 +5,8 @@ import type {
   BlueprintStatus,
   GitHubHealth,
   SystemHealthReport,
+  DiskScanResponse,
+  DiskCleanupJobSnapshot,
   ConnectionsResponse,
   DiagnosticsRunResponse,
   CreateInstanceResponse,
@@ -1111,6 +1113,23 @@ export const obeliskApi = createApi({
     getSystemHealth: builder.query<SystemHealthReport, { fresh?: boolean } | void>({
       query: (arg) => (arg && arg.fresh ? "/system/health?fresh=1" : "/system/health"),
     }),
+    getDiskScan: builder.query<DiskScanResponse, void>({
+      query: () => "/system/disk/scan",
+    }),
+    getDiskCleanupStatus: builder.query<DiskCleanupJobSnapshot, void>({
+      query: () => "/system/disk/cleanup/status",
+    }),
+    startDiskCleanup: builder.mutation<
+      DiskCleanupJobSnapshot,
+      { categories: string[]; journal_keep_mb?: number }
+    >({
+      query: (body) => ({
+        url: "/system/disk/cleanup",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Overview"],
+    }),
     getBlueprintGitHubConfig: builder.query<{ client_configured: boolean; scope: string }, void>({
       query: () => "/blueprint/github/config",
     }),
@@ -1341,6 +1360,9 @@ export const {
   usePatchMCPAccessKeyMutation,
   useGetBlueprintStatusQuery,
   useGetSystemHealthQuery,
+  useLazyGetDiskScanQuery,
+  useGetDiskCleanupStatusQuery,
+  useStartDiskCleanupMutation,
   useLazyGetSystemHealthQuery,
   useGetBlueprintGitHubConfigQuery,
   useAuthorizeGitHubMutation,

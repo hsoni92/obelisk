@@ -22,10 +22,12 @@ import {
   ListTree,
   MemoryStick,
   Search,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import * as React from "react";
 import { Card, CardHeading } from "@/components/ui/card";
+import { DiskCleanupDialog } from "./disk-cleanup-dialog";
 import { type ChartConfig, ChartContainer } from "@/components/ui/chart";
 import { formatBytes } from "@/lib/format-bytes";
 import type { VitalsMeter, VitalsRow, VitalsSnapshot } from "@/lib/types";
@@ -81,48 +83,64 @@ function VitalsMeta({
 }
 
 function MachineTotals({ vitals }: { vitals: VitalsSnapshot }) {
+  const [cleanupOpen, setCleanupOpen] = React.useState(false);
   const m = vitals.machine;
   const sampled =
     Boolean(vitals.collected_at) &&
     !vitals.collecting &&
   (m.memory_total_bytes > 0 || m.cpu_percent > 0 || m.disk_total_bytes > 0);
   return (
-    <div className="grid divide-y divide-border/60 md:grid-cols-3 md:divide-x md:divide-y-0">
-      <MachineMeter
-        label="Memory"
-        icon={MemoryStick}
-        id="mem"
-        meter={{
-          percent: pct(m.memory_used_bytes, m.memory_total_bytes),
-          used_bytes: m.memory_used_bytes,
-          total_bytes: m.memory_total_bytes,
-          known: sampled && m.memory_total_bytes > 0,
-          series: vitals.machine.memory_series,
-        }}
-      />
-      <MachineMeter
-        label="CPU"
-        icon={Cpu}
-        id="cpu"
-        meter={{
-          percent: m.cpu_percent,
-          known: sampled,
-          series: vitals.machine.cpu_series,
-        }}
-      />
-      <MachineMeter
-        label="Disk (est.)"
-        icon={HardDrive}
-        id="disk"
-        meter={{
-          percent: pct(m.disk_used_bytes, m.disk_total_bytes),
-          used_bytes: m.disk_used_bytes,
-          total_bytes: m.disk_total_bytes,
-          known: sampled && m.disk_total_bytes > 0,
-          series: vitals.machine.disk_series,
-        }}
-      />
-    </div>
+    <>
+      <div className="grid divide-y divide-border/60 md:grid-cols-3 md:divide-x md:divide-y-0">
+        <MachineMeter
+          label="Memory"
+          icon={MemoryStick}
+          id="mem"
+          meter={{
+            percent: pct(m.memory_used_bytes, m.memory_total_bytes),
+            used_bytes: m.memory_used_bytes,
+            total_bytes: m.memory_total_bytes,
+            known: sampled && m.memory_total_bytes > 0,
+            series: vitals.machine.memory_series,
+          }}
+        />
+        <MachineMeter
+          label="CPU"
+          icon={Cpu}
+          id="cpu"
+          meter={{
+            percent: m.cpu_percent,
+            known: sampled,
+            series: vitals.machine.cpu_series,
+          }}
+        />
+        <MachineMeter
+          label="Disk (est.)"
+          icon={HardDrive}
+          id="disk"
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 gap-1 px-2 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+              onClick={() => setCleanupOpen(true)}
+            >
+              <Sparkles className="size-3" aria-hidden />
+              Clean up
+            </Button>
+          }
+          meter={{
+            percent: pct(m.disk_used_bytes, m.disk_total_bytes),
+            used_bytes: m.disk_used_bytes,
+            total_bytes: m.disk_total_bytes,
+            known: sampled && m.disk_total_bytes > 0,
+            series: vitals.machine.disk_series,
+          }}
+        />
+      </div>
+      <DiskCleanupDialog open={cleanupOpen} onOpenChange={setCleanupOpen} />
+    </>
   );
 }
 
@@ -138,11 +156,13 @@ function MachineMeter({
   label,
   icon: Icon,
   meter,
+  action,
 }: {
   id: string;
   label: string;
   icon: LucideIcon;
   meter: VitalsMeter & { series?: { at: string; percent: number }[] };
+  action?: React.ReactNode;
 }) {
   const p = meter.known ? clampPct(meter.percent) : 0;
   const hot = p >= 85;
@@ -183,20 +203,23 @@ function MachineMeter({
           <Icon className="size-3.5" aria-hidden />
           {label}
         </p>
-        {meter.known && (
-          <span
-            className={cn(
-              "inline-flex items-center text-[11.5px] font-medium leading-none tabular-nums",
-              hot
-                ? "rounded-full bg-destructive-tint px-2 py-1 text-destructive"
-                : warm
-                  ? "rounded-full bg-warning-tint px-2 py-1 text-warning"
-                  : "text-muted-foreground",
-            )}
-          >
-            {Math.round(meter.percent)}%
-          </span>
-        )}
+        <div className="flex items-center gap-1.5">
+          {action}
+          {meter.known && (
+            <span
+              className={cn(
+                "inline-flex items-center text-[11.5px] font-medium leading-none tabular-nums",
+                hot
+                  ? "rounded-full bg-destructive-tint px-2 py-1 text-destructive"
+                  : warm
+                    ? "rounded-full bg-warning-tint px-2 py-1 text-warning"
+                    : "text-muted-foreground",
+              )}
+            >
+              {Math.round(meter.percent)}%
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="mt-2 flex items-baseline gap-1.5">
