@@ -10,6 +10,11 @@ services:
       - name: deployment-apps
         paths: ["/apps"]
         strip_path: false
+      - name: deployment-apps-subdomain
+        hosts: ["*.sslip.io"]
+        paths: ["/"]
+        strip_path: false
+        preserve_host: true
       - name: project-discovery
         paths: ["/discover"]
         strip_path: false

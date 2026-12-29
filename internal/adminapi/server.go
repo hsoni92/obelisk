@@ -225,7 +225,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/vault/projects/{project}/token/regenerate", s.handleVaultRegenerateToken)
 	mux.HandleFunc("POST /api/v1/restore/chain", s.handleRestoreChain)
 	mux.HandleFunc("GET /api/v1/restore/chain", s.handleRestoreChainStatus)
-	return normalizeLegacyAPIPath(s.requireGitHub(mux))
+	return s.routeAppSubdomain(normalizeLegacyAPIPath(s.requireGitHub(mux)))
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
