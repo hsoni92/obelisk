@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Zap,
 } from "lucide-react";
 import { CopyButton } from "@/components/services/copy-button";
 import { Badge } from "@/components/ui/badge";
@@ -122,6 +123,7 @@ export function ApiDocsViewer({
   const [error, setError] = useState<string | null>(null);
   const [customPath, setCustomPath] = useState(deployment.openapi_path ?? "/openapi.json");
   const [savingPath, setSavingPath] = useState(false);
+  const [waking, setWaking] = useState(false);
 
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState<string>("all");
@@ -318,11 +320,50 @@ export function ApiDocsViewer({
     setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
   };
 
+  const wakeAndLoad = async () => {
+    setWaking(true);
+    try {
+      const res = await fetch(`/api/v1/deployments/${deployment.id}/wake${peerQuery(deployment)}`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.error("Failed to wake container", data.error ?? "Please try again.");
+        return;
+      }
+      toast.success("Container waking", "Loading API documentation…");
+      await loadSpec();
+    } finally {
+      setWaking(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 py-16 text-sm text-muted-foreground">
         <Loader2 className="size-5 animate-spin text-primary" />
         <p>Discovering OpenAPI specification…</p>
+      </div>
+    );
+  }
+
+  if (!spec && deployment.status === "hibernated") {
+    return (
+      <div className="space-y-4 rounded-2xl border border-dashed border-border bg-muted/20 p-6 text-center">
+        <div className="mx-auto flex size-10 items-center justify-center rounded-xl bg-muted">
+          <Zap className="size-5 text-muted-foreground" />
+        </div>
+        <div className="space-y-1">
+          <p className="text-sm font-medium">Container is hibernated</p>
+          <p className="mx-auto max-w-sm text-xs text-muted-foreground">
+            API documentation cannot be discovered while the container is frozen. Wake it up to load the live
+            OpenAPI specification.
+          </p>
+        </div>
+        <Button size="sm" onClick={wakeAndLoad} disabled={waking}>
+          {waking ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
+          {waking ? "Waking container…" : "Wake & load API docs"}
+        </Button>
       </div>
     );
   }
