@@ -9,7 +9,6 @@ import (
 
 	"github.com/hsoni92/obelisk/internal/backup"
 	"github.com/hsoni92/obelisk/internal/config"
-	"github.com/hsoni92/obelisk/internal/controller"
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
@@ -204,57 +203,21 @@ func (s *Server) handleBackupTest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, resp)
 }
 
-func (s *Server) handleBackupRun(w http.ResponseWriter, r *http.Request) {
-	cfg := config.EnsureReadablePath(s.ConfigPath)
-	spec, loadErr := config.Load(cfg)
-	if loadErr != nil {
-		http.Error(w, loadErr.Error(), http.StatusInternalServerError)
-		return
-	}
-	rec := controller.Reconciler{ConfigPath: cfg, HelmRoot: s.HelmRoot}
-	states := rec.ObserveServiceStates(r.Context(), spec)
-	runner := backup.Runner{ConfigPath: s.ConfigPath, InstanceStates: states}
-	ready, msg, err := runner.Ready()
+func (s *Server) handleBackupRun(w http.ResponseWriter, _ *http.Request) {
+	snap, started, err := s.startAsyncBackupRun()
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if !ready {
-		http.Error(w, fmt.Sprintf("backup not configured: %s", msg), http.StatusBadRequest)
-		return
-	}
-	out, err := runner.RunNow(r.Context())
-	if err != nil {
-		if out.UploadedDestinations > 0 {
-			msg := err.Error()
-			s.recordAudit("Backup", "degraded", msg)
-			writeJSON(w, map[string]any{
-				"status":     "degraded",
-				"message":    msg,
-				"uploads":    out.UploadedDestinations,
-				"object_key": out.ObjectKey,
-			})
-			return
-		}
-		s.recordAudit("Backup", "failed", err.Error())
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	summary := fmt.Sprintf(
-		"uploaded %d data object(s) to %d destination(s)",
-		len(out.DataObjects),
-		out.UploadedDestinations,
-	)
-	if len(out.DataSkipped) > 0 {
-		summary += fmt.Sprintf("; %d skipped", len(out.DataSkipped))
+	status := "started"
+	if !started {
+		status = "running"
 	}
-	s.recordAudit("Backup", "completed", summary)
-	writeJSON(w, map[string]any{
-		"status":       "ok",
-		"message":      summary,
-		"uploads":      out.UploadedDestinations,
-		"object_key":   out.ObjectKey,
-		"data_objects": out.DataObjects,
-		"data_skipped": out.DataSkipped,
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":  status,
+		"message": snap.Message,
+		"job":     snap,
 	})
 }

@@ -539,6 +539,24 @@ export const obeliskApi = createApi({
       }),
       invalidatesTags: ["Status", "BackupConfig", "BackupLineage", "BackupCatalog"],
     }),
+    getBackupRunStatus: builder.query<
+      {
+        state: "idle" | "running" | "done" | "failed";
+        percent: number;
+        phase: string;
+        message: string;
+        started_at?: string;
+        finished_at?: string;
+        uploads?: number;
+        data_objects?: string[];
+        data_skipped?: string[];
+        errors?: string[];
+        error?: string;
+      },
+      void
+    >({
+      query: () => "/backup/run/status",
+    }),
     getOpenRouterConfig: builder.query<OpenRouterConfigResponse, void>({
       query: () => "/openrouter/config",
       providesTags: ["OpenRouter"],
@@ -1288,6 +1306,7 @@ export const {
   usePatchBackupTargetMutation,
   useTestBackupRemoteMutation,
   useRunBackupMutation,
+  useGetBackupRunStatusQuery,
   useGetOpenRouterConfigQuery,
   useGetLLMMetricsQuery,
   useResetLLMCircuitMutation,

@@ -117,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/backup/destinations/test-all", s.handleTestAllBackupDestinations)
 	mux.HandleFunc("POST /api/v1/backup/test", s.handleBackupTest)
 	mux.HandleFunc("POST /api/v1/backup/run", s.handleBackupRun)
+	mux.HandleFunc("GET /api/v1/backup/run/status", s.handleGetBackupRunStatus)
 	mux.HandleFunc("POST /api/v1/backups/clone", s.handlePostCloneBackup)
 	mux.HandleFunc("GET /api/v1/backup/catalog", s.handleGetBackupCatalog)
 	mux.HandleFunc("POST /api/v1/backup/index/rebuild", s.handlePostBackupIndexRebuild)

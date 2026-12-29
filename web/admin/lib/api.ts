@@ -75,6 +75,7 @@ export {
   useRebuildBackupIndexMutation,
   useGetBackupCatalogQuery,
   useRunBackupMutation,
+  useGetBackupRunStatusQuery,
   useTestBackupRemoteMutation,
   useGetOpenRouterConfigQuery,
   useGetLLMMetricsQuery,

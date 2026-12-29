@@ -60,6 +60,7 @@ func (r *Runner) runScoped(ctx context.Context, filter InstanceFilter, trigger s
 	if err != nil {
 		return RunOutcome{}, err
 	}
+	r.reportProgress(5, "dumping", "Collecting database and volume dumps…")
 	var dumps []DataDump
 	if filter.active() {
 		dumps = CollectDataDumpsForInstance(ctx, spec, r.InstanceStates, filter.ServiceType, filter.InstanceID)
@@ -69,6 +70,7 @@ func (r *Runner) runScoped(ctx context.Context, filter InstanceFilter, trigger s
 			dumps = filterDumpsBySet(dumps, only)
 		}
 	}
+	r.reportProgress(25, "dumping", fmt.Sprintf("Collected %d dump(s)", len(dumps)))
 
 	rf := requiredReplication(spec, filter, dumps)
 	policy := obelisk.ResolvedBackupPolicy(spec)
@@ -153,7 +155,19 @@ func (r *Runner) runScoped(ctx context.Context, filter InstanceFilter, trigger s
 	defer cancel()
 
 	backedUp := map[string]bool{}
-	for _, d := range obelisk.EnabledBackupDestinations(spec) {
+	enabledDests := obelisk.EnabledBackupDestinations(spec)
+	totalUploads := len(enabledDests) * len(artifacts)
+	uploadedCount := 0
+	for destIdx, d := range enabledDests {
+		destLabel := d.Label
+		if destLabel == "" {
+			destLabel = d.ID
+		}
+		r.reportProgress(
+			30+int(float64(uploadedCount)/float64(maxInt(1, totalUploads))*50),
+			"uploading",
+			fmt.Sprintf("Preparing destination %d/%d (%s)…", destIdx+1, len(enabledDests), destLabel),
+		)
 		creds, ok, err := LoadDestinationCredentials(cfg, d.ID)
 		if err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", d.Label, err))
@@ -176,7 +190,13 @@ func (r *Runner) runScoped(ctx context.Context, filter InstanceFilter, trigger s
 			continue
 		}
 		var destErr error
-		for _, a := range artifacts {
+		for artIdx, a := range artifacts {
+			pct := 30 + int(float64(uploadedCount)/float64(maxInt(1, totalUploads))*50)
+			r.reportProgress(
+				pct,
+				"uploading",
+				fmt.Sprintf("Uploading %s (%d/%d) to %s…", a.inst, artIdx+1, len(artifacts), destLabel),
+			)
 			if err := PutObject(ctx, d.Endpoint, bucket, a.key, creds, a.body); err != nil {
 				destErr = err
 				break
@@ -188,6 +208,7 @@ func (r *Runner) runScoped(ctx context.Context, filter InstanceFilter, trigger s
 				}
 			}
 			backedUp[a.inst] = true
+			uploadedCount++
 		}
 		if destErr != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", d.Label, destErr))
@@ -212,6 +233,7 @@ func (r *Runner) runScoped(ctx context.Context, filter InstanceFilter, trigger s
 		)
 	}
 
+	r.reportProgress(82, "committing", fmt.Sprintf("Committing %d backup snapshot(s)…", len(artifacts)))
 	for _, a := range artifacts {
 		if err := lineage.CommitNode(cfg, a.serviceType, a.instanceID, a.plannedNode); err != nil {
 			return out, err
@@ -219,6 +241,7 @@ func (r *Runner) runScoped(ctx context.Context, filter InstanceFilter, trigger s
 		out.RegisteredBackups = append(out.RegisteredBackups, a.plannedNode.ID)
 	}
 	if len(artifacts) > 0 {
+		r.reportProgress(90, "pruning", "Applying GFS retention and cleaning up old objects…")
 		resolveSlots := func(serviceType, instanceID string) obelisk.GFSSlots {
 			for _, inst := range spec.Instances {
 				if inst.Type == serviceType && inst.ID == instanceID {
@@ -258,8 +281,16 @@ func (r *Runner) runScoped(ctx context.Context, filter InstanceFilter, trigger s
 	}
 	_ = UpdateInstanceBackups(cfg, keys)
 	_ = UpdateLastRun(cfg)
+	r.reportProgress(100, "done", fmt.Sprintf("Backup complete — %d object(s) across %d destination(s)", len(out.DataObjects), out.UploadedDestinations))
 
 	return out, nil
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 // requiredReplication is the minimum destination copy count for this run
