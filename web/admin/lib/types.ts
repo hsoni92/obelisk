@@ -1,6 +1,7 @@
 export type InstanceBackupPolicyView = {
   schedule: string;
   replication_factor: number;
+  retention_preset?: "light" | "standard" | "extended";
   data_retention_days: number;
   overridden: boolean;
 };
@@ -356,6 +357,13 @@ export type BackupConfigResponse = {
   policy: {
     schedule: string;
     replication_factor: number;
+    retention_preset?: "light" | "standard" | "extended";
+    retention_slots?: {
+      recent: number;
+      daily: number;
+      weekly: number;
+      monthly: number;
+    };
     data_retention_days: number;
     config_keep_count: number;
     include_config: boolean;

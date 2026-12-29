@@ -8,6 +8,11 @@ import {
   parseReplicationFactor,
   ReplicationFactorSelect,
 } from "@/components/backup/replication-factor-select";
+import {
+  normalizeRetentionPreset,
+  RetentionPresetPicker,
+  type RetentionPresetId,
+} from "@/components/backup/retention-preset-picker";
 import { Field } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select";
@@ -27,6 +32,7 @@ type Props = {
   onSave: (patch: {
     schedule?: string;
     replication_factor?: number;
+    retention_preset?: RetentionPresetId;
     data_retention_days?: number;
     config_keep_count?: number;
     include_config?: boolean;
@@ -37,7 +43,9 @@ export function BackupPolicyCard({ config, busy, onSave }: Props) {
   const p = config.policy;
   const [schedule, setSchedule] = useState(p.schedule);
   const [rf, setRf] = useState(String(p.replication_factor));
-  const [dataDays, setDataDays] = useState(String(p.data_retention_days));
+  const [retentionPreset, setRetentionPreset] = useState<RetentionPresetId>(
+    normalizeRetentionPreset(p.retention_preset),
+  );
   const [configKeep, setConfigKeep] = useState(String(p.config_keep_count));
   const [includeConfig, setIncludeConfig] = useState(p.include_config);
   const [customCron, setCustomCron] = useState(
@@ -59,7 +67,7 @@ export function BackupPolicyCard({ config, busy, onSave }: Props) {
         rf,
         config.enabled_destination_count,
       ),
-      data_retention_days: Math.max(1, parseInt(dataDays, 10) || 14),
+      retention_preset: retentionPreset,
       config_keep_count: Math.max(1, parseInt(configKeep, 10) || 30),
       include_config: includeConfig,
     });
@@ -113,7 +121,15 @@ export function BackupPolicyCard({ config, busy, onSave }: Props) {
         only (not Redis). Defaults for every instance — override per service
         under Services → Configure.
       </p>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="space-y-2">
+        <Label>Checkpoint retention (GFS)</Label>
+        <RetentionPresetPicker
+          value={retentionPreset}
+          onChange={setRetentionPreset}
+          disabled={busy}
+        />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div>
           <Label htmlFor="dr-schedule">Schedule</Label>
           <SelectField
@@ -143,12 +159,6 @@ export function BackupPolicyCard({ config, busy, onSave }: Props) {
           value={rf}
           onChange={setRf}
           maxCopies={config.enabled_destination_count}
-        />
-        <Field
-          label="Data retention (days)"
-          value={dataDays}
-          onChange={(e) => setDataDays(e.target.value)}
-          inputMode="numeric"
         />
         <Field
           label="Config snapshots to keep"

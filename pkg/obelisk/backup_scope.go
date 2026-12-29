@@ -12,6 +12,7 @@ var BackupDataServiceTypes = []string{"postgres", "mysql", "mongodb", "rustfs", 
 type InstanceBackupPolicyOverride struct {
 	Schedule          *string `yaml:"schedule,omitempty" json:"schedule,omitempty"`
 	ReplicationFactor *int    `yaml:"replication_factor,omitempty" json:"replication_factor,omitempty"`
+	RetentionPreset   *string `yaml:"retention_preset,omitempty" json:"retention_preset,omitempty"`
 	DataRetentionDays *int    `yaml:"data_retention_days,omitempty" json:"data_retention_days,omitempty"`
 }
 
@@ -25,6 +26,7 @@ type InstanceBackupSettings struct {
 type InstanceBackupPolicyView struct {
 	Schedule          string `json:"schedule"`
 	ReplicationFactor int    `json:"replication_factor"`
+	RetentionPreset   string `json:"retention_preset"`
 	DataRetentionDays int    `json:"data_retention_days"`
 	Overridden        bool   `json:"overridden"`
 }
@@ -86,6 +88,7 @@ func ResolvedInstanceBackupPolicy(inst ServiceInstance, global BackupPolicy) (In
 	view := InstanceBackupPolicyView{
 		Schedule:          g.Schedule,
 		ReplicationFactor: g.ReplicationFactor,
+		RetentionPreset:   NormalizeRetentionPreset(g.RetentionPreset),
 		DataRetentionDays: g.DataRetentionDays,
 	}
 	overridden := false
@@ -99,6 +102,10 @@ func ResolvedInstanceBackupPolicy(inst ServiceInstance, global BackupPolicy) (In
 	}
 	if po.ReplicationFactor != nil && *po.ReplicationFactor > 0 {
 		view.ReplicationFactor = *po.ReplicationFactor
+		overridden = true
+	}
+	if po.RetentionPreset != nil && strings.TrimSpace(*po.RetentionPreset) != "" {
+		view.RetentionPreset = NormalizeRetentionPreset(*po.RetentionPreset)
 		overridden = true
 	}
 	if po.DataRetentionDays != nil && *po.DataRetentionDays > 0 {

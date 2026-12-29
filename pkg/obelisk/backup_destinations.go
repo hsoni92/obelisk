@@ -9,6 +9,7 @@ import (
 type BackupPolicy struct {
 	Schedule          string `yaml:"schedule,omitempty" json:"schedule,omitempty"`
 	ReplicationFactor int    `yaml:"replication_factor,omitempty" json:"replication_factor,omitempty"`
+	RetentionPreset   string `yaml:"retention_preset,omitempty" json:"retention_preset,omitempty"`
 	DataRetentionDays int    `yaml:"data_retention_days,omitempty" json:"data_retention_days,omitempty"`
 	ConfigKeepCount   int    `yaml:"config_keep_count,omitempty" json:"config_keep_count,omitempty"`
 	IncludeConfig     *bool  `yaml:"include_config,omitempty" json:"include_config,omitempty"`
@@ -30,6 +31,7 @@ func DefaultBackupPolicy() BackupPolicy {
 	return BackupPolicy{
 		Schedule:          "0 3 * * *",
 		ReplicationFactor: 1,
+		RetentionPreset:   RetentionPresetStandard,
 		DataRetentionDays: 14,
 		ConfigKeepCount:   30,
 		IncludeConfig:     &inc,
@@ -45,6 +47,9 @@ func ResolvedBackupPolicy(s Spec) BackupPolicy {
 	}
 	if p.ReplicationFactor > 0 {
 		d.ReplicationFactor = p.ReplicationFactor
+	}
+	if strings.TrimSpace(p.RetentionPreset) != "" {
+		d.RetentionPreset = NormalizeRetentionPreset(p.RetentionPreset)
 	}
 	if p.DataRetentionDays > 0 {
 		d.DataRetentionDays = p.DataRetentionDays

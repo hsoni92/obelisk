@@ -219,17 +219,26 @@ func (r *Runner) runScoped(ctx context.Context, filter InstanceFilter, trigger s
 		out.RegisteredBackups = append(out.RegisteredBackups, a.plannedNode.ID)
 	}
 	if len(artifacts) > 0 {
-		retDays := policy.DataRetentionDays
+		preset := obelisk.NormalizeRetentionPreset(policy.RetentionPreset)
 		if filter.active() {
 			for _, inst := range spec.Instances {
 				if inst.Type == filter.ServiceType && inst.ID == filter.InstanceID {
 					view, _ := obelisk.ResolvedInstanceBackupPolicy(inst, spec.Backup.Policy)
-					retDays = view.DataRetentionDays
+					preset = obelisk.NormalizeRetentionPreset(view.RetentionPreset)
 					break
 				}
 			}
 		}
-		_, _ = lineage.PruneRetention(cfg, retDays, false)
+		report, err := lineage.PruneGFS(cfg, obelisk.GFSSlotsForPreset(preset), false)
+		if err == nil {
+			keys := append([]string(nil), report.ObjectKeys...)
+			keys = append(keys, report.ManifestKeys...)
+			if len(keys) > 0 {
+				if delErr := DeleteObjectsAllDestinations(ctx, cfg, spec, keys); delErr != nil {
+					out.Errors = append(out.Errors, fmt.Sprintf("retention delete: %v", delErr))
+				}
+			}
+		}
 	}
 
 	keys := make([]string, 0, len(backedUp))
