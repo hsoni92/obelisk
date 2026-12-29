@@ -14,7 +14,20 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PortMap } from "./port-map";
+import { PortMap, type PortDraft } from "./port-map";
+
+const PREFERRED_HTTP_PORTS = [80, 443, 8080, 8000, 3000, 4000, 5000, 8081, 8443];
+
+function sortExposedPorts(ports: number[]): number[] {
+  return [...new Set(ports)].sort((a, b) => {
+    const ai = PREFERRED_HTTP_PORTS.indexOf(a);
+    const bi = PREFERRED_HTTP_PORTS.indexOf(b);
+    if (ai !== -1 && bi !== -1) return ai - bi;
+    if (ai !== -1) return -1;
+    if (bi !== -1) return 1;
+    return a - b;
+  });
+}
 import { ImagePicker, type ImageOption } from "./image-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -89,8 +102,9 @@ function Wizard({
   const { image, tag } = splitRef(ref);
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
-  const [hostPort, setHostPort] = useState(DEFAULTS.hostPort);
-  const [containerPort, setContainerPort] = useState(DEFAULTS.containerPort);
+  const [ports, setPorts] = useState<PortDraft[]>([
+    { hostPort: DEFAULTS.hostPort, containerPort: DEFAULTS.containerPort },
+  ]);
   const [health, setHealth] = useState(DEFAULTS.health);
   const [envEntries, setEnvEntries] = useState<EnvEntry[]>([]);
   const [policy, setPolicy] = useState<UpdatePolicy>("auto_digest");
@@ -164,9 +178,8 @@ function Wizard({
       if (res.ok) {
         const data = await res.json();
         if (data.exposed_ports?.length && !portsTouched) {
-          const port = String(data.exposed_ports[0]);
-          setContainerPort(port);
-          setHostPort("");
+          const sorted = sortExposedPorts(data.exposed_ports as number[]);
+          setPorts(sorted.map((p) => ({ hostPort: "", containerPort: String(p) })));
           setContainerPortFromImage(true);
           setDetected(true);
         }
@@ -185,7 +198,7 @@ function Wizard({
 
   const envCount = useMemo(() => envEntries.filter((e) => e.key.trim()).length, [envEntries]);
 
-  const canNext = [!!image.trim() && !!name.trim(), !!containerPort, true][step];
+  const canNext = [!!image.trim() && !!name.trim(), ports.some((p) => !!p.containerPort), true][step];
 
   const submit = async () => {
     setSubmitting(true);
@@ -201,7 +214,12 @@ function Wizard({
           update_policy: policy,
           health_check_path: health,
           auto_expose: true,
-          ports: [{ host_port: hostPort ? Number(hostPort) : 0, container_port: Number(containerPort) }],
+          ports: ports
+            .filter((p) => Number(p.containerPort) > 0)
+            .map((p) => ({
+              host_port: p.hostPort ? Number(p.hostPort) : 0,
+              container_port: Number(p.containerPort),
+            })),
           env_vars: envEntriesToVars(envEntries),
         }),
       });
@@ -331,18 +349,12 @@ function Wizard({
               <div className="space-y-1.5">
                 <Label>Port mapping</Label>
                 <PortMap
-                  hostPort={hostPort}
-                  containerPort={containerPort}
+                  ports={ports}
                   containerPortFromImage={containerPortFromImage}
-                  onHostPort={(v) => {
+                  onChange={(next) => {
                     setPortsTouched(true);
                     setContainerPortFromImage(false);
-                    setHostPort(v);
-                  }}
-                  onContainerPort={(v) => {
-                    setPortsTouched(true);
-                    setContainerPortFromImage(false);
-                    setContainerPort(v);
+                    setPorts(next);
                   }}
                 />
               </div>
@@ -390,7 +402,12 @@ function Wizard({
                 <dt className="text-muted-foreground">Image</dt>
                 <dd className="truncate font-mono">{image}:{tag || "latest"}</dd>
                 <dt className="text-muted-foreground">Ports</dt>
-                <dd className="font-mono">{hostPort} → {containerPort}</dd>
+                <dd className="font-mono">
+                  {ports
+                    .filter((p) => p.containerPort)
+                    .map((p) => `${p.hostPort || "auto"} → ${p.containerPort}`)
+                    .join(", ")}
+                </dd>
                 <dt className="text-muted-foreground">Environment</dt>
                 <dd>{envCount === 0 ? "None" : `${envCount} variable${envCount === 1 ? "" : "s"}`}</dd>
               </dl>
