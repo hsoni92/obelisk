@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, Save, Trash2, Zap } from "lucide-react";
+import { Save, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,7 +14,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
-import { apiError, peerQuery, type Deployment, type EnvVar, type UpdatePolicy } from "./types";
+import {
+  EnvConfigurator,
+  envEntriesToVars,
+  envVarsToEntries,
+  type EnvEntry,
+} from "./env-configurator";
+import { apiError, peerQuery, type Deployment, type UpdatePolicy } from "./types";
 
 export function EditDeploymentDialog({
   deployment,
@@ -35,8 +41,8 @@ export function EditDeploymentDialog({
   const [hibernateIdleSeconds, setHibernateIdleSeconds] = useState(
     String(deployment.hibernate_idle_seconds && deployment.hibernate_idle_seconds > 0 ? deployment.hibernate_idle_seconds : 300)
   );
-  const [envVars, setEnvVars] = useState<EnvVar[]>(
-    deployment.env_vars ? deployment.env_vars.map((e) => ({ ...e })) : []
+  const [envEntries, setEnvEntries] = useState<EnvEntry[]>(() =>
+    envVarsToEntries(deployment.env_vars ?? [])
   );
   const [saving, setSaving] = useState(false);
 
@@ -50,7 +56,7 @@ export function EditDeploymentDialog({
     setHibernateIdleSeconds(
       String(deployment.hibernate_idle_seconds && deployment.hibernate_idle_seconds > 0 ? deployment.hibernate_idle_seconds : 300)
     );
-    setEnvVars(deployment.env_vars ? deployment.env_vars.map((e) => ({ ...e })) : []);
+    setEnvEntries(envVarsToEntries(deployment.env_vars ?? []));
   }, [open, deployment]);
 
   const handleSave = async (redeploy: boolean) => {
@@ -66,7 +72,7 @@ export function EditDeploymentDialog({
           openapi_path: openAPIPath.trim(),
           hibernate_enabled: hibernateEnabled,
           hibernate_idle_seconds: Math.max(10, Number.parseInt(hibernateIdleSeconds, 10) || 300),
-          env_vars: envVars.filter((e) => e.key.trim() !== ""),
+          env_vars: envEntriesToVars(envEntries),
         }),
       });
       if (!res.ok) {
@@ -157,59 +163,7 @@ export function EditDeploymentDialog({
             )}
           </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">Environment variables</span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 px-2 text-xs"
-                onClick={() => setEnvVars((prev) => [...prev, { key: "", value: "" }])}
-              >
-                <Plus className="size-3.5" /> Add var
-              </Button>
-            </div>
-            {envVars.length === 0 ? (
-              <p className="rounded-lg bg-muted/50 p-2.5 text-xs text-muted-foreground">
-                No environment overrides. Image defaults will be used.
-              </p>
-            ) : (
-              <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
-                {envVars.map((ev, idx) => (
-                  <div key={idx} className="flex items-center gap-1.5">
-                    <Input
-                      value={ev.key}
-                      onChange={(e) =>
-                        setEnvVars((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, key: e.target.value } : item))
-                        )
-                      }
-                      placeholder="KEY"
-                      className="h-8 font-mono text-xs"
-                    />
-                    <Input
-                      value={ev.value ?? ""}
-                      onChange={(e) =>
-                        setEnvVars((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item))
-                        )
-                      }
-                      placeholder="value"
-                      className="h-8 font-mono text-xs"
-                    />
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8 px-2 text-destructive hover:text-destructive"
-                      onClick={() => setEnvVars((prev) => prev.filter((_, i) => i !== idx))}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <EnvConfigurator entries={envEntries} onChange={setEnvEntries} />
         </DialogBody>
         <DialogFooter>
           <Button size="sm" variant="outline" disabled={saving} onClick={() => handleSave(false)}>
