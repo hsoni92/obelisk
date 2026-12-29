@@ -10,6 +10,7 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -863,16 +864,28 @@ var defaultOpenAPIProbePaths = []string{
 }
 
 func deploymentBaseURL(d deployments.Deployment) (string, error) {
+	urls, err := deploymentBaseURLs(d)
+	if err != nil {
+		return "", err
+	}
+	return urls[0], nil
+}
+
+func deploymentBaseURLs(d deployments.Deployment) ([]string, error) {
 	host := strings.TrimSpace(os.Getenv("OBELISK_HOST_IP"))
 	if host == "" {
 		host = "127.0.0.1"
 	}
+	var urls []string
 	for _, p := range d.Ports {
 		if p.HostPort > 0 {
-			return fmt.Sprintf("http://%s", net.JoinHostPort(host, fmt.Sprintf("%d", p.HostPort))), nil
+			urls = append(urls, fmt.Sprintf("http://%s", net.JoinHostPort(host, fmt.Sprintf("%d", p.HostPort))))
 		}
 	}
-	return "", errors.New("deployment has no mapped host port")
+	if len(urls) == 0 {
+		return nil, errors.New("deployment has no mapped host port")
+	}
+	return urls, nil
 }
 
 func (s *Server) handleGetDeploymentOpenAPI(w http.ResponseWriter, r *http.Request) {
@@ -889,7 +902,7 @@ func (s *Server) handleGetDeploymentOpenAPI(w http.ResponseWriter, r *http.Reque
 		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
 		return
 	}
-	baseURL, err := deploymentBaseURL(d)
+	baseURLs, err := deploymentBaseURLs(d)
 	if err != nil {
 		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -904,38 +917,40 @@ func (s *Server) handleGetDeploymentOpenAPI(w http.ResponseWriter, r *http.Reque
 	}
 
 	client := &http.Client{Timeout: 4 * time.Second}
-	for _, p := range paths {
-		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, baseURL+p, nil)
-		if err != nil {
-			continue
-		}
-		req.Header.Set("Accept", "application/json")
-		resp, err := client.Do(req)
-		if err != nil {
-			continue
-		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-		resp.Body.Close()
-		if err != nil || resp.StatusCode != http.StatusOK {
-			continue
-		}
-		var spec map[string]any
-		if err := json.Unmarshal(body, &spec); err != nil {
-			continue
-		}
-		if _, hasOpenAPI := spec["openapi"]; !hasOpenAPI {
-			if _, hasSwagger := spec["swagger"]; !hasSwagger {
-				if _, hasPaths := spec["paths"]; !hasPaths {
-					continue
+	for _, baseURL := range baseURLs {
+		for _, p := range paths {
+			req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, baseURL+p, nil)
+			if err != nil {
+				continue
+			}
+			req.Header.Set("Accept", "application/json")
+			resp, err := client.Do(req)
+			if err != nil {
+				continue
+			}
+			body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+			resp.Body.Close()
+			if err != nil || resp.StatusCode != http.StatusOK {
+				continue
+			}
+			var spec map[string]any
+			if err := json.Unmarshal(body, &spec); err != nil {
+				continue
+			}
+			if _, hasOpenAPI := spec["openapi"]; !hasOpenAPI {
+				if _, hasSwagger := spec["swagger"]; !hasSwagger {
+					if _, hasPaths := spec["paths"]; !hasPaths {
+						continue
+					}
 				}
 			}
+			writeDeployJSON(w, http.StatusOK, map[string]any{
+				"spec":      spec,
+				"spec_path": p,
+				"base_url":  baseURL,
+			})
+			return
 		}
-		writeDeployJSON(w, http.StatusOK, map[string]any{
-			"spec":      spec,
-			"spec_path": p,
-			"base_url":  baseURL,
-		})
-		return
 	}
 
 	writeDeployJSON(w, http.StatusNotFound, map[string]any{
@@ -948,12 +963,99 @@ func withDeploymentPublicURL(baseURL string, d deployments.Deployment) deploymen
 	if d.Name == "" || len(d.Ports) == 0 || d.Ports[0].HostPort <= 0 {
 		return d
 	}
+	if u, err := url.Parse(strings.TrimSpace(baseURL)); err == nil && u.Hostname() != "" {
+		if ip := net.ParseIP(u.Hostname()); ip != nil && ip.To4() != nil {
+			dashed := strings.ReplaceAll(ip.To4().String(), ".", "-")
+			scheme := u.Scheme
+			if scheme == "" {
+				scheme = "http"
+			}
+			host := strings.ToLower(d.Name) + "." + dashed + ".sslip.io"
+			if port := u.Port(); port != "" {
+				host += ":" + port
+			}
+			d.PublicURL = scheme + "://" + host
+			return d
+		}
+	}
 	if baseURL != "" {
 		d.PublicURL = strings.TrimRight(baseURL, "/") + "/apps/" + d.Name
 	} else {
 		d.PublicURL = "/apps/" + d.Name
 	}
 	return d
+}
+
+// appSubdomainName extracts a deployment name from a wildcard sslip.io Host header
+// (e.g. "testhive-billing-service.178-105-35-230.sslip.io:9080" -> "testhive-billing-service").
+func appSubdomainName(host string) (string, bool) {
+	h := host
+	if parsedHost, _, err := net.SplitHostPort(host); err == nil {
+		h = parsedHost
+	}
+	h = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(h), "."))
+	if !strings.HasSuffix(h, ".sslip.io") {
+		return "", false
+	}
+	trimmed := strings.TrimSuffix(h, ".sslip.io")
+	idx := strings.LastIndexByte(trimmed, '.')
+	if idx <= 0 {
+		return "", false
+	}
+	appName := trimmed[:idx]
+	ipDashed := trimmed[idx+1:]
+	if ip := net.ParseIP(strings.ReplaceAll(ipDashed, "-", ".")); ip == nil || ip.To4() == nil {
+		return "", false
+	}
+	if appName == "" || strings.Contains(appName, ".") {
+		return "", false
+	}
+	return appName, true
+}
+
+func (s *Server) routeAppSubdomain(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name, ok := appSubdomainName(r.Host)
+		if !ok {
+			next.ServeHTTP(w, r)
+			return
+		}
+		mgr, err := s.deploymentsManager()
+		if err != nil {
+			writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		var matched *deployments.Deployment
+		for _, d := range mgr.Store.ListDeployments() {
+			if strings.EqualFold(d.Name, name) {
+				dCopy := d
+				matched = &dCopy
+				break
+			}
+		}
+		if matched == nil {
+			writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
+			return
+		}
+		if len(matched.APIKeys) > 0 {
+			token := extractBearerToken(r.Header.Get("Authorization"))
+			if !mgr.Store.VerifyAPIKey(matched.ID, token) {
+				writeDeployJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or missing bearer token"})
+				return
+			}
+		}
+		done, err := mgr.BeginRequest(r.Context(), matched.ID)
+		if err != nil {
+			writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("wake failed: %v", err)})
+			return
+		}
+		defer done()
+		targetPath := r.URL.Path
+		if targetPath == "" {
+			targetPath = "/"
+		}
+		proxyToDeployment(w, r, *matched, targetPath)
+	})
 }
 
 func (s *Server) handleHibernateDeployment(w http.ResponseWriter, r *http.Request) {

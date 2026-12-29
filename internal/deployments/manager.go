@@ -299,7 +299,7 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 		labels["obelisk.project.id"] = d.ProjectID
 	}
 
-	checkPort := 0
+	var checkPorts []int
 	var stagedID string
 
 	if len(d.Ports) > 0 {
@@ -308,9 +308,19 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 		if err != nil {
 			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 		}
-		checkPort, err = m.Docker.PublishedTCPPort(ctx, stagedID, d.Ports[0].ContainerPort)
-		if err != nil {
-			err = m.formatStagedFailure(ctx, stagedID, err)
+		var firstPortErr error
+		for _, p := range d.Ports {
+			cp, pErr := m.Docker.PublishedTCPPort(ctx, stagedID, p.ContainerPort)
+			if pErr != nil {
+				if firstPortErr == nil {
+					firstPortErr = pErr
+				}
+				continue
+			}
+			checkPorts = append(checkPorts, cp)
+		}
+		if len(checkPorts) == 0 {
+			err = m.formatStagedFailure(ctx, stagedID, firstPortErr)
 			m.removeStaged(ctx, stagedID)
 			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 		}
@@ -324,10 +334,17 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 		}
 	} else {
-		if err := m.waitForStagedHealth(ctx, stagedID, checkPort, d.HealthCheckPath); err != nil {
+		var healthErr error
+		for _, cp := range checkPorts {
+			healthErr = m.waitForStagedHealth(ctx, stagedID, cp, d.HealthCheckPath)
+			if healthErr == nil {
+				break
+			}
+		}
+		if healthErr != nil {
 			m.removeStaged(ctx, stagedID)
 			if prevDigest != "" && trigger != "rollback" {
-				d.LastError = err.Error()
+				d.LastError = healthErr.Error()
 				_, _ = m.Store.UpdateDeployment(d)
 				_, _ = m.Store.AddRolloutEvent(RolloutEvent{
 					DeploymentID: d.ID,
@@ -335,11 +352,11 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 					ToDigest:     targetDigest,
 					Trigger:      trigger,
 					Status:       "failed",
-					Error:        err.Error(),
+					Error:        healthErr.Error(),
 				})
 				return m.updateToDigest(ctx, d.ID, prevDigest, "rollback")
 			}
-			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
+			return m.failRollout(d, prevDigest, targetDigest, trigger, healthErr)
 		}
 		m.removeStaged(ctx, stagedID)
 		if prevContainer != "" {
