@@ -109,7 +109,7 @@ func updateDiskCleanupJob(fn func(*diskCleanupJobSnapshot)) {
 }
 
 func (s *Server) handleDiskScan(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 
 	resp := scanDiskUsage(ctx)
@@ -344,16 +344,21 @@ func scanDiskUsage(ctx context.Context) diskScanResponse {
 
 	var cats []diskCleanupCategory
 
+	inCluster := os.Getenv("KUBERNETES_SERVICE_HOST") != ""
+
 	// Docker build cache & images
 	dockerOK := false
+	dockerReason := "Docker not installed on this host"
 	var buildCacheBytes, dockerImgReclaim int64
 	var buildCacheCount, dockerImgCount int
 	if _, err := exec.LookPath("docker"); err == nil {
-		dCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		dCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		out, err := runCmdCombined(dCtx, "docker", "system", "df", "--format", "{{json .}}")
+		dErr := dCtx.Err()
 		cancel()
 		if err == nil {
 			dockerOK = true
+			dockerReason = ""
 			for _, line := range strings.Split(out, "\n") {
 				line = strings.TrimSpace(line)
 				if line == "" {
@@ -382,6 +387,10 @@ func scanDiskUsage(ctx context.Context) diskScanResponse {
 					dockerImgCount = cnt
 				}
 			}
+		} else if dErr == context.DeadlineExceeded {
+			dockerReason = "Docker scan timed out (exceeded 60s)"
+		} else {
+			dockerReason = "Docker unreachable: " + trimErrMsg(out, err)
 		}
 	}
 
@@ -392,21 +401,27 @@ func scanDiskUsage(ctx context.Context) diskScanResponse {
 		Risk:            "safe",
 		DefaultSelected: dockerOK && buildCacheBytes > 0,
 		Available:       dockerOK,
-		Reason:          unavailableReason(dockerOK, "Docker not installed or unreachable"),
+		Reason:          dockerReason,
 		Bytes:           buildCacheBytes,
 		ItemCount:       buildCacheCount,
 	})
 
 	// k3s dangling/unused images
 	k3sOK := false
+	k3sReason := "k3s not installed on this host"
+	if inCluster {
+		k3sReason = "Requires host k3s access (not mounted in controller pod)"
+	}
 	var k3sDangling int
 	var k3sBytes int64
 	if _, err := exec.LookPath("k3s"); err == nil {
-		kCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		kCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		out, err := runCmdCombined(kCtx, "k3s", "crictl", "images")
+		kErr := kCtx.Err()
 		cancel()
 		if err == nil {
 			k3sOK = true
+			k3sReason = ""
 			for i, line := range strings.Split(out, "\n") {
 				if i == 0 || strings.TrimSpace(line) == "" {
 					continue
@@ -417,6 +432,10 @@ func scanDiskUsage(ctx context.Context) diskScanResponse {
 					k3sBytes += parseHumanBytes(fields[len(fields)-1])
 				}
 			}
+		} else if kErr == context.DeadlineExceeded {
+			k3sReason = "k3s image scan timed out (exceeded 20s)"
+		} else {
+			k3sReason = "k3s unreachable: " + trimErrMsg(out, err)
 		}
 	}
 
@@ -427,7 +446,7 @@ func scanDiskUsage(ctx context.Context) diskScanResponse {
 		Risk:            "safe",
 		DefaultSelected: k3sOK && k3sDangling > 0,
 		Available:       k3sOK,
-		Reason:          unavailableReason(k3sOK, "k3s not installed or unreachable"),
+		Reason:          k3sReason,
 		Bytes:           k3sBytes,
 		ItemCount:       k3sDangling,
 	})
@@ -439,21 +458,28 @@ func scanDiskUsage(ctx context.Context) diskScanResponse {
 		Risk:            "safe",
 		DefaultSelected: dockerOK && dockerImgReclaim > 0,
 		Available:       dockerOK,
-		Reason:          unavailableReason(dockerOK, "Docker not installed or unreachable"),
+		Reason:          dockerReason,
 		Bytes:           dockerImgReclaim,
 		ItemCount:       dockerImgCount,
 	})
 
 	// systemd journal
 	journalOK := false
+	journalReason := "journalctl not available on this host"
+	if inCluster {
+		journalReason = "Requires host journal access (not mounted in controller pod)"
+	}
 	var journalBytes int64
 	if _, err := exec.LookPath("journalctl"); err == nil {
-		jCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		jCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		out, err := runCmdCombined(jCtx, "journalctl", "--disk-usage")
 		cancel()
 		if err == nil {
 			journalOK = true
+			journalReason = ""
 			journalBytes = parseJournalUsage(out)
+		} else {
+			journalReason = "journalctl error: " + trimErrMsg(out, err)
 		}
 	}
 	cats = append(cats, diskCleanupCategory{
@@ -463,15 +489,19 @@ func scanDiskUsage(ctx context.Context) diskScanResponse {
 		Risk:            "safe",
 		DefaultSelected: journalOK && journalBytes > 500*1024*1024,
 		Available:       journalOK,
-		Reason:          unavailableReason(journalOK, "journalctl not available"),
+		Reason:          journalReason,
 		Bytes:           maxInt64(0, journalBytes-500*1024*1024),
 	})
 
 	// apt cache
 	aptOK := false
+	aptReason := "apt-get not available on this host"
 	var aptBytes int64
-	if _, err := exec.LookPath("apt-get"); err == nil {
+	if inCluster {
+		aptReason = "Requires host /var/cache/apt mount (controller pod has its own empty cache)"
+	} else if _, err := exec.LookPath("apt-get"); err == nil {
 		aptOK = true
+		aptReason = ""
 		aptBytes = dirSizeBytes(ctx, "/var/cache/apt")
 	}
 	cats = append(cats, diskCleanupCategory{
@@ -481,21 +511,33 @@ func scanDiskUsage(ctx context.Context) diskScanResponse {
 		Risk:            "safe",
 		DefaultSelected: aptOK && aptBytes > 50*1024*1024,
 		Available:       aptOK,
-		Reason:          unavailableReason(aptOK, "apt-get not available"),
+		Reason:          aptReason,
 		Bytes:           aptBytes,
 	})
 
 	// /tmp old files
-	tmpBytes := oldTmpBytes(ctx)
-	cats = append(cats, diskCleanupCategory{
-		ID:              "tmp_files",
-		Label:           "Old /tmp files (>7d)",
-		Description:     "Temporary files in /tmp not modified in over 7 days.",
-		Risk:            "review",
-		DefaultSelected: false,
-		Available:       true,
-		Bytes:           tmpBytes,
-	})
+	if inCluster {
+		cats = append(cats, diskCleanupCategory{
+			ID:              "tmp_files",
+			Label:           "Old /tmp files (>7d)",
+			Description:     "Temporary files in /tmp not modified in over 7 days.",
+			Risk:            "review",
+			DefaultSelected: false,
+			Available:       false,
+			Reason:          "Requires host /tmp mount (controller pod has its own isolated /tmp)",
+		})
+	} else {
+		tmpBytes := oldTmpBytes(ctx)
+		cats = append(cats, diskCleanupCategory{
+			ID:              "tmp_files",
+			Label:           "Old /tmp files (>7d)",
+			Description:     "Temporary files in /tmp not modified in over 7 days.",
+			Risk:            "review",
+			DefaultSelected: false,
+			Available:       true,
+			Bytes:           tmpBytes,
+		})
+	}
 
 	// Protected items (informational only)
 	if st, err := os.Stat("/swapfile"); err == nil {
