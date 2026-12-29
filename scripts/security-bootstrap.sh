@@ -21,11 +21,45 @@ apt-get update -qq
 apt-get install -y -qq aide lynis unattended-upgrades curl ca-certificates jq nftables
 
 echo "[2/6] Installing CrowdSec + nftables firewall bouncer..."
+pick_free_port() {
+  for p in 8080 8088 8089 8090 8091 8092; do
+    if ! ss -tlnH 2>/dev/null | awk '{print $4}' | grep -qE ":${p}$"; then
+      echo "${p}"
+      return 0
+    fi
+  done
+  echo "8088"
+}
+LAPI_PORT="$(pick_free_port)"
+
 if ! command -v cscli >/dev/null 2>&1; then
   curl -fsSL https://install.crowdsec.net | sh
-  apt-get install -y -qq crowdsec crowdsec-firewall-bouncer-nftables
+  apt-get install -y -qq crowdsec crowdsec-firewall-bouncer-nftables || true
 fi
-systemctl enable --now crowdsec crowdsec-firewall-bouncer || true
+
+# Rebind CrowdSec LAPI if default 8080 is occupied (e.g. by frp or another service).
+if [[ -f /etc/crowdsec/config.yaml ]] && [[ "${LAPI_PORT}" != "8080" ]]; then
+  sed -i "s/127\.0\.0\.1:8080/127.0.0.1:${LAPI_PORT}/g" \
+    /etc/crowdsec/config.yaml \
+    /etc/crowdsec/local_api_credentials.yaml 2>/dev/null || true
+  dpkg --configure -a || true
+fi
+systemctl enable --now crowdsec || true
+
+# Ensure bouncer points at the active LAPI port and has a real API key.
+BOUNCER_CFG="/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml"
+if [[ -f "${BOUNCER_CFG}" ]]; then
+  if [[ "${LAPI_PORT}" != "8080" ]]; then
+    sed -i "s/127\.0\.0\.1:8080/127.0.0.1:${LAPI_PORT}/g" "${BOUNCER_CFG}"
+  fi
+  if grep -q '<API_KEY>' "${BOUNCER_CFG}"; then
+    KEY="$(cscli bouncers add host-nftables-bouncer -o raw 2>/dev/null || true)"
+    if [[ -n "${KEY}" ]]; then
+      sed -i "s|api_key: <API_KEY>|api_key: ${KEY}|g" "${BOUNCER_CFG}"
+    fi
+  fi
+fi
+systemctl enable --now crowdsec-firewall-bouncer || true
 
 echo "[3/6] Installing Trivy binary (no continuous daemon)..."
 if ! command -v trivy >/dev/null 2>&1; then
@@ -39,9 +73,14 @@ Unattended-Upgrade::Remove-Unused-Dependencies "true";
 EOF
 systemctl enable --now unattended-upgrades || true
 
-echo "[5/6] Initializing AIDE baseline (if missing)..."
+echo "[5/6] Initializing AIDE baseline in background (if missing)..."
 if [[ ! -f /var/lib/aide/aide.db ]]; then
-  aideinit -y -f || true
+  if command -v systemd-run >/dev/null 2>&1; then
+    systemd-run --unit=obelisk-aide-init --description="Obelisk initial AIDE baseline" \
+      /usr/bin/aideinit -y -f >/dev/null 2>&1 || true
+  else
+    nohup aideinit -y -f >/var/log/obelisk-aide-init.log 2>&1 &
+  fi
 fi
 
 echo "[6/6] Installing systemd timers & report writers..."
