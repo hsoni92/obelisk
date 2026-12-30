@@ -560,6 +560,17 @@ EOF
   log "wrote $meta"
 }
 
+restart_controller_for_meta() {
+  # fetch_and_extract replaces $OBELISK_ROOT with a new directory inode; if helm upgrade did not
+  # roll obelisk-controller, it stays mounted to the old inode and cannot see .install-meta.json.
+  command -v kubectl >/dev/null 2>&1 || return 0
+  if kubectl -n obelisk get deploy obelisk-controller >/dev/null 2>&1; then
+    log "restarting obelisk-controller to pick up $OBELISK_ROOT/.install-meta.json"
+    kubectl -n obelisk rollout restart deploy/obelisk-controller >/dev/null
+    kubectl -n obelisk rollout status deploy/obelisk-controller --timeout=120s >/dev/null || log "warning: obelisk-controller rollout did not complete within 120s"
+  fi
+}
+
 print_admin_url() {
   if declare -F obelisk_wait_kong_health >/dev/null; then
     log "waiting for admin API via Kong (up to ${OBELISK_INSTALL_WAIT_SEC:-600}s)"
@@ -633,6 +644,7 @@ run_dev_install() {
   fi
   invoke_bootstrap
   write_install_meta
+  restart_controller_for_meta
   print_admin_url
 }
 
@@ -674,6 +686,7 @@ run_release_install() {
   place_cli
   invoke_bootstrap
   write_install_meta
+  restart_controller_for_meta
   trap - EXIT
   rm -rf "${OBELISK_CLI_STAGE:-}" "$OBELISK_ROOT.prev" 2>/dev/null || true
   print_admin_url
