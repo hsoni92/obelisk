@@ -232,6 +232,7 @@ export type TailscaleStatusResponse = {
 export type FederationPeerRecord = {
   id: string;
   machine_id?: string;
+  machine_name?: string;
   tailnet_host?: string;
   tunnel_connected?: boolean;
   admitted: boolean;
@@ -245,6 +246,8 @@ export type FederationPeerRecord = {
 
 /** What an appliance reports about itself when it asks to pair with a gateway. */
 export type PeerIdentity = {
+  machine_name?: string;
+  instance_id?: string;
   hostname?: string;
   os?: string;
   kernel?: string;

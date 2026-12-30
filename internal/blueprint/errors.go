@@ -14,6 +14,9 @@ var (
 	ErrPending             = errors.New("authorization pending")
 	ErrOnboardingRequired  = errors.New("blueprint onboarding is required")
 	ErrMachineIDClobber    = errors.New("remote blueprint belongs to another machine; use a different branch or import with adopt")
+	ErrBlueprintLeaseActive   = errors.New("blueprint lease is currently active on another machine")
+	ErrBlueprintLeaseConflict = errors.New("blueprint lease was concurrently modified; retry")
+	ErrBlueprintFenced        = errors.New("blueprint sync paused: this blueprint was taken over by another machine")
 )
 
 const (
