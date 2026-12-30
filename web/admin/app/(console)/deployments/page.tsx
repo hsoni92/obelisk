@@ -43,6 +43,7 @@ import { toast } from "@/lib/toast";
 export default function DeploymentsPage() {
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [registries, setRegistries] = useState<RegistryCredential[]>([]);
+  const [peers, setPeers] = useState<{ id: string; name?: string; admitted?: boolean }[]>([]);
   const [loading, setLoading] = useState(true);
   const [unmanaged, setUnmanaged] = useState<UnmanagedContainer[]>([]);
   const [showCreate, setShowCreate] = useState(false);
@@ -54,14 +55,20 @@ export default function DeploymentsPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [dRes, rRes, uRes] = await Promise.all([
+      const [dRes, rRes, uRes, pRes] = await Promise.all([
         fetch("/api/v1/deployments"),
         fetch("/api/v1/registries"),
         fetch("/api/v1/deployments/unmanaged"),
+        fetch("/api/v1/peers").catch(() => null),
       ]);
       if (dRes.ok) setDeployments((await dRes.json()).deployments ?? []);
       if (rRes.ok) setRegistries((await rRes.json()).registries ?? []);
       if (uRes.ok) setUnmanaged((await uRes.json()).containers ?? []);
+      if (pRes?.ok) {
+        const pData = await pRes.json().catch(() => ({}));
+        const list = Array.isArray(pData.peers) ? pData.peers : [];
+        setPeers(list.filter((p: { id?: string; admitted?: boolean }) => p.id && p.admitted !== false));
+      }
     } catch (e) {
       toast.error("Failed to load deployments", e instanceof Error ? e.message : undefined);
     } finally {
@@ -99,11 +106,22 @@ export default function DeploymentsPage() {
     return () => clearInterval(id);
   }, [deployments, selected, loadAll, openDetails]);
 
-  const triggerAction = async (id: string, action: "check" | "update" | "rollback") => {
+  const triggerAction = async (id: string, action: "check" | "update" | "rollback" | "hibernate" | "wake") => {
     const target = deployments.find((d) => d.id === id) ?? selected;
     const res = await fetch(`/api/v1/deployments/${id}/${action}${peerQuery(target)}`, { method: "POST" });
     if (!res.ok) toast.error(`Couldn’t ${action}`, await apiError(res, "Please try again."));
-    else toast.success(action === "check" ? "Checked registry" : action === "update" ? "Update started" : "Rollback started");
+    else
+      toast.success(
+        action === "check"
+          ? "Checked registry"
+          : action === "update"
+            ? "Update started"
+            : action === "rollback"
+              ? "Rollback started"
+              : action === "hibernate"
+                ? "Container hibernated"
+                : "Container waking",
+      );
     await loadAll();
     if (selected?.id === id) await openDetails(selected);
   };
@@ -125,7 +143,7 @@ export default function DeploymentsPage() {
   };
 
   const removeUnmanaged = async (c: UnmanagedContainer) => {
-    const res = await fetch(`/api/v1/deployments/unmanaged/${c.id}`, { method: "DELETE" });
+    const res = await fetch(`/api/v1/deployments/unmanaged/${c.id}${peerQuery(c)}`, { method: "DELETE" });
     if (!res.ok) toast.error("Couldn’t remove container", await apiError(res, "Please try again."));
     else toast.success("Container removed");
     await loadAll();
@@ -273,7 +291,14 @@ export default function DeploymentsPage() {
                 className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 last:border-0"
               >
                 <div className="min-w-0">
-                  <p className="truncate font-mono text-xs">{c.name}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="truncate font-mono text-xs">{c.name}</p>
+                    {c.remote && (
+                      <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-400">
+                        Remote · {c.peer_name ?? c.peer_id}
+                      </span>
+                    )}
+                  </div>
                   <p className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
                     <StatusDot tone={c.crash_looping ? "bad" : "ok"} />
                     {c.crash_looping ? "Crash-looping" : c.state}
@@ -300,6 +325,7 @@ export default function DeploymentsPage() {
         open={showCreate}
         onOpenChange={setShowCreate}
         registries={registries}
+        peers={peers}
         onCreated={loadAll}
         onManageRegistries={() => {
           setShowCreate(false);

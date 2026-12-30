@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/lib/toast";
 import {
   EnvConfigurator,
@@ -106,15 +107,16 @@ export function EditDeploymentDialog({
             </label>
             <label className="space-y-1 text-xs">
               <span className="font-medium text-muted-foreground">Update policy</span>
-              <select
-                value={policy}
-                onChange={(e) => setPolicy(e.target.value as UpdatePolicy)}
-                className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
-              >
-                <option value="auto_digest">Auto-update (digest)</option>
-                <option value="semver">Semver</option>
-                <option value="manual">Manual</option>
-              </select>
+              <Select value={policy} onValueChange={(v) => setPolicy(v as UpdatePolicy)}>
+                <SelectTrigger className="h-8 w-full text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto_digest">Auto-update (digest)</SelectItem>
+                  <SelectItem value="semver">Semver</SelectItem>
+                  <SelectItem value="manual">Manual</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
             <label className="space-y-1 text-xs">
               <span className="font-medium text-muted-foreground">Health check path</span>

@@ -42,6 +42,7 @@ import {
 import { apiError, type ImageMetadata, type RegistryCredential, type UpdatePolicy } from "./types";
 
 const PUBLIC = "__public__";
+const LOCAL_TARGET = "__local__";
 const STEPS = ["Image", "Runtime", "Updates"] as const;
 
 const POLICIES: { id: UpdatePolicy; title: string; desc: string; icon: typeof RefreshCw }[] = [
@@ -69,6 +70,7 @@ export function NewDeploymentDialog(props: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   registries: RegistryCredential[];
+  peers?: { id: string; name?: string; admitted?: boolean }[];
   onCreated: () => Promise<void>;
   onManageRegistries: () => void;
 }) {
@@ -85,15 +87,19 @@ export function NewDeploymentDialog(props: {
 function Wizard({
   onOpenChange,
   registries,
+  peers = [],
   onCreated,
   onManageRegistries,
 }: {
   onOpenChange: (o: boolean) => void;
   registries: RegistryCredential[];
+  peers?: { id: string; name?: string; admitted?: boolean }[];
   onCreated: () => Promise<void>;
   onManageRegistries: () => void;
 }) {
   const [step, setStep] = useState(0);
+  const [targetPeerId, setTargetPeerId] = useState("");
+  const [targetRegistries, setTargetRegistries] = useState<RegistryCredential[]>(registries);
   const [regId, setRegId] = useState("");
   const [options, setOptions] = useState<string[]>([]);
   const [imageItems, setImageItems] = useState<ImageOption[]>([]);
@@ -115,6 +121,31 @@ function Wizard({
   const [portsTouched, setPortsTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const peerQs = targetPeerId ? `peer_id=${encodeURIComponent(targetPeerId)}` : "";
+
+  const pickTarget = async (peerId: string) => {
+    setTargetPeerId(peerId);
+    setRegId("");
+    setOptions([]);
+    setImageItems([]);
+    setRef("");
+    if (!peerId) {
+      setTargetRegistries(registries);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/v1/registries?peer_id=${encodeURIComponent(peerId)}`);
+      if (res.ok) {
+        const body = await res.json();
+        setTargetRegistries(body.registries ?? []);
+      } else {
+        setTargetRegistries([]);
+      }
+    } catch {
+      setTargetRegistries([]);
+    }
+  };
+
   const pickRegistry = async (id: string) => {
     setRegId(id);
     setOptions([]);
@@ -123,7 +154,8 @@ function Wizard({
     if (!id) return;
     setLoadingOptions(true);
     try {
-      const res = await fetch(`/api/v1/registries/${id}/images`);
+      const suffix = peerQs ? `?${peerQs}` : "";
+      const res = await fetch(`/api/v1/registries/${id}/images${suffix}`);
       if (!res.ok) return;
       const body = await res.json();
       const images: string[] = body.images ?? [];
@@ -134,9 +166,8 @@ function Wizard({
       }
       const combos = await Promise.all(
         images.map(async (img) => {
-          const r = await fetch(
-            `/api/v1/registries/${id}/tags?image=${encodeURIComponent(img)}`,
-          ).catch(() => null);
+          const tq = [`image=${encodeURIComponent(img)}`, peerQs].filter(Boolean).join("&");
+          const r = await fetch(`/api/v1/registries/${id}/tags?${tq}`).catch(() => null);
           const tags: string[] = r?.ok ? ((await r.json()).tags ?? []) : [];
           const meta = metaByName.get(img);
           return (tags.length ? tags : ["latest"]).map((t): ImageOption => ({
@@ -170,7 +201,9 @@ function Wizard({
     setInspecting(true);
     setContainerPortFromImage(false);
     try {
-      const q = `image=${encodeURIComponent(image)}&tag=${encodeURIComponent(tag)}`;
+      const q = [`image=${encodeURIComponent(image)}`, `tag=${encodeURIComponent(tag)}`, peerQs]
+        .filter(Boolean)
+        .join("&");
       const url = regId
         ? `/api/v1/registries/${regId}/inspect?${q}`
         : `/api/v1/deployments/inspect?${q}`;
@@ -203,7 +236,7 @@ function Wizard({
   const submit = async () => {
     setSubmitting(true);
     try {
-      const res = await fetch("/api/v1/deployments", {
+      const res = await fetch(`/api/v1/deployments${peerQs ? `?${peerQs}` : ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -263,6 +296,28 @@ function Wizard({
         <DialogBody className="min-h-[360px]">
           {step === 0 && (
             <>
+              {peers.length > 0 && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="dep-target">Target host</Label>
+                  <Select
+                    value={targetPeerId || LOCAL_TARGET}
+                    onValueChange={(v) => void pickTarget(v === LOCAL_TARGET ? "" : v)}
+                  >
+                    <SelectTrigger id="dep-target">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={LOCAL_TARGET}>This gateway (local)</SelectItem>
+                      {peers.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          Remote · {p.name ?? p.id}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 <Label htmlFor="dep-registry">Registry</Label>
                 <Select
@@ -280,7 +335,7 @@ function Wizard({
                         <span className="text-muted-foreground">· no credentials</span>
                       </span>
                     </SelectItem>
-                    {registries.map((r) => (
+                    {targetRegistries.map((r) => (
                       <SelectItem key={r.id} value={r.id}>
                         <span className="inline-flex items-center gap-2">
                           {r.provider === "ghcr" ? (
@@ -297,7 +352,7 @@ function Wizard({
                     ))}
                   </SelectContent>
                 </Select>
-                {registries.length === 0 && (
+                {targetRegistries.length === 0 && !targetPeerId && (
                   <p className="text-xs text-muted-foreground">
                     Need a private image?{" "}
                     <button type="button" className="text-link hover:underline" onClick={onManageRegistries}>

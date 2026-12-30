@@ -11,6 +11,7 @@ import { ApiDocsViewer } from "./api-docs-viewer";
 import { DeploymentMetricsPanel } from "./deployment-metrics";
 import { EditDeploymentDialog } from "./edit-deployment-dialog";
 import {
+  peerQuery,
   POLICY_LABEL,
   STATUS_LABEL,
   statusTone,
@@ -31,7 +32,7 @@ export function DeploymentSheet({
   rollouts: RolloutEvent[];
   logs: string;
   onClose: () => void;
-  onAction: (id: string, a: "check" | "update" | "rollback") => void;
+  onAction: (id: string, a: "check" | "update" | "rollback" | "hibernate" | "wake") => void;
 }) {
   const d = deployment;
   const [tab, setTab] = useState<"overview" | "docs">("overview");
@@ -41,9 +42,9 @@ export function DeploymentSheet({
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [creatingKey, setCreatingKey] = useState(false);
 
-  const loadAPIKeys = useCallback(async (id: string) => {
+  const loadAPIKeys = useCallback(async (dep: Deployment) => {
     try {
-      const res = await fetch(`/api/v1/deployments/${id}/api-keys`);
+      const res = await fetch(`/api/v1/deployments/${dep.id}/api-keys${peerQuery(dep)}`);
       if (!res.ok) return;
       const data = await res.json();
       setApiKeys(Array.isArray(data.api_keys) ? data.api_keys : []);
@@ -54,18 +55,18 @@ export function DeploymentSheet({
 
   useEffect(() => {
     setCreatedToken(null);
-    if (d?.id && !d.remote) {
-      void loadAPIKeys(d.id);
+    if (d?.id) {
+      void loadAPIKeys(d);
     } else {
       setApiKeys([]);
     }
-  }, [d?.id, d?.remote, loadAPIKeys]);
+  }, [d, loadAPIKeys]);
 
   const handleCreateKey = async () => {
     if (!d) return;
     setCreatingKey(true);
     try {
-      const res = await fetch(`/api/v1/deployments/${d.id}/api-keys`, {
+      const res = await fetch(`/api/v1/deployments/${d.id}/api-keys${peerQuery(d)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ label: newKeyLabel.trim() || "Default" }),
@@ -74,7 +75,7 @@ export function DeploymentSheet({
       const data = await res.json();
       if (data.token) setCreatedToken(data.token);
       setNewKeyLabel("");
-      await loadAPIKeys(d.id);
+      await loadAPIKeys(d);
     } finally {
       setCreatingKey(false);
     }
@@ -82,11 +83,11 @@ export function DeploymentSheet({
 
   const handleRevokeKey = async (keyId: string) => {
     if (!d) return;
-    const res = await fetch(`/api/v1/deployments/${d.id}/api-keys/${keyId}`, {
+    const res = await fetch(`/api/v1/deployments/${d.id}/api-keys/${keyId}${peerQuery(d)}`, {
       method: "DELETE",
     });
     if (res.ok) {
-      await loadAPIKeys(d.id);
+      await loadAPIKeys(d);
     }
   };
   return (
@@ -139,11 +140,9 @@ export function DeploymentSheet({
               ) : (
                 <>
               <div className="flex flex-wrap gap-2">
-                {!d.remote && (
-                  <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
-                    <Pencil className="size-3.5" /> Edit
-                  </Button>
-                )}
+                <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
+                  <Pencil className="size-3.5" /> Edit
+                </Button>
                 <Button size="sm" variant="outline" onClick={() => onAction(d.id, "check")}>
                   <RefreshCw className="size-3.5" /> Check
                 </Button>
@@ -153,6 +152,15 @@ export function DeploymentSheet({
                 <Button size="sm" variant="outline" onClick={() => onAction(d.id, "rollback")}>
                   <Undo2 className="size-3.5" /> Roll back
                 </Button>
+                {d.status === "hibernated" ? (
+                  <Button size="sm" variant="outline" onClick={() => onAction(d.id, "wake")}>
+                    <Zap className="size-3.5" /> Wake
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="outline" onClick={() => onAction(d.id, "hibernate")}>
+                    Hibernate
+                  </Button>
+                )}
               </div>
 
               {d.last_error && (
@@ -191,6 +199,7 @@ export function DeploymentSheet({
                     )}
                   </dd>
                 </div>
+                {!d.remote && (
                 <div className="col-span-2">
                   <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Internal URL</dt>
                   <dd className="mt-0.5 flex items-center gap-1.5 font-mono text-xs">
@@ -207,6 +216,7 @@ export function DeploymentSheet({
                     )}
                   </dd>
                 </div>
+                )}
                 <div className="col-span-2">
                   <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Digest</dt>
                   <dd className="mt-0.5 break-all font-mono text-xs">{d.current_digest ?? "—"}</dd>
@@ -215,11 +225,10 @@ export function DeploymentSheet({
 
               <DeploymentMetricsPanel deployment={d} />
 
-              {!d.remote && (
-                <section>
-                  <h3 className="mb-2 flex items-center gap-1.5 text-sm font-medium">
-                    <KeyRound className="size-3.5 text-muted-foreground" /> API keys
-                  </h3>
+              <section>
+                <h3 className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+                  <KeyRound className="size-3.5 text-muted-foreground" /> API keys
+                </h3>
                   <p className="mb-2 text-xs text-muted-foreground">
                     When at least one key exists, requests to <span className="font-mono">/apps/{d.name}</span> require{" "}
                     <span className="font-mono">Authorization: Bearer &lt;token&gt;</span>.
@@ -276,7 +285,6 @@ export function DeploymentSheet({
                     </ul>
                   )}
                 </section>
-              )}
 
               <section>
                 <h3 className="mb-2 flex items-center gap-1.5 text-sm font-medium">
@@ -325,7 +333,7 @@ export function DeploymentSheet({
           </>
         )}
       </SheetContent>
-      {d && !d.remote && (
+      {d && (
         <EditDeploymentDialog
           deployment={d}
           open={editOpen}
