@@ -1,7 +1,17 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Loader2, Pencil, Server } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Check, Loader2, Server } from "lucide-react";
 
 type MachineIdentity = {
   machine_id: string;
@@ -10,34 +20,43 @@ type MachineIdentity = {
   instance_id: string;
 };
 
+export const MACHINE_NAME_CHANGED_EVENT = "obelisk:machine-name-changed";
+
 export function MachineIdentityCard() {
   const [identity, setIdentity] = useState<MachineIdentity | null>(null);
+  const [open, setOpen] = useState(false);
   const [nameInput, setNameInput] = useState("");
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     fetch("/api/v1/machine/identity", { credentials: "same-origin" })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((res) =>
+        res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)),
+      )
       .then((data: MachineIdentity) => {
         if (!active) return;
         setIdentity(data);
         setNameInput(data.machine_name ?? "");
       })
       .catch(() => {
-        if (active) setError("Could not load machine identity.");
+        if (active) setIdentity(null);
       });
     return () => {
       active = false;
     };
   }, []);
 
+  function openDialog() {
+    setNameInput(identity?.machine_name ?? "");
+    setError(null);
+    setOpen(true);
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    setSaved(false);
     setError(null);
     try {
       const res = await fetch("/api/v1/machine/identity", {
@@ -50,81 +69,98 @@ export function MachineIdentityCard() {
       if (!res.ok) {
         throw new Error(data?.error || `HTTP ${res.status}`);
       }
-      setIdentity(data as MachineIdentity);
-      setNameInput(data.machine_name ?? "");
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
+      const next = data as MachineIdentity;
+      setIdentity(next);
+      setOpen(false);
+      window.dispatchEvent(
+        new CustomEvent(MACHINE_NAME_CHANGED_EVENT, {
+          detail: { machine_name: next.machine_name ?? "" },
+        }),
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save machine name.");
+      setError(
+        err instanceof Error ? err.message : "Failed to save machine name.",
+      );
     } finally {
       setSaving(false);
     }
   }
 
+  if (!identity) return null;
+
+  const hasName = Boolean(identity.machine_name?.trim());
+
   return (
-    <section className="mb-6 rounded-xl border border-border/70 bg-card p-5 shadow-sm">
-      <div className="mb-4 flex items-center gap-2.5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <Server className="h-4 w-4" />
+    <>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-card/60 px-3.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Server className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="truncate text-sm font-medium text-foreground">
+              {hasName ? identity.machine_name : "Unnamed machine"}
+            </span>
+            <code className="font-mono text-[11px] text-muted-foreground">
+              {identity.machine_id}
+            </code>
+          </div>
         </div>
-        <div>
-          <h2 className="text-sm font-semibold tracking-tight text-foreground">
-            Machine Identity
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Shown across paired gateways, peer lists, and blueprint restore dropdowns. Falls back to Machine ID when empty.
-          </p>
-        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={openDialog}
+          className="h-7 gap-1.5 px-2.5 text-xs"
+        >
+          <Pencil className="h-3 w-3" />
+          {hasName ? "Rename" : "Set name"}
+        </Button>
       </div>
 
-      <form onSubmit={handleSave} className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
-        <div className="space-y-1.5">
-          <label
-            htmlFor="machine-name-input"
-            className="block text-xs font-medium text-foreground"
-          >
-            Machine name
-          </label>
-          <input
-            id="machine-name-input"
-            type="text"
-            maxLength={64}
-            value={nameInput}
-            onChange={(e) => setNameInput(e.target.value)}
-            placeholder={identity?.machine_id || "e.g. prod-eu-1"}
-            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none ring-offset-background transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={saving || !identity}
-          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-primary px-4 text-xs font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {saving ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : saved ? (
-            <Check className="h-3.5 w-3.5" />
-          ) : null}
-          {saved ? "Saved" : "Save name"}
-        </button>
-      </form>
-
-      {error && (
-        <p className="mt-2.5 text-xs text-destructive">{error}</p>
-      )}
-
-      {identity && (
-        <div className="mt-4 flex flex-wrap gap-x-6 gap-y-1 border-t border-border/50 pt-3 text-[11px] text-muted-foreground">
-          <span>
-            <strong className="font-medium text-foreground">Machine ID:</strong>{" "}
-            <code className="font-mono">{identity.machine_id || "—"}</code>
-          </span>
-          <span>
-            <strong className="font-medium text-foreground">Display label:</strong>{" "}
-            {identity.display_name || "—"}
-          </span>
-        </div>
-      )}
-    </section>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{hasName ? "Rename machine" : "Set machine name"}</DialogTitle>
+            <DialogDescription>
+              Shown in the sidebar, paired gateways, and blueprint restore lists.
+              Falls back to <code className="font-mono text-xs">{identity.machine_id}</code> when empty.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSave} className="space-y-4">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="machine-name-dialog-input"
+                className="text-xs font-medium text-foreground"
+              >
+                Machine name
+              </label>
+              <Input
+                id="machine-name-dialog-input"
+                type="text"
+                maxLength={64}
+                autoFocus
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                placeholder="e.g. Hetzner-Primary"
+              />
+              {error && <p className="text-xs text-destructive">{error}</p>}
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" disabled={saving}>
+                {saving && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
