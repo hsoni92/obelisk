@@ -4,6 +4,7 @@ import { RestoreWizard } from "@/components/blueprint/restore-wizard";
 import { DRPanel } from "@/components/dr/dr-panel";
 import { DRServiceBackupsPanel } from "@/components/dr/dr-service-backups-panel";
 import { PageHeader } from "@/components/layout/page-header";
+import { MachineIdentityCard } from "@/components/platform/machine-identity-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -124,6 +125,7 @@ export default function DRPage() {
         </TabsContent>
 
         <TabsContent value="setup" className="mt-4 space-y-4">
+          <MachineIdentityCard />
           <RestoreWizard />
           <DRPanel onBusy={setBusy} />
 

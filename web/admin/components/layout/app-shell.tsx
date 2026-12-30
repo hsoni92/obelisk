@@ -45,11 +45,31 @@ export function AppShell({
   const [rail, setRail] = React.useState(defaultRail);
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
   const { isPeerUI, peerId } = usePeerUIContext();
+  const [machineName, setMachineName] = React.useState("");
+  React.useEffect(() => {
+    if (isPeerUI) return;
+    let active = true;
+    fetch("/api/v1/machine/identity", { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { machine_name?: string } | null) => {
+        if (active && data) setMachineName((data.machine_name ?? "").trim());
+      })
+      .catch(() => {});
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ machine_name?: string }>).detail;
+      setMachineName((detail?.machine_name ?? "").trim());
+    };
+    window.addEventListener("obelisk:machine-name-changed", onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener("obelisk:machine-name-changed", onChanged);
+    };
+  }, [isPeerUI]);
   const logoSubtitle = isPeerUI
     ? peerId
       ? `Peer console · ${peerId}`
       : "Peer console"
-    : "Admin console";
+    : machineName || "Admin console";
   const logoIndicatorClass = isPeerUI ? "bg-cyan" : "bg-broadcast";
   const [mobileSearchOpen, setMobileSearchOpen] = React.useState(false);
   const navSlotRef = React.useRef<HTMLDivElement | null>(null);
