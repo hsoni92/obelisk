@@ -54,7 +54,7 @@ func (s *Server) checkUpdate(force bool) updateStatus {
 	meta, _, err := release.ReadInstallMeta(s.HelmRoot)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		st.Error = "install metadata not found; this appliance was not installed by obelisk install"
+		st.Error = ".install-meta.json not found; install may be incomplete or obelisk-controller needs a restart after install"
 	case err != nil:
 		st.Error = "cannot read install metadata: " + err.Error()
 	default:
