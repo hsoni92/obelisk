@@ -154,6 +154,9 @@ func writeDeployJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func (s *Server) handleListRegistries(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -168,6 +171,9 @@ func (s *Server) handleListRegistries(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateRegistry(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -202,6 +208,9 @@ func (s *Server) handleCreateRegistry(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleResolveRegistry(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -225,6 +234,9 @@ func (s *Server) handleResolveRegistry(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteRegistry(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -243,6 +255,9 @@ func (s *Server) handleDeleteRegistry(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListRegistryImages(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -269,6 +284,9 @@ func (s *Server) handleListRegistryImages(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleListRegistryTags(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -302,6 +320,9 @@ func deploymentInspectQuery(r *http.Request) (image, tag string, ok bool) {
 }
 
 func (s *Server) handleInspectRegistryImage(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -326,6 +347,9 @@ func (s *Server) handleInspectRegistryImage(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleInspectPublicImage(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -490,6 +514,9 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -803,21 +830,57 @@ type unmanagedContainer struct {
 	CrashLooping bool   `json:"crash_looping"`
 	CreatedAt    string `json:"created_at,omitempty"`
 	Stage        bool   `json:"stage"`
+	Remote       bool   `json:"remote,omitempty"`
+	PeerID       string `json:"peer_id,omitempty"`
+	PeerName     string `json:"peer_name,omitempty"`
+}
+
+func (s *Server) fetchPeerUnmanagedContainers(ctx context.Context, peerID string) ([]unmanagedContainer, error) {
+	rt, upstreamHost, err := s.peerAdminProxyRoundTripper(peerID, "/api/v1/deployments/unmanaged")
+	if err != nil {
+		return nil, err
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, fmt.Sprintf("http://%s/api/v1/deployments/unmanaged?local_only=1", upstreamHost), nil)
+	if err != nil {
+		return nil, err
+	}
+	s.setPeerAuthHeader(req, peerID)
+	resp, err := (&http.Client{Transport: rt, Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("unexpected status %d", resp.StatusCode)
+	}
+	var peerData struct {
+		Containers []unmanagedContainer `json:"containers"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&peerData); err != nil {
+		return nil, err
+	}
+	return peerData.Containers, nil
 }
 
 // handleListUnmanagedContainers lists Docker containers that Obelisk started
 // for deployments it no longer tracks.
 func (s *Server) handleListUnmanagedContainers(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	dockerAvailable := true
 	list, err := mgr.ListUnmanaged(r.Context())
 	if err != nil {
-		// No Docker on this host: nothing to show rather than an error banner.
-		writeDeployJSON(w, http.StatusOK, map[string]any{"containers": []unmanagedContainer{}, "docker_available": false})
-		return
+		// No Docker on this host: nothing to show locally rather than an error banner.
+		dockerAvailable = false
+		list = nil
 	}
 	out := make([]unmanagedContainer, 0, len(list))
 	for _, c := range list {
@@ -835,10 +898,33 @@ func (s *Server) handleListUnmanagedContainers(w http.ResponseWriter, r *http.Re
 		}
 		out = append(out, item)
 	}
-	writeDeployJSON(w, http.StatusOK, map[string]any{"containers": out, "docker_available": true})
+	if r.URL.Query().Get("local_only") != "1" {
+		if reg, err := peer.LoadRegistry(config.EnsureReadablePath(s.ConfigPath)); err == nil {
+			for _, p := range reg.ListPeers() {
+				if !p.Admitted {
+					continue
+				}
+				peerList, err := s.fetchPeerUnmanagedContainers(r.Context(), p.ID)
+				if err != nil {
+					log.Printf("deployments: failed to list unmanaged containers from peer %s: %v", p.ID, err)
+					continue
+				}
+				for _, c := range peerList {
+					c.Remote = true
+					c.PeerID = p.ID
+					c.PeerName = p.ID
+					out = append(out, c)
+				}
+			}
+		}
+	}
+	writeDeployJSON(w, http.StatusOK, map[string]any{"containers": out, "docker_available": dockerAvailable})
 }
 
 func (s *Server) handleDeleteUnmanagedContainer(w http.ResponseWriter, r *http.Request) {
+	if s.proxyDeploymentToPeerIfRequested(w, r) {
+		return
+	}
 	mgr, err := s.deploymentsManager()
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -1034,6 +1120,11 @@ func (s *Server) routeAppSubdomain(next http.Handler) http.Handler {
 			}
 		}
 		if matched == nil {
+			if r.URL.Query().Get("local_only") != "1" {
+				if s.proxyAppToPeerByName(w, r, name) {
+					return
+				}
+			}
 			writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
 			return
 		}

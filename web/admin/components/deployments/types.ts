@@ -131,6 +131,9 @@ export interface UnmanagedContainer {
   crash_looping: boolean;
   stage: boolean;
   created_at?: string;
+  remote?: boolean;
+  peer_id?: string;
+  peer_name?: string;
 }
 
 export interface MetricSample {
