@@ -77,10 +77,14 @@ install_docker_packages() {
         ;;
     esac
   fi
-  # Fallback to Docker's official convenience script when distro repos lack docker (e.g. OL/RHEL).
-  if ! command -v docker >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
-    log "distro package unavailable; installing Docker via https://get.docker.com"
-    curl -fsSL https://get.docker.com | sh
+  # Do not execute unverified remote scripts as root by default.
+  if ! command -v docker >/dev/null 2>&1; then
+    if [[ "${OBELISK_ALLOW_GET_DOCKER_SCRIPT:-false}" == "true" ]] && command -v curl >/dev/null 2>&1; then
+      log "OBELISK_ALLOW_GET_DOCKER_SCRIPT=true; installing Docker via https://get.docker.com"
+      curl -fsSL https://get.docker.com | sh
+    else
+      die "docker CLI still missing after install; install Docker Engine from https://docs.docker.com/engine/install/ (or re-run with OBELISK_ALLOW_GET_DOCKER_SCRIPT=true)"
+    fi
   fi
   command -v docker >/dev/null 2>&1 || die "docker CLI still missing after install; install Docker Engine manually"
 }
