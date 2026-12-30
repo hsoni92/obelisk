@@ -136,12 +136,23 @@ func (s *Store) DeleteRegistry(id string) error {
 	return ErrNotFound
 }
 
+func cloneDeployment(d Deployment) Deployment {
+	if d.APIKeys != nil {
+		keys := make([]DeploymentAPIKey, len(d.APIKeys))
+		copy(keys, d.APIKeys)
+		d.APIKeys = keys
+	}
+	return d
+}
+
 // ListDeployments returns all deployments.
 func (s *Store) ListDeployments() []Deployment {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]Deployment, len(s.state.Deployments))
-	copy(out, s.state.Deployments)
+	for i, d := range s.state.Deployments {
+		out[i] = cloneDeployment(d)
+	}
 	return out
 }
 
@@ -151,7 +162,7 @@ func (s *Store) GetDeployment(id string) (Deployment, error) {
 	defer s.mu.RUnlock()
 	for _, d := range s.state.Deployments {
 		if d.ID == id {
-			return d, nil
+			return cloneDeployment(d), nil
 		}
 	}
 	return Deployment{}, ErrNotFound
