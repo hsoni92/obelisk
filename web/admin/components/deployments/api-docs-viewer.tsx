@@ -157,7 +157,7 @@ export function ApiDocsViewer({
     } finally {
       setLoading(false);
     }
-  }, [deployment]);
+  }, [deployment.id, deployment.peer_id]);
 
   useEffect(() => {
     void loadSpec();

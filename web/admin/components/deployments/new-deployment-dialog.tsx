@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Box, Check, Container, Globe, Loader2, RefreshCw, Hand, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -121,9 +121,11 @@ function Wizard({
   const [portsTouched, setPortsTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const targetReqRef = useRef(0);
   const peerQs = targetPeerId ? `peer_id=${encodeURIComponent(targetPeerId)}` : "";
 
   const pickTarget = async (peerId: string) => {
+    const reqId = ++targetReqRef.current;
     setTargetPeerId(peerId);
     setRegId("");
     setOptions([]);
@@ -135,13 +137,16 @@ function Wizard({
     }
     try {
       const res = await fetch(`/api/v1/registries?peer_id=${encodeURIComponent(peerId)}`);
+      if (targetReqRef.current !== reqId) return;
       if (res.ok) {
         const body = await res.json();
+        if (targetReqRef.current !== reqId) return;
         setTargetRegistries(body.registries ?? []);
       } else {
         setTargetRegistries([]);
       }
     } catch {
+      if (targetReqRef.current !== reqId) return;
       setTargetRegistries([]);
     }
   };

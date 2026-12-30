@@ -1121,7 +1121,13 @@ func (s *Server) routeAppSubdomain(next http.Handler) http.Handler {
 		}
 		if matched == nil {
 			if r.URL.Query().Get("local_only") != "1" {
-				if s.proxyAppToPeerByName(w, r, name) {
+				rClone := r.Clone(r.Context())
+				p := rClone.URL.Path
+				if !strings.HasPrefix(p, "/") {
+					p = "/" + p
+				}
+				rClone.URL.Path = "/apps/" + name + p
+				if s.proxyAppToPeerByName(w, rClone, name) {
 					return
 				}
 			}

@@ -42,9 +42,10 @@ export function DeploymentSheet({
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [creatingKey, setCreatingKey] = useState(false);
 
-  const loadAPIKeys = useCallback(async (dep: Deployment) => {
+  const loadAPIKeys = useCallback(async (id: string, peerId?: string) => {
     try {
-      const res = await fetch(`/api/v1/deployments/${dep.id}/api-keys${peerQuery(dep)}`);
+      const pq = peerId ? `?peer_id=${encodeURIComponent(peerId)}` : "";
+      const res = await fetch(`/api/v1/deployments/${id}/api-keys${pq}`);
       if (!res.ok) return;
       const data = await res.json();
       setApiKeys(Array.isArray(data.api_keys) ? data.api_keys : []);
@@ -56,11 +57,11 @@ export function DeploymentSheet({
   useEffect(() => {
     setCreatedToken(null);
     if (d?.id) {
-      void loadAPIKeys(d);
+      void loadAPIKeys(d.id, d.peer_id);
     } else {
       setApiKeys([]);
     }
-  }, [d, loadAPIKeys]);
+  }, [d?.id, d?.peer_id, loadAPIKeys]);
 
   const handleCreateKey = async () => {
     if (!d) return;
@@ -75,7 +76,7 @@ export function DeploymentSheet({
       const data = await res.json();
       if (data.token) setCreatedToken(data.token);
       setNewKeyLabel("");
-      await loadAPIKeys(d);
+      await loadAPIKeys(d.id, d.peer_id);
     } finally {
       setCreatingKey(false);
     }
@@ -87,7 +88,7 @@ export function DeploymentSheet({
       method: "DELETE",
     });
     if (res.ok) {
-      await loadAPIKeys(d);
+      await loadAPIKeys(d.id, d.peer_id);
     }
   };
   return (
@@ -156,11 +157,11 @@ export function DeploymentSheet({
                   <Button size="sm" variant="outline" onClick={() => onAction(d.id, "wake")}>
                     <Zap className="size-3.5" /> Wake
                   </Button>
-                ) : (
+                ) : d.status === "running" ? (
                   <Button size="sm" variant="outline" onClick={() => onAction(d.id, "hibernate")}>
                     Hibernate
                   </Button>
-                )}
+                ) : null}
               </div>
 
               {d.last_error && (
