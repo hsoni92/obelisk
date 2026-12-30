@@ -45,7 +45,7 @@ func fileSHA256(path string) (string, error) {
 
 func (r *Reconciler) releaseAppliedValuesHash(ctx context.Context, release string) (string, error) {
 	ns := r.namespace()
-	out, err := commandRunner(ctx, "helm", "get", "values", release, "-n", ns, "-o", "yaml", "--all")
+	out, err := commandRunner(ctx, "helm", "get", "values", release, "-n", ns, "-o", "yaml")
 	if err != nil {
 		if HelmReleaseNotFound(out, err) {
 			return "", nil
