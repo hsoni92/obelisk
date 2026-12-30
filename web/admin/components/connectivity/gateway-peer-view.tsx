@@ -52,6 +52,7 @@ import {
   peerAvailability,
 } from "@/components/connectivity/peer-stats";
 import { PeerStrip } from "@/components/connectivity/peer-strip";
+import { formatPeerLabel } from "@/lib/peer-label";
 import { relativeTime } from "@/lib/overview-series";
 import {
   connectivityPollOptions,
@@ -158,6 +159,7 @@ function matchesSearch(peer: ConnectivityPeer, q: string): boolean {
   const hay = [
     peer.id,
     peer.machine_id,
+    peer.identity?.machine_name,
     peer.tailnet_host,
     peer.remote_addr,
     peer.identity?.hostname,
@@ -205,22 +207,27 @@ function PeerRow({
     peer.machine_id ||
     (peer.tunnel_connected ? "Tunnel connected" : "Tunnel disconnected");
   const id = peer.identity;
+  const displayLabel = formatPeerLabel(peer);
   const installedBuild = id?.installed_build;
-  const targetBuild =
-    peer.pending_update_build ??
-    id?.update_target_build ??
-    id?.latest_build;
+  const latestBuild = id?.latest_build;
   const isUpdating = id?.update_phase === "running";
   const isQueued = !isUpdating && Boolean(peer.pending_update_build);
   const isFailed = !isUpdating && !isQueued && id?.update_phase === "failed";
+  const hasNewerBuild = Boolean(
+    id?.update_available &&
+      latestBuild &&
+      (!installedBuild || latestBuild > installedBuild),
+  );
+  const targetBuild =
+    peer.pending_update_build ??
+    (isUpdating ? id?.update_target_build : undefined) ??
+    (hasNewerBuild ? latestBuild : undefined) ??
+    id?.update_target_build ??
+    latestBuild;
   const canUpdate =
     !isUpdating &&
     !isQueued &&
-    Boolean(
-      id?.update_available &&
-        targetBuild &&
-        (!installedBuild || targetBuild > installedBuild),
-    );
+    Boolean(hasNewerBuild);
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
@@ -241,9 +248,9 @@ function PeerRow({
               <div className="flex flex-wrap items-center gap-1.5">
                 <span
                   className="truncate text-[13px] font-medium text-foreground"
-                  title={peer.id}
+                  title={displayLabel !== peer.id ? `${displayLabel} (${peer.id})` : peer.id}
                 >
-                  {peer.id}
+                  {displayLabel}
                 </span>
                 {peer.duplicate_machine_id ? (
                   <Badge
@@ -577,7 +584,7 @@ function PairingRequestCard({
             <StatusDot tone={request.denied ? "bad" : "warn"} pulse={!request.denied} />
             <div className="min-w-0">
               <p className="truncate text-[13px] font-medium text-foreground">
-                {request.identity?.hostname || request.id}
+                {request.identity?.machine_name || request.identity?.hostname || request.id}
               </p>
               <p className="truncate font-mono text-[11px] text-muted-foreground">
                 {request.id}
@@ -685,7 +692,7 @@ export function GatewayPeerView() {
     try {
       await triggerUpdate({ peerId: peer.id, targetBuild }).unwrap();
       toast.success(
-        `Queued update for ${peer.id} to build-${targetBuild}. It starts on the next heartbeat.`,
+        `Queued update for ${formatPeerLabel(peer)} to build-${targetBuild}. It starts on the next heartbeat.`,
       );
       setPendingUpdate(null);
     } catch (e) {
@@ -756,18 +763,25 @@ export function GatewayPeerView() {
       return matchesSearch(peer, query);
     })
     .sort((a, b) => {
+      let cmp = 0;
       switch (sortBy) {
         case "cpu":
-          return (b.identity?.cpus ?? 0) - (a.identity?.cpus ?? 0);
+          cmp = (b.identity?.cpus ?? 0) - (a.identity?.cpus ?? 0);
+          break;
         case "memory":
-          return (b.identity?.memory_mb ?? 0) - (a.identity?.memory_mb ?? 0);
+          cmp = (b.identity?.memory_mb ?? 0) - (a.identity?.memory_mb ?? 0);
+          break;
         case "disk":
-          return (b.identity?.disk_total_mb ?? 0) - (a.identity?.disk_total_mb ?? 0);
+          cmp = (b.identity?.disk_total_mb ?? 0) - (a.identity?.disk_total_mb ?? 0);
+          break;
         case "name":
-          return a.id.localeCompare(b.id);
+          cmp = formatPeerLabel(a).localeCompare(formatPeerLabel(b));
+          break;
         default:
-          return (STATUS_RANK[a.state] ?? 9) - (STATUS_RANK[b.state] ?? 9);
+          cmp = (STATUS_RANK[a.state] ?? 9) - (STATUS_RANK[b.state] ?? 9);
       }
+      if (cmp !== 0) return cmp;
+      return a.id.localeCompare(b.id);
     });
 
   const filterOptions: {
@@ -1097,7 +1111,7 @@ export function GatewayPeerView() {
             <AlertDialogDescription>
               Queue{" "}
               <span className="font-mono text-foreground">
-                {pendingUpdate?.peer.id}
+                {pendingUpdate ? formatPeerLabel(pendingUpdate.peer) : ""}
               </span>{" "}
               to update from{" "}
               <span className="font-mono">
