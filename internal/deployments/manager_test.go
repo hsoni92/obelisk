@@ -41,7 +41,7 @@ func (m *mockDockerRunner) Pull(_ context.Context, imageRef string) error {
 	return nil
 }
 
-func (m *mockDockerRunner) Run(_ context.Context, name, _ string, _ []PortMapping, _ []string, _ []VolumeMount, _ map[string]string, restart string) (string, error) {
+func (m *mockDockerRunner) Run(_ context.Context, name, _ string, _ []PortMapping, _ []string, _ []VolumeMount, _ map[string]string, restart string, _ ResourceLimits) (string, error) {
 	m.nextID++
 	m.ran = append(m.ran, name)
 	m.restarts = append(m.restarts, restart)

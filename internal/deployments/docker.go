@@ -18,11 +18,17 @@ func registryLoginServer(provider RegistryProvider) string {
 	return ""
 }
 
+// ResourceLimits holds optional container CPU and memory limits.
+type ResourceLimits struct {
+	MemoryLimitMB int
+	CPULimit      float64
+}
+
 // DockerRunner abstracts Docker container lifecycle operations for testability.
 type DockerRunner interface {
 	Login(ctx context.Context, cred RegistryCredential) error
 	Pull(ctx context.Context, imageRef string) error
-	Run(ctx context.Context, name string, imageRef string, ports []PortMapping, env []string, volumes []VolumeMount, labels map[string]string, restart string) (string, error)
+	Run(ctx context.Context, name string, imageRef string, ports []PortMapping, env []string, volumes []VolumeMount, labels map[string]string, restart string, limits ResourceLimits) (string, error)
 	PublishedTCPPort(ctx context.Context, containerIDOrName string, containerPort int) (int, error)
 	RemoveOrphanDeploymentContainers(ctx context.Context, deploymentID, keepContainerID string) error
 	StopAndRemove(ctx context.Context, containerIDOrName string) error
@@ -88,11 +94,17 @@ func (r *CLIDockerRunner) Pull(ctx context.Context, imageRef string) error {
 	return nil
 }
 
-func (r *CLIDockerRunner) Run(ctx context.Context, name string, imageRef string, ports []PortMapping, env []string, volumes []VolumeMount, labels map[string]string, restart string) (string, error) {
+func (r *CLIDockerRunner) Run(ctx context.Context, name string, imageRef string, ports []PortMapping, env []string, volumes []VolumeMount, labels map[string]string, restart string, limits ResourceLimits) (string, error) {
 	if restart == "" {
 		restart = ProductionRestartPolicy
 	}
 	args := []string{"run", "-d", "--name", name, "--restart", restart}
+	if limits.MemoryLimitMB > 0 {
+		args = append(args, "--memory", fmt.Sprintf("%dm", limits.MemoryLimitMB))
+	}
+	if limits.CPULimit > 0 {
+		args = append(args, "--cpus", strconv.FormatFloat(limits.CPULimit, 'f', -1, 64))
+	}
 	for _, p := range ports {
 		proto := p.Protocol
 		if proto == "" {

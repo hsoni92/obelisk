@@ -109,6 +109,8 @@ type Deployment struct {
 	Ports                []PortMapping      `json:"ports,omitempty"`
 	EnvVars              []EnvVar           `json:"env_vars,omitempty"`
 	Volumes              []VolumeMount      `json:"volumes,omitempty"`
+	MemoryLimitMB        int                `json:"memory_limit_mb,omitempty"`
+	CPULimit             float64            `json:"cpu_limit,omitempty"`
 	APIKeys              []DeploymentAPIKey `json:"api_keys,omitempty"`
 	AutoExpose           bool               `json:"auto_expose"`
 	PublicURL            string             `json:"public_url,omitempty"`
