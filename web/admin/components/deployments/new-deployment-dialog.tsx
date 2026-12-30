@@ -112,6 +112,8 @@ function Wizard({
     { hostPort: DEFAULTS.hostPort, containerPort: DEFAULTS.containerPort },
   ]);
   const [health, setHealth] = useState(DEFAULTS.health);
+  const [memoryLimitMB, setMemoryLimitMB] = useState("");
+  const [cpuLimit, setCpuLimit] = useState("");
   const [envEntries, setEnvEntries] = useState<EnvEntry[]>([]);
   const [policy, setPolicy] = useState<UpdatePolicy>("auto_digest");
   const [autoExpose, setAutoExpose] = useState(true);
@@ -251,6 +253,8 @@ function Wizard({
           tag: tag.trim() || "latest",
           update_policy: policy,
           health_check_path: health,
+          memory_limit_mb: memoryLimitMB.trim() ? Math.max(0, Number.parseInt(memoryLimitMB, 10) || 0) : undefined,
+          cpu_limit: cpuLimit.trim() ? Math.max(0, Number.parseFloat(cpuLimit) || 0) : undefined,
           auto_expose: true,
           ports: ports
             .filter((p) => Number(p.containerPort) > 0)
@@ -427,6 +431,33 @@ function Wizard({
                 </p>
               </div>
 
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="dep-mem">Memory limit (MB)</Label>
+                  <Input
+                    id="dep-mem"
+                    type="number"
+                    min={0}
+                    step={64}
+                    value={memoryLimitMB}
+                    onChange={(e) => setMemoryLimitMB(e.target.value)}
+                    placeholder="Unlimited (e.g. 512)"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="dep-cpu">CPU limit (cores)</Label>
+                  <Input
+                    id="dep-cpu"
+                    type="number"
+                    min={0}
+                    step={0.25}
+                    value={cpuLimit}
+                    onChange={(e) => setCpuLimit(e.target.value)}
+                    placeholder="Unlimited (e.g. 1)"
+                  />
+                </div>
+              </div>
+
               <EnvConfigurator entries={envEntries} onChange={setEnvEntries} />
             </>
           )}
@@ -467,6 +498,17 @@ function Wizard({
                     .filter((p) => p.containerPort)
                     .map((p) => `${p.hostPort || "auto"} → ${p.containerPort}`)
                     .join(", ")}
+                </dd>
+                <dt className="text-muted-foreground">Resources</dt>
+                <dd className="font-mono">
+                  {memoryLimitMB.trim() || cpuLimit.trim()
+                    ? [
+                        memoryLimitMB.trim() ? `${memoryLimitMB.trim()} MB` : null,
+                        cpuLimit.trim() ? `${cpuLimit.trim()} CPU` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : "Unlimited"}
                 </dd>
                 <dt className="text-muted-foreground">Environment</dt>
                 <dd>{envCount === 0 ? "None" : `${envCount} variable${envCount === 1 ? "" : "s"}`}</dd>

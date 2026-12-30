@@ -302,9 +302,14 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 	var checkPorts []int
 	var stagedID string
 
+	limits := ResourceLimits{
+		MemoryLimitMB: d.MemoryLimitMB,
+		CPULimit:      d.CPULimit,
+	}
+
 	if len(d.Ports) > 0 {
 		stageName := fmt.Sprintf("obelisk-dep-%s-%d-stage", d.ID, time.Now().Unix())
-		stagedID, err = m.Docker.Run(ctx, stageName, imageRef, ephemeralPortMappings(d.Ports), envList, d.Volumes, labels, StageRestartPolicy)
+		stagedID, err = m.Docker.Run(ctx, stageName, imageRef, ephemeralPortMappings(d.Ports), envList, d.Volumes, labels, StageRestartPolicy, limits)
 		if err != nil {
 			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 		}
@@ -329,7 +334,7 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 	containerName := fmt.Sprintf("obelisk-dep-%s-%d", d.ID, time.Now().Unix())
 	var newContainerID string
 	if len(d.Ports) == 0 {
-		newContainerID, err = m.Docker.Run(ctx, containerName, imageRef, nil, envList, d.Volumes, labels, ProductionRestartPolicy)
+		newContainerID, err = m.Docker.Run(ctx, containerName, imageRef, nil, envList, d.Volumes, labels, ProductionRestartPolicy, limits)
 		if err != nil {
 			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 		}
@@ -362,7 +367,7 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 		if prevContainer != "" {
 			_ = m.Docker.StopAndRemove(ctx, prevContainer)
 		}
-		newContainerID, err = m.Docker.Run(ctx, containerName, imageRef, d.Ports, envList, d.Volumes, labels, ProductionRestartPolicy)
+		newContainerID, err = m.Docker.Run(ctx, containerName, imageRef, d.Ports, envList, d.Volumes, labels, ProductionRestartPolicy, limits)
 		if err != nil {
 			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 		}

@@ -42,6 +42,12 @@ export function EditDeploymentDialog({
   const [hibernateIdleSeconds, setHibernateIdleSeconds] = useState(
     String(deployment.hibernate_idle_seconds && deployment.hibernate_idle_seconds > 0 ? deployment.hibernate_idle_seconds : 300)
   );
+  const [memoryLimitMB, setMemoryLimitMB] = useState(
+    deployment.memory_limit_mb && deployment.memory_limit_mb > 0 ? String(deployment.memory_limit_mb) : ""
+  );
+  const [cpuLimit, setCpuLimit] = useState(
+    deployment.cpu_limit && deployment.cpu_limit > 0 ? String(deployment.cpu_limit) : ""
+  );
   const [envEntries, setEnvEntries] = useState<EnvEntry[]>(() =>
     envVarsToEntries(deployment.env_vars ?? [])
   );
@@ -56,6 +62,12 @@ export function EditDeploymentDialog({
     setHibernateEnabled(Boolean(deployment.hibernate_enabled));
     setHibernateIdleSeconds(
       String(deployment.hibernate_idle_seconds && deployment.hibernate_idle_seconds > 0 ? deployment.hibernate_idle_seconds : 300)
+    );
+    setMemoryLimitMB(
+      deployment.memory_limit_mb && deployment.memory_limit_mb > 0 ? String(deployment.memory_limit_mb) : ""
+    );
+    setCpuLimit(
+      deployment.cpu_limit && deployment.cpu_limit > 0 ? String(deployment.cpu_limit) : ""
     );
     setEnvEntries(envVarsToEntries(deployment.env_vars ?? []));
   }, [open, deployment]);
@@ -73,6 +85,8 @@ export function EditDeploymentDialog({
           openapi_path: openAPIPath.trim(),
           hibernate_enabled: hibernateEnabled,
           hibernate_idle_seconds: Math.max(10, Number.parseInt(hibernateIdleSeconds, 10) || 300),
+          memory_limit_mb: memoryLimitMB.trim() ? Math.max(0, Number.parseInt(memoryLimitMB, 10) || 0) : 0,
+          cpu_limit: cpuLimit.trim() ? Math.max(0, Number.parseFloat(cpuLimit) || 0) : 0,
           env_vars: envEntriesToVars(envEntries),
         }),
       });
@@ -133,6 +147,30 @@ export function EditDeploymentDialog({
                 value={openAPIPath}
                 onChange={(e) => setOpenAPIPath(e.target.value)}
                 placeholder="/openapi.json"
+                className="h-8 font-mono text-xs"
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="font-medium text-muted-foreground">Memory limit (MB)</span>
+              <Input
+                type="number"
+                min={0}
+                step={64}
+                value={memoryLimitMB}
+                onChange={(e) => setMemoryLimitMB(e.target.value)}
+                placeholder="Unlimited"
+                className="h-8 font-mono text-xs"
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="font-medium text-muted-foreground">CPU limit (cores)</span>
+              <Input
+                type="number"
+                min={0}
+                step={0.25}
+                value={cpuLimit}
+                onChange={(e) => setCpuLimit(e.target.value)}
+                placeholder="Unlimited"
                 className="h-8 font-mono text-xs"
               />
             </label>

@@ -52,6 +52,8 @@ export interface Deployment {
   openapi_path?: string;
   ports?: PortMapping[];
   env_vars?: EnvVar[];
+  memory_limit_mb?: number;
+  cpu_limit?: number;
   auto_expose: boolean;
   public_url?: string;
   hibernate_enabled?: boolean;

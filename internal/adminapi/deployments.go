@@ -531,6 +531,10 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "name and image are required"})
 		return
 	}
+	if req.MemoryLimitMB < 0 || req.CPULimit < 0 {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "memory_limit_mb and cpu_limit must be non-negative"})
+		return
+	}
 	if err := assignAutoHostPorts(mgr.Store.ListDeployments(), req.Ports); err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -597,6 +601,8 @@ func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Reques
 		ProjectID            *string                   `json:"project_id"`
 		HibernateEnabled     *bool                     `json:"hibernate_enabled"`
 		HibernateIdleSeconds *int                      `json:"hibernate_idle_seconds"`
+		MemoryLimitMB        *int                      `json:"memory_limit_mb"`
+		CPULimit             *float64                  `json:"cpu_limit"`
 		EnvVars              []deployments.EnvVar      `json:"env_vars"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
@@ -629,6 +635,20 @@ func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Reques
 	}
 	if existing.HibernateEnabled && existing.HibernateIdleSeconds <= 0 {
 		existing.HibernateIdleSeconds = deployments.DefaultHibernateIdleSeconds
+	}
+	if patch.MemoryLimitMB != nil {
+		if *patch.MemoryLimitMB < 0 {
+			writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "memory_limit_mb must be non-negative"})
+			return
+		}
+		existing.MemoryLimitMB = *patch.MemoryLimitMB
+	}
+	if patch.CPULimit != nil {
+		if *patch.CPULimit < 0 {
+			writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "cpu_limit must be non-negative"})
+			return
+		}
+		existing.CPULimit = *patch.CPULimit
 	}
 	if patch.EnvVars != nil {
 		existing.EnvVars = patch.EnvVars
