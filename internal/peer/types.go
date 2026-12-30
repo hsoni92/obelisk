@@ -28,7 +28,9 @@ type AdvertiseRequest struct {
 
 // PeerIdentity is the self-reported identity of a local appliance.
 type PeerIdentity struct {
-	Hostname   string   `json:"hostname,omitempty"`
+	MachineName string   `json:"machine_name,omitempty"`
+	InstanceID  string   `json:"instance_id,omitempty"`
+	Hostname    string   `json:"hostname,omitempty"`
 	OS         string   `json:"os,omitempty"`       // e.g. "Ubuntu 24.04.1 LTS"
 	Kernel     string   `json:"kernel,omitempty"`   // e.g. "6.8.0-45-generic"
 	Platform   string   `json:"platform,omitempty"` // GOOS/GOARCH

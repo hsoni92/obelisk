@@ -8,7 +8,34 @@ import (
 
 // Machine holds stable appliance identity (backup bucket name, restore correlation).
 type Machine struct {
-	ID string `yaml:"id" json:"id"`
+	ID   string `yaml:"id" json:"id"`
+	Name string `yaml:"name,omitempty" json:"name,omitempty"`
+}
+
+// MachineDisplayName returns the human-readable machine name when set,
+// falling back to machine.id.
+func MachineDisplayName(s Spec) string {
+	if n := strings.TrimSpace(s.Machine.Name); n != "" {
+		return n
+	}
+	return strings.TrimSpace(s.Machine.ID)
+}
+
+// ValidateMachineName validates the optional mutable display name.
+func ValidateMachineName(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	if len(name) > 64 {
+		return fmt.Errorf("machine.name must be 64 characters or fewer")
+	}
+	for _, r := range name {
+		if r < 32 || r == 127 {
+			return fmt.Errorf("machine.name must not contain control characters")
+		}
+	}
+	return nil
 }
 
 // Backup layout inside the machine bucket (operator does not configure these).

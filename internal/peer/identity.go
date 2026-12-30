@@ -25,6 +25,8 @@ var processStart = time.Now().UTC()
 func CollectIdentity(spec obelisk.Spec) *PeerIdentity {
 	diskTotalMB, diskFreeMB := diskStatsMB("/")
 	id := &PeerIdentity{
+		MachineName: strings.TrimSpace(spec.Machine.Name),
+		InstanceID:  LoadOrCreateInstanceID(),
 		OS:          osPrettyName(),
 		Kernel:      readTrim("/proc/sys/kernel/osrelease"),
 		Platform:    runtime.GOOS + "/" + runtime.GOARCH,
@@ -172,4 +174,50 @@ func ClearPairingNonce(configPath string) {
 	pairingMu.Lock()
 	defer pairingMu.Unlock()
 	_ = os.Remove(pairingPath(configPath))
+}
+
+const instanceIDFile = "machine.instance.id"
+
+var (
+	instanceIDMu    sync.Mutex
+	cachedInstanceID string
+)
+
+// LoadOrCreateInstanceID returns a random UUID-like ID unique to this local
+// installation. It is never stored in obelisk.yaml or exported into blueprints,
+// so two machines sharing the same machine.id always have distinct instance IDs.
+func LoadOrCreateInstanceID() string {
+	instanceIDMu.Lock()
+	defer instanceIDMu.Unlock()
+	if cachedInstanceID != "" {
+		return cachedInstanceID
+	}
+	cfgPath := strings.TrimSpace(os.Getenv("OBELISK_CONFIG_PATH"))
+	if cfgPath == "" {
+		cfgPath = config.DefaultPath
+	}
+	p := filepath.Join(config.CredentialsDir(cfgPath), instanceIDFile)
+	if data, err := os.ReadFile(p); err == nil {
+		if id := strings.TrimSpace(string(data)); id != "" {
+			cachedInstanceID = id
+			return id
+		}
+	}
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	id := hex.EncodeToString(b[:4]) + "-" +
+		hex.EncodeToString(b[4:6]) + "-" +
+		hex.EncodeToString(b[6:8]) + "-" +
+		hex.EncodeToString(b[8:10]) + "-" +
+		hex.EncodeToString(b[10:16])
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err == nil {
+		tmp := p + ".tmp"
+		if err := os.WriteFile(tmp, []byte(id+"\n"), 0o600); err == nil {
+			_ = os.Rename(tmp, p)
+		}
+	}
+	cachedInstanceID = id
+	return id
 }
