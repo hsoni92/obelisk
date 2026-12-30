@@ -36,6 +36,7 @@ export function PeerIdentityGrid({
   layout?: "stacked" | "grid";
 }) {
   const rows: [string, string | undefined][] = [
+    ["Machine name", identity?.machine_name],
     ["Host name", identity?.hostname],
     ["Machine ID", machineId],
     ["Seen from", remoteAddr],
