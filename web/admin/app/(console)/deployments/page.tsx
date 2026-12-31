@@ -38,12 +38,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusDot } from "@/components/ui/status-dot";
+import { federatedPeerLabel } from "@/lib/federated-peer-label";
+import { formatPeerLabel } from "@/lib/peer-label";
 import { toast } from "@/lib/toast";
 
 export default function DeploymentsPage() {
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [registries, setRegistries] = useState<RegistryCredential[]>([]);
   const [peers, setPeers] = useState<{ id: string; name?: string; admitted?: boolean }[]>([]);
+  const [actionBusyKey, setActionBusyKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [unmanaged, setUnmanaged] = useState<UnmanagedContainer[]>([]);
   const [showCreate, setShowCreate] = useState(false);
@@ -67,7 +70,24 @@ export default function DeploymentsPage() {
       if (pRes?.ok) {
         const pData = await pRes.json().catch(() => ({}));
         const list = Array.isArray(pData.peers) ? pData.peers : [];
-        setPeers(list.filter((p: { id?: string; admitted?: boolean }) => p.id && p.admitted !== false));
+        setPeers(
+          list
+            .filter((p: { id?: string; admitted?: boolean }) => p.id && p.admitted !== false)
+            .map(
+              (p: {
+                id: string;
+                machine_id?: string;
+                identity?: { machine_name?: string };
+              }) => ({
+                id: p.id,
+                name: formatPeerLabel({
+                  id: p.id,
+                  machine_id: p.machine_id,
+                  machine_name: p.identity?.machine_name,
+                }),
+              }),
+            ),
+        );
       }
     } catch (e) {
       toast.error("Failed to load deployments", e instanceof Error ? e.message : undefined);
@@ -106,14 +126,44 @@ export default function DeploymentsPage() {
     return () => clearInterval(id);
   }, [deployments, selected, loadAll, openDetails]);
 
-  const triggerAction = async (id: string, action: "check" | "update" | "rollback" | "hibernate" | "wake") => {
-    const target = deployments.find((d) => d.id === id) ?? selected;
-    const res = await fetch(`/api/v1/deployments/${id}/${action}${peerQuery(target)}`, { method: "POST" });
-    if (!res.ok) toast.error(`Couldn’t ${action}`, await apiError(res, "Please try again."));
-    else
+  const deploymentKey = (d: Pick<Deployment, "id" | "peer_id">) =>
+    d.peer_id ? `${d.peer_id}:${d.id}` : d.id;
+
+  const triggerAction = async (
+    target: Deployment,
+    action: "check" | "update" | "rollback" | "hibernate" | "wake",
+  ) => {
+    const busyKey = `${deploymentKey(target)}:${action}`;
+    const rolloutAction = action === "update" || action === "rollback" || action === "check";
+    if (rolloutAction) setActionBusyKey(busyKey);
+    try {
+      const res = await fetch(`/api/v1/deployments/${target.id}/${action}${peerQuery(target)}`, { method: "POST" });
+      if (!res.ok) {
+        toast.error(`Couldn’t ${action}`, await apiError(res, "Please try again."));
+        return;
+      }
+      const rolloutStarted = res.status === 202;
+      if (rolloutStarted && selected && deploymentKey(selected) === deploymentKey(target)) {
+        const body = (await res.json().catch(() => null)) as Deployment | null;
+        if (body?.status === "updating") {
+          setSelected((prev) =>
+            prev && deploymentKey(prev) === deploymentKey(target)
+              ? {
+                  ...prev,
+                  ...body,
+                  remote: prev.remote,
+                  peer_id: prev.peer_id,
+                  peer_name: prev.peer_name,
+                }
+              : prev,
+          );
+        }
+      }
       toast.success(
         action === "check"
-          ? "Checked registry"
+          ? rolloutStarted
+            ? "New image found — update started"
+            : "Checked registry — up to date"
           : action === "update"
             ? "Update started"
             : action === "rollback"
@@ -122,8 +172,11 @@ export default function DeploymentsPage() {
                 ? "Container hibernated"
                 : "Container waking",
       );
-    await loadAll();
-    if (selected?.id === id) await openDetails(selected);
+      await loadAll();
+      if (selected && deploymentKey(selected) === deploymentKey(target)) await openDetails(target);
+    } finally {
+      if (rolloutAction) setActionBusyKey(null);
+    }
   };
 
   const confirmDelete = async () => {
@@ -214,7 +267,7 @@ export default function DeploymentsPage() {
               <tbody>
                 {deployments.map((d) => (
                   <tr
-                    key={d.id}
+                    key={deploymentKey(d)}
                     onClick={() => void openDetails(d)}
                     className="cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-muted/50"
                   >
@@ -223,7 +276,7 @@ export default function DeploymentsPage() {
                         <p className="font-medium">{d.name}</p>
                         {d.remote && (
                           <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-400">
-                            Remote · {d.peer_name ?? d.peer_id}
+                            Remote · {federatedPeerLabel(d)}
                           </span>
                         )}
                       </div>
@@ -257,9 +310,9 @@ export default function DeploymentsPage() {
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem onSelect={() => void openDetails(d)}>View details</DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void triggerAction(d.id, "check")}>Check for update</DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void triggerAction(d.id, "update")}>Update now</DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void triggerAction(d.id, "rollback")}>Roll back</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void triggerAction(d, "check")}>Check for update</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void triggerAction(d, "update")}>Update now</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void triggerAction(d, "rollback")}>Roll back</DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem className="text-destructive" onSelect={() => setDeleteTarget(d)}>
                             Delete
@@ -295,7 +348,7 @@ export default function DeploymentsPage() {
                     <p className="truncate font-mono text-xs">{c.name}</p>
                     {c.remote && (
                       <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-400">
-                        Remote · {c.peer_name ?? c.peer_id}
+                        Remote · {federatedPeerLabel(c)}
                       </span>
                     )}
                   </div>
@@ -337,7 +390,16 @@ export default function DeploymentsPage() {
         rollouts={rollouts}
         logs={logs}
         onClose={() => setSelected(null)}
-        onAction={(id, a) => void triggerAction(id, a)}
+        onAction={triggerAction}
+        onRefresh={async () => {
+          await loadAll();
+          if (selected) await openDetails(selected);
+        }}
+        actionBusy={
+          selected != null &&
+          actionBusyKey != null &&
+          actionBusyKey.startsWith(`${deploymentKey(selected)}:`)
+        }
       />
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(o) => !o && setDeleteTarget(null)}>

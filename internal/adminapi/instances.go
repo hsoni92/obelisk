@@ -31,6 +31,7 @@ type instanceView struct {
 	Reason        string                         `json:"reason,omitempty"`
 	Origin        string                         `json:"origin,omitempty"` // local | federated
 	PeerID        string                         `json:"peer_id,omitempty"`
+	PeerName      string                         `json:"peer_name,omitempty"`
 	AdminUI       obelisk.InstanceAdminUIView    `json:"admin_ui"`
 	Deployment    instanceDeploymentView         `json:"deployment"`
 	ProjectLocked bool                           `json:"project_locked"`
@@ -137,6 +138,10 @@ func listInstanceViews(cfg string, spec obelisk.Spec, states map[string]string) 
 	if err != nil {
 		return list
 	}
+	peerNames := make(map[string]string)
+	for _, p := range reg.ListPeers() {
+		peerNames[p.ID] = peer.DisplayName(p)
+	}
 	for _, ft := range reg.FederatedTargets(spec, 0) {
 		st := "running"
 		reason := ""
@@ -147,6 +152,7 @@ func listInstanceViews(cfg string, spec obelisk.Spec, states map[string]string) 
 		v := enrichInstanceView(ft.Inst, st, spec)
 		v.Origin = "federated"
 		v.PeerID = ft.PeerID
+		v.PeerName = peerNames[ft.PeerID]
 		v.ReasonCode = reason
 		v.Reason = reason
 		list = append(list, v)

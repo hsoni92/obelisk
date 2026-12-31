@@ -299,8 +299,8 @@ export function ServicesTable({
                 </span>
                 {inst.display_name || federated ? (
                   <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                    {federated && inst.peer_id
-                      ? `${inst.peer_id} · ${inst.id}`
+                    {federated
+                      ? `${inst.peer_name?.trim() || inst.peer_id || "peer"} · ${inst.id}`
                       : inst.id}
                   </span>
                 ) : null}
@@ -855,7 +855,9 @@ function ServicesMobileList({
                   </div>
                   <p className="truncate font-mono text-[11px] text-muted-foreground">
                     {inst.type}
-                    {federated && inst.peer_id ? ` · ${inst.peer_id}` : ""}
+                    {federated && inst.peer_id
+                      ? ` · ${inst.peer_name?.trim() || inst.peer_id}`
+                      : ""}
                   </p>
                 </div>
               </button>

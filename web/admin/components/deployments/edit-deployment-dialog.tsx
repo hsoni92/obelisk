@@ -32,7 +32,7 @@ export function EditDeploymentDialog({
   deployment: Deployment;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSaved: (redeploy: boolean) => void;
+  onSaved: () => void;
 }) {
   const [tag, setTag] = useState(deployment.tag ?? "latest");
   const [policy, setPolicy] = useState<UpdatePolicy>(deployment.update_policy ?? "auto_digest");
@@ -88,14 +88,15 @@ export function EditDeploymentDialog({
           memory_limit_mb: memoryLimitMB.trim() ? Math.max(0, Number.parseInt(memoryLimitMB, 10) || 0) : 0,
           cpu_limit: cpuLimit.trim() ? Math.max(0, Number.parseFloat(cpuLimit) || 0) : 0,
           env_vars: envEntriesToVars(envEntries),
+          redeploy,
         }),
       });
       if (!res.ok) {
         toast.error("Failed to update deployment", await apiError(res, "Could not save changes"));
         return;
       }
-      toast.success(redeploy ? "Saved — redeploy triggered" : "Deployment settings saved");
-      onSaved(redeploy);
+      toast.success(redeploy ? "Saved — redeploy started" : "Deployment settings saved");
+      onSaved();
       onOpenChange(false);
     } finally {
       setSaving(false);

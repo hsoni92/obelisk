@@ -495,7 +495,7 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 						Deployment: d,
 						Remote:     true,
 						PeerID:     p.ID,
-						PeerName:   p.ID,
+						PeerName:   peer.DisplayName(p),
 					})
 				}
 			}
@@ -505,10 +505,7 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 	baseURL := credentials.DefaultAdminPublicURL(r.Context())
 	for i := range out {
 		out[i].Deployment = withDeploymentPublicURL(baseURL, out[i].Deployment)
-		for j := range out[i].Deployment.APIKeys {
-			out[i].Deployment.APIKeys[j].Hash = ""
-			out[i].Deployment.APIKeys[j].Token = ""
-		}
+		out[i].Deployment.APIKeys = nil
 	}
 	writeDeployJSON(w, http.StatusOK, map[string]any{"deployments": out})
 }
@@ -570,6 +567,7 @@ func (s *Server) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dep = withDeploymentPublicURL(credentials.DefaultAdminPublicURL(r.Context()), dep)
+	dep.APIKeys = nil
 	rollouts := mgr.Store.ListRolloutEvents(id)
 	writeDeployJSON(w, http.StatusOK, map[string]any{
 		"deployment": dep,
@@ -604,6 +602,7 @@ func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Reques
 		MemoryLimitMB        *int                      `json:"memory_limit_mb"`
 		CPULimit             *float64                  `json:"cpu_limit"`
 		EnvVars              []deployments.EnvVar      `json:"env_vars"`
+		Redeploy             *bool                     `json:"redeploy"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -658,6 +657,12 @@ func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Reques
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	if patch.Redeploy != nil && *patch.Redeploy {
+		s.scheduleDeploymentRollout(mgr, id)
+		if refreshed, err := mgr.Store.GetDeployment(id); err == nil {
+			updated = refreshed
+		}
+	}
 	writeDeployJSON(w, http.StatusOK, updated)
 }
 
@@ -694,9 +699,16 @@ func (s *Server) handleCheckDeployment(w http.ResponseWriter, r *http.Request) {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	dep, err := mgr.CheckDeployment(r.Context(), r.PathValue("id"))
+	id := r.PathValue("id")
+	dep, rolloutDigest, err := mgr.CheckDeployment(r.Context(), id)
 	if err != nil {
 		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	if rolloutDigest != "" {
+		dep = s.markDeploymentUpdating(mgr, id)
+		mgr.ScheduleUpdateToDigest(id, rolloutDigest, "auto")
+		writeDeployJSON(w, http.StatusAccepted, dep)
 		return
 	}
 	writeDeployJSON(w, http.StatusOK, dep)
@@ -714,19 +726,33 @@ func (s *Server) handleUpdateDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	id := r.PathValue("id")
-	dep, err := mgr.Store.GetDeployment(id)
-	if err != nil {
+	if _, err := mgr.Store.GetDeployment(id); err != nil {
 		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
 		return
 	}
-	// Kick off pull & swap asynchronously so client disconnects or HTTP timeouts
-	// do not cancel docker pull with SIGKILL.
-	go func(id string) {
-		ctx, cancel := context.WithTimeout(context.Background(), deploymentRolloutTimeout)
-		defer cancel()
-		_, _ = mgr.UpdateToDigest(ctx, id, "", "manual")
-	}(id)
+	dep := s.markDeploymentUpdating(mgr, id)
+	mgr.ScheduleUpdateToDigest(id, "", "manual")
 	writeDeployJSON(w, http.StatusAccepted, dep)
+}
+
+func (s *Server) markDeploymentUpdating(mgr *deployments.Manager, id string) deployments.Deployment {
+	dep, err := mgr.Store.GetDeployment(id)
+	if err != nil {
+		return deployments.Deployment{}
+	}
+	dep.Status = deployments.StatusUpdating
+	dep.LastError = ""
+	if updated, uerr := mgr.Store.UpdateDeployment(dep); uerr == nil {
+		dep = updated
+	}
+	return dep
+}
+
+// scheduleDeploymentRollout marks the deployment updating and kicks off pull & swap
+// asynchronously so client disconnects or HTTP timeouts do not cancel docker pull.
+func (s *Server) scheduleDeploymentRollout(mgr *deployments.Manager, id string) {
+	_ = s.markDeploymentUpdating(mgr, id)
+	mgr.ScheduleUpdateToDigest(id, "", "manual")
 }
 
 func (s *Server) handleRollbackDeployment(w http.ResponseWriter, r *http.Request) {
@@ -748,12 +774,13 @@ func (s *Server) handleRollbackDeployment(w http.ResponseWriter, r *http.Request
 		TargetDigest string `json:"target_digest"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	// Run asynchronously so client disconnects or gateway proxy timeouts do not kill docker pull.
+	targetDigest := body.TargetDigest
+	dep = s.markDeploymentUpdating(mgr, id)
 	go func(id, targetDigest string) {
 		ctx, cancel := context.WithTimeout(context.Background(), deploymentRolloutTimeout)
 		defer cancel()
 		_, _ = mgr.RollbackDeployment(ctx, id, targetDigest)
-	}(id, body.TargetDigest)
+	}(id, targetDigest)
 	writeDeployJSON(w, http.StatusAccepted, dep)
 }
 
@@ -932,7 +959,7 @@ func (s *Server) handleListUnmanagedContainers(w http.ResponseWriter, r *http.Re
 				for _, c := range peerList {
 					c.Remote = true
 					c.PeerID = p.ID
-					c.PeerName = p.ID
+					c.PeerName = peer.DisplayName(p)
 					out = append(out, c)
 				}
 			}
@@ -1154,13 +1181,6 @@ func (s *Server) routeAppSubdomain(next http.Handler) http.Handler {
 			writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
 			return
 		}
-		if len(matched.APIKeys) > 0 {
-			token := extractBearerToken(r.Header.Get("Authorization"))
-			if !mgr.Store.VerifyAPIKey(matched.ID, token) {
-				writeDeployJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or missing bearer token"})
-				return
-			}
-		}
 		done, err := mgr.BeginRequest(r.Context(), matched.ID)
 		if err != nil {
 			writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("wake failed: %v", err)})
@@ -1243,13 +1263,6 @@ func (s *Server) handleProxyAppByName(w http.ResponseWriter, r *http.Request) {
 		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": "deployment not found"})
 		return
 	}
-	if len(matched.APIKeys) > 0 {
-		token := extractBearerToken(r.Header.Get("Authorization"))
-		if !mgr.Store.VerifyAPIKey(matched.ID, token) {
-			writeDeployJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or missing bearer token"})
-			return
-		}
-	}
 	done, err := mgr.BeginRequest(r.Context(), matched.ID)
 	if err != nil {
 		writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("wake failed: %v", err)})
@@ -1328,78 +1341,6 @@ func (s *Server) proxyAppToPeerByName(w http.ResponseWriter, r *http.Request, na
 		return true
 	}
 	return false
-}
-
-func extractBearerToken(header string) string {
-	const prefix = "Bearer "
-	if len(header) > len(prefix) && strings.EqualFold(header[:len(prefix)], prefix) {
-		return strings.TrimSpace(header[len(prefix):])
-	}
-	return ""
-}
-
-func (s *Server) handleListDeploymentAPIKeys(w http.ResponseWriter, r *http.Request) {
-	if s.proxyDeploymentToPeerIfRequested(w, r) {
-		return
-	}
-	mgr, err := s.deploymentsManager()
-	if err != nil {
-		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	keys, err := mgr.Store.ListAPIKeys(r.PathValue("id"))
-	if err != nil {
-		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-		return
-	}
-	writeDeployJSON(w, http.StatusOK, map[string]any{"api_keys": keys})
-}
-
-func (s *Server) handleCreateDeploymentAPIKey(w http.ResponseWriter, r *http.Request) {
-	if s.proxyDeploymentToPeerIfRequested(w, r) {
-		return
-	}
-	mgr, err := s.deploymentsManager()
-	if err != nil {
-		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	var req struct {
-		Label string `json:"label"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
-		return
-	}
-	label := strings.TrimSpace(req.Label)
-	if label == "" {
-		label = "Default"
-	}
-	key, token, err := mgr.Store.CreateAPIKey(r.PathValue("id"), label)
-	if err != nil {
-		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-		return
-	}
-	writeDeployJSON(w, http.StatusCreated, map[string]any{
-		"api_key": key,
-		"token":   token,
-	})
-}
-
-func (s *Server) handleRevokeDeploymentAPIKey(w http.ResponseWriter, r *http.Request) {
-	if s.proxyDeploymentToPeerIfRequested(w, r) {
-		return
-	}
-	mgr, err := s.deploymentsManager()
-	if err != nil {
-		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	if err := mgr.Store.RevokeAPIKey(r.PathValue("id"), r.PathValue("keyId")); err != nil {
-		writeDeployJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-		return
-	}
-	writeDeployJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleProxyDeploymentRequest(w http.ResponseWriter, r *http.Request) {

@@ -113,6 +113,57 @@ func TestStoreRedactionAndRolloutCap(t *testing.T) {
 	}
 }
 
+func TestCheckDeploymentReturnsRolloutDigestWithoutDockerRun(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			_, _ = w.Write([]byte(`{"token":"tok"}`))
+		case "/v2/org/app/manifests/latest":
+			if r.Method != http.MethodHead {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			w.Header().Set("Docker-Content-Digest", "sha256:newdigest")
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	store, _ := NewStore(filepath.Join(t.TempDir(), "deployments.json"))
+	reg, _ := store.CreateRegistry(RegistryCredential{
+		Name:     "ghcr",
+		Provider: ProviderGHCR,
+		Username: "u",
+		Token:    "t",
+	})
+	dep, _ := store.CreateDeployment(Deployment{
+		Name:                 "speech",
+		Image:                "ghcr.io/org/app",
+		Tag:                  "latest",
+		RegistryCredentialID: reg.ID,
+		UpdatePolicy:         PolicyAutoDigest,
+		CurrentDigest:        "sha256:old",
+		Status:               StatusRunning,
+	})
+	client := NewRegistryClient()
+	client.ghcr = srv.URL
+	docker := &mockDockerRunner{}
+	mgr := NewManager(store, client, docker, nil)
+
+	_, digest, err := mgr.CheckDeployment(context.Background(), dep.ID)
+	if err != nil {
+		t.Fatalf("CheckDeployment: %v", err)
+	}
+	if digest != "sha256:newdigest" {
+		t.Fatalf("rollout digest = %q", digest)
+	}
+	if len(docker.ran) != 0 {
+		t.Fatalf("expected no docker run during check, got %v", docker.ran)
+	}
+}
+
 func TestRegistryGetManifestDigestAndInspect(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
