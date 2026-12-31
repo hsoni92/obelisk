@@ -70,7 +70,7 @@ type VolumeMount struct {
 	ContainerPath string `json:"container_path"`
 }
 
-// DeploymentAPIKey represents a scoped bearer token protecting /apps/{name}.
+// DeploymentAPIKey is legacy persisted state; auth is enforced inside deployment containers.
 type DeploymentAPIKey struct {
 	ID           string     `json:"id"`
 	Label        string     `json:"label"`

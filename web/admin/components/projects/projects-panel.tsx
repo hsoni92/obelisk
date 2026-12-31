@@ -223,18 +223,15 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
       })),
       ...deployments.map((d) => {
         const ref = deploymentMemberRef(d.name, d.remote ? d.peer_id : undefined);
-        const label = d.remote && (d.peer_name || d.peer_id)
-          ? `${d.name} (${d.peer_name || d.peer_id})`
-          : d.name;
-        const hasKey = (d.api_keys?.length ?? 0) > 0;
+        const peerLabel =
+          d.remote &&
+          (d.peer_name?.trim() || d.peer_id);
+        const label = peerLabel ? `${d.name} (${peerLabel})` : d.name;
         return {
           ref,
           label,
           type: "deployment",
           enabled: d.status !== "stopped" && d.status !== "failed",
-          note: !hasKey
-            ? { tone: "warn" as const, text: "Create an API key on Deployments for discovery auth" }
-            : undefined,
         };
       }),
     ],

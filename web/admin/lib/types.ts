@@ -135,6 +135,7 @@ export type ServiceInstance = {
   reason?: string;
   origin?: "local" | "federated";
   peer_id?: string;
+  peer_name?: string;
   admin_ui?: InstanceAdminUIView;
   deployment?: InstanceDeploymentView;
   backup?: {

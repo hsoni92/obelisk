@@ -1,23 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { CopyButton } from "@/components/services/copy-button";
-import { Activity, BookOpen, KeyRound, LayoutGrid, Pencil, Plus, RefreshCw, Trash2, Undo2, Zap } from "lucide-react";
+import { Activity, BookOpen, LayoutGrid, Loader2, Pencil, RefreshCw, Undo2, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { StatusDot } from "@/components/ui/status-dot";
+import { federatedPeerLabel } from "@/lib/federated-peer-label";
 import { ApiDocsViewer } from "./api-docs-viewer";
 import { DeploymentMetricsPanel } from "./deployment-metrics";
 import { EditDeploymentDialog } from "./edit-deployment-dialog";
 import {
-  peerQuery,
   POLICY_LABEL,
   STATUS_LABEL,
   statusTone,
   timeAgo,
   type Deployment,
-  type DeploymentAPIKey,
   type RolloutEvent,
 } from "./types";
 
@@ -27,70 +25,21 @@ export function DeploymentSheet({
   logs,
   onClose,
   onAction,
+  onRefresh,
+  actionBusy,
 }: {
   deployment: Deployment | null;
   rollouts: RolloutEvent[];
   logs: string;
   onClose: () => void;
-  onAction: (id: string, a: "check" | "update" | "rollback" | "hibernate" | "wake") => void;
+  onAction: (target: Deployment, a: "check" | "update" | "rollback" | "hibernate" | "wake") => Promise<void>;
+  onRefresh: () => Promise<void>;
+  actionBusy: boolean;
 }) {
   const d = deployment;
   const [tab, setTab] = useState<"overview" | "docs">("overview");
   const [editOpen, setEditOpen] = useState(false);
-  const [apiKeys, setApiKeys] = useState<DeploymentAPIKey[]>([]);
-  const [newKeyLabel, setNewKeyLabel] = useState("");
-  const [createdToken, setCreatedToken] = useState<string | null>(null);
-  const [creatingKey, setCreatingKey] = useState(false);
-
-  const loadAPIKeys = useCallback(async (id: string, peerId?: string) => {
-    try {
-      const pq = peerId ? `?peer_id=${encodeURIComponent(peerId)}` : "";
-      const res = await fetch(`/api/v1/deployments/${id}/api-keys${pq}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      setApiKeys(Array.isArray(data.api_keys) ? data.api_keys : []);
-    } catch {
-      // ignore fetch errors for remote/older servers
-    }
-  }, []);
-
-  useEffect(() => {
-    setCreatedToken(null);
-    if (d?.id) {
-      void loadAPIKeys(d.id, d.peer_id);
-    } else {
-      setApiKeys([]);
-    }
-  }, [d?.id, d?.peer_id, loadAPIKeys]);
-
-  const handleCreateKey = async () => {
-    if (!d) return;
-    setCreatingKey(true);
-    try {
-      const res = await fetch(`/api/v1/deployments/${d.id}/api-keys${peerQuery(d)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ label: newKeyLabel.trim() || "Default" }),
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.token) setCreatedToken(data.token);
-      setNewKeyLabel("");
-      await loadAPIKeys(d.id, d.peer_id);
-    } finally {
-      setCreatingKey(false);
-    }
-  };
-
-  const handleRevokeKey = async (keyId: string) => {
-    if (!d) return;
-    const res = await fetch(`/api/v1/deployments/${d.id}/api-keys/${keyId}${peerQuery(d)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      await loadAPIKeys(d.id, d.peer_id);
-    }
-  };
+  const rolloutBusy = d?.status === "updating" || actionBusy;
   return (
     <Sheet open={!!d} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="max-w-3xl">
@@ -102,7 +51,7 @@ export function DeploymentSheet({
                 <SheetTitle>{d.name}</SheetTitle>
                 {d.remote && (
                   <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-400">
-                    Remote · {d.peer_name ?? d.peer_id}
+                    Remote · {federatedPeerLabel(d)}
                   </span>
                 )}
               </div>
@@ -144,21 +93,36 @@ export function DeploymentSheet({
                 <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
                   <Pencil className="size-3.5" /> Edit
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => onAction(d.id, "check")}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={rolloutBusy}
+                  onClick={() => void onAction(d, "check")}
+                >
                   <RefreshCw className="size-3.5" /> Check
                 </Button>
-                <Button size="sm" onClick={() => onAction(d.id, "update")}>
-                  <Zap className="size-3.5" /> Update now
+                <Button size="sm" disabled={rolloutBusy} onClick={() => void onAction(d, "update")}>
+                  {rolloutBusy ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Zap className="size-3.5" />
+                  )}
+                  {rolloutBusy ? "Updating…" : "Update now"}
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => onAction(d.id, "rollback")}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={rolloutBusy}
+                  onClick={() => void onAction(d, "rollback")}
+                >
                   <Undo2 className="size-3.5" /> Roll back
                 </Button>
                 {d.status === "hibernated" ? (
-                  <Button size="sm" variant="outline" onClick={() => onAction(d.id, "wake")}>
+                  <Button size="sm" variant="outline" onClick={() => void onAction(d, "wake")}>
                     <Zap className="size-3.5" /> Wake
                   </Button>
                 ) : d.status === "running" ? (
-                  <Button size="sm" variant="outline" onClick={() => onAction(d.id, "hibernate")}>
+                  <Button size="sm" variant="outline" onClick={() => void onAction(d, "hibernate")}>
                     Hibernate
                   </Button>
                 ) : null}
@@ -228,67 +192,6 @@ export function DeploymentSheet({
 
               <section>
                 <h3 className="mb-2 flex items-center gap-1.5 text-sm font-medium">
-                  <KeyRound className="size-3.5 text-muted-foreground" /> API keys
-                </h3>
-                  <p className="mb-2 text-xs text-muted-foreground">
-                    When at least one key exists, requests to <span className="font-mono">/apps/{d.name}</span> require{" "}
-                    <span className="font-mono">Authorization: Bearer &lt;token&gt;</span>.
-                  </p>
-                  <div className="mb-2 flex gap-2">
-                    <Input
-                      value={newKeyLabel}
-                      onChange={(e) => setNewKeyLabel(e.target.value)}
-                      placeholder="Key label (e.g. staging-client)"
-                      className="h-8 text-xs"
-                    />
-                    <Button size="sm" className="h-8 shrink-0" onClick={handleCreateKey} disabled={creatingKey}>
-                      <Plus className="size-3.5" /> Create key
-                    </Button>
-                  </div>
-                  {createdToken && (
-                    <div className="mb-2 rounded-xl border border-border bg-muted/40 p-2.5">
-                      <p className="mb-1 text-[11px] font-medium text-muted-foreground">
-                        Copy this token now — it won&apos;t be shown again
-                      </p>
-                      <div className="flex items-center gap-1.5 font-mono text-xs">
-                        <span className="truncate">{createdToken}</span>
-                        <CopyButton value={createdToken} label="Copy bearer token" />
-                      </div>
-                    </div>
-                  )}
-                  {apiKeys.length === 0 ? (
-                    <p className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
-                      No API keys configured (publicly accessible when exposed).
-                    </p>
-                  ) : (
-                    <ul className="space-y-1.5">
-                      {apiKeys.map((k) => (
-                        <li
-                          key={k.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card/50 px-3 py-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate font-medium">{k.label}</p>
-                            <p className="font-mono text-[11px] text-muted-foreground">
-                              {k.prefix}… · {k.request_count} req · last used {timeAgo(k.last_used_at)}
-                            </p>
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 px-2 text-destructive hover:text-destructive"
-                            onClick={() => handleRevokeKey(k.id)}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-
-              <section>
-                <h3 className="mb-2 flex items-center gap-1.5 text-sm font-medium">
                   <Activity className="size-3.5 text-muted-foreground" /> Rollout history
                 </h3>
                 {rollouts.length === 0 ? (
@@ -339,9 +242,7 @@ export function DeploymentSheet({
           deployment={d}
           open={editOpen}
           onOpenChange={setEditOpen}
-          onSaved={(redeploy) => {
-            if (redeploy) onAction(d.id, "update");
-          }}
+          onSaved={() => void onRefresh()}
         />
       )}
     </Sheet>

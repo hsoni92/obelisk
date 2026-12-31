@@ -154,6 +154,18 @@ func (m *Manager) waitForStagedHealth(ctx context.Context, containerID string, h
 	return m.formatStagedFailure(ctx, containerID, fmt.Errorf("health check timed out on %s", addr))
 }
 
+// rolloutTimeout bounds docker pull/run for a single deployment rollout.
+const rolloutTimeout = 30 * time.Minute
+
+// ScheduleUpdateToDigest starts a rollout without blocking the caller (HTTP handlers, poller ticks).
+func (m *Manager) ScheduleUpdateToDigest(id, targetDigest, trigger string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), rolloutTimeout)
+		defer cancel()
+		_, _ = m.UpdateToDigest(ctx, id, targetDigest, trigger)
+	}()
+}
+
 // StartPoller runs the background 5-minute registry polling loop until ctx is cancelled.
 func (m *Manager) StartPoller(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
@@ -171,17 +183,21 @@ func (m *Manager) StartPoller(ctx context.Context, interval time.Duration) {
 				if d.Status == StatusStopped {
 					continue
 				}
-				_, _ = m.CheckDeployment(ctx, d.ID)
+				if _, digest, err := m.CheckDeployment(ctx, d.ID); err == nil && digest != "" {
+					m.ScheduleUpdateToDigest(d.ID, digest, "auto")
+				}
 			}
 		}
 	}
 }
 
-// CheckDeployment queries the registry for a newer digest and triggers an update if policy allows.
-func (m *Manager) CheckDeployment(ctx context.Context, id string) (Deployment, error) {
+// CheckDeployment queries the registry for a newer digest. When policy is not manual and a
+// newer digest exists, rolloutDigest is set; the caller must start the rollout with
+// ScheduleUpdateToDigest (or UpdateToDigest with a long-lived context), not the HTTP context.
+func (m *Manager) CheckDeployment(ctx context.Context, id string) (Deployment, string, error) {
 	d, err := m.Store.GetDeployment(id)
 	if err != nil {
-		return Deployment{}, err
+		return Deployment{}, "", err
 	}
 
 	var cred RegistryCredential
@@ -197,22 +213,26 @@ func (m *Manager) CheckDeployment(ctx context.Context, id string) (Deployment, e
 	if err != nil {
 		d.LastError = err.Error()
 		_, _ = m.Store.UpdateDeployment(d)
-		return d, err
+		return d, "", err
 	}
 	d.LastError = ""
 
 	if remoteDigest == "" || remoteDigest == d.CurrentDigest {
 		_, _ = m.Store.UpdateDeployment(d)
-		return d, nil
+		return d, "", nil
 	}
 
 	if d.UpdatePolicy == PolicyManual {
 		d.Status = StatusUpdateAvailable
-		return m.Store.UpdateDeployment(d)
+		updated, err := m.Store.UpdateDeployment(d)
+		return updated, "", err
 	}
 
-	_, _ = m.Store.UpdateDeployment(d)
-	return m.UpdateToDigest(ctx, id, remoteDigest, "auto")
+	updated, err := m.Store.UpdateDeployment(d)
+	if err != nil {
+		return d, "", err
+	}
+	return updated, remoteDigest, nil
 }
 
 func (m *Manager) lockDeploymentRollout(id string) func() {
@@ -285,8 +305,10 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 	}
 
 	// Abort if the deployment was deleted while pulling the image.
-	if _, err := m.Store.GetDeployment(id); err != nil {
+	if fresh, err := m.Store.GetDeployment(id); err != nil {
 		return Deployment{}, err
+	} else {
+		d = fresh
 	}
 
 	_ = m.Docker.RemoveOrphanDeploymentContainers(ctx, d.ID, prevContainer)
@@ -302,14 +324,16 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 	var checkPorts []int
 	var stagedID string
 
-	limits := ResourceLimits{
-		MemoryLimitMB: d.MemoryLimitMB,
-		CPULimit:      d.CPULimit,
+	limitsFn := func() ResourceLimits {
+		return ResourceLimits{
+			MemoryLimitMB: d.MemoryLimitMB,
+			CPULimit:      d.CPULimit,
+		}
 	}
 
 	if len(d.Ports) > 0 {
 		stageName := fmt.Sprintf("obelisk-dep-%s-%d-stage", d.ID, time.Now().Unix())
-		stagedID, err = m.Docker.Run(ctx, stageName, imageRef, ephemeralPortMappings(d.Ports), envList, d.Volumes, labels, StageRestartPolicy, limits)
+		stagedID, err = m.Docker.Run(ctx, stageName, imageRef, ephemeralPortMappings(d.Ports), envList, d.Volumes, labels, StageRestartPolicy, limitsFn())
 		if err != nil {
 			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 		}
@@ -334,7 +358,7 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 	containerName := fmt.Sprintf("obelisk-dep-%s-%d", d.ID, time.Now().Unix())
 	var newContainerID string
 	if len(d.Ports) == 0 {
-		newContainerID, err = m.Docker.Run(ctx, containerName, imageRef, nil, envList, d.Volumes, labels, ProductionRestartPolicy, limits)
+		newContainerID, err = m.runProductionContainer(ctx, containerName, imageRef, nil, envList, d.Volumes, labels, limitsFn)
 		if err != nil {
 			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 		}
@@ -367,7 +391,7 @@ func (m *Manager) updateToDigest(ctx context.Context, id, targetDigest, trigger 
 		if prevContainer != "" {
 			_ = m.Docker.StopAndRemove(ctx, prevContainer)
 		}
-		newContainerID, err = m.Docker.Run(ctx, containerName, imageRef, d.Ports, envList, d.Volumes, labels, ProductionRestartPolicy, limits)
+		newContainerID, err = m.runProductionContainer(ctx, containerName, imageRef, d.Ports, envList, d.Volumes, labels, limitsFn)
 		if err != nil {
 			return m.failRollout(d, prevDigest, targetDigest, trigger, err)
 		}
@@ -436,6 +460,38 @@ func (m *Manager) failRollout(d Deployment, prevDigest, targetDigest, trigger st
 		Error:        err.Error(),
 	})
 	return d, err
+}
+
+func isDockerPortBindError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "port is already allocated") ||
+		strings.Contains(msg, "bind for 0.0.0.0") ||
+		strings.Contains(msg, "address already in use")
+}
+
+func (m *Manager) runProductionContainer(ctx context.Context, name, imageRef string, ports []PortMapping, env []string, volumes []VolumeMount, labels map[string]string, limitsFn func() ResourceLimits) (string, error) {
+	var last error
+	for attempt := 0; attempt < 6; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(time.Duration(attempt) * 400 * time.Millisecond):
+			}
+		}
+		id, err := m.Docker.Run(ctx, name, imageRef, ports, env, volumes, labels, ProductionRestartPolicy, limitsFn())
+		if err == nil {
+			return id, nil
+		}
+		last = err
+		if !isDockerPortBindError(err) {
+			break
+		}
+	}
+	return "", last
 }
 
 func (m *Manager) resolveEnv(ctx context.Context, vars []EnvVar) ([]string, error) {

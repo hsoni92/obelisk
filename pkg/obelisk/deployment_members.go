@@ -91,16 +91,9 @@ func buildDeploymentConnection(info DeploymentDiscoveryInfo) (InstanceConnection
 		RouteID:     info.Ref,
 		PublicPath:  url,
 	}
-	tok := strings.TrimSpace(info.Token)
-	if tok == "" {
-		ic.Use = fmt.Sprintf("# %s — auth token not configured on host\n%s", display, url)
-	} else {
-		ic.Use = strings.Join([]string{
-			fmt.Sprintf("# %s (Bearer token)", display),
-			"DEPLOYMENT_URL=" + url,
-			"DEPLOYMENT_TOKEN=" + tok,
-			"Authorization: Bearer " + tok,
-		}, "\n")
-	}
+	ic.Use = strings.Join([]string{
+		fmt.Sprintf("# %s — configure auth inside the container", display),
+		"DEPLOYMENT_URL=" + url,
+	}, "\n")
 	return ic, true
 }
