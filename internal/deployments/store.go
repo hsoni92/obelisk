@@ -187,6 +187,7 @@ func (s *Store) CreateDeployment(d Deployment) (Deployment, error) {
 	if d.Status == "" {
 		d.Status = StatusStopped
 	}
+	d.Kind = NormalizeDeploymentKind(d.Kind)
 	if d.HibernateEnabled && d.HibernateIdleSeconds <= 0 {
 		d.HibernateIdleSeconds = DefaultHibernateIdleSeconds
 	}
@@ -206,6 +207,7 @@ func (s *Store) UpdateDeployment(d Deployment) (Deployment, error) {
 	defer s.mu.Unlock()
 	for i, existing := range s.state.Deployments {
 		if existing.ID == d.ID {
+			d.Kind = NormalizeDeploymentKind(d.Kind)
 			s.state.Deployments[i] = d
 			if err := s.saveLocked(); err != nil {
 				return Deployment{}, err

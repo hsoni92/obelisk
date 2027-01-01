@@ -140,6 +140,7 @@ export function DeploymentSheet({
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                 {[
                   ["Status", STATUS_LABEL[d.status] ?? d.status],
+                  ["Kind", d.kind?.trim() || "default"],
                   ["Updates", POLICY_LABEL[d.update_policy]],
                   ["Last checked", timeAgo(d.last_checked_at)],
                   ["Last updated", timeAgo(d.last_updated_at)],

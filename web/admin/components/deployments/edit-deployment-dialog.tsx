@@ -34,6 +34,7 @@ export function EditDeploymentDialog({
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
 }) {
+  const [kind, setKind] = useState(deployment.kind?.trim() || "default");
   const [tag, setTag] = useState(deployment.tag ?? "latest");
   const [policy, setPolicy] = useState<UpdatePolicy>(deployment.update_policy ?? "auto_digest");
   const [healthPath, setHealthPath] = useState(deployment.health_check_path ?? "/health");
@@ -55,6 +56,7 @@ export function EditDeploymentDialog({
 
   useEffect(() => {
     if (!open) return;
+    setKind(deployment.kind?.trim() || "default");
     setTag(deployment.tag ?? "latest");
     setPolicy(deployment.update_policy ?? "auto_digest");
     setHealthPath(deployment.health_check_path ?? "/health");
@@ -79,6 +81,7 @@ export function EditDeploymentDialog({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          kind: kind.trim() || "default",
           tag: tag.trim() || "latest",
           update_policy: policy,
           health_check_path: healthPath.trim(),
@@ -111,6 +114,19 @@ export function EditDeploymentDialog({
           <DialogDescription className="font-mono text-xs">{deployment.image}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
+          <label className="block space-y-1 text-xs">
+            <span className="font-medium text-muted-foreground">Kind</span>
+            <span className="block text-[11px] text-muted-foreground">
+              Included in project discovery JSON; multiple deployments may share the same kind.
+            </span>
+            <Input
+              value={kind}
+              onChange={(e) => setKind(e.target.value)}
+              className="h-8 font-mono text-xs"
+              placeholder="default"
+              spellCheck={false}
+            />
+          </label>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-xs">
               <span className="font-medium text-muted-foreground">Image tag</span>

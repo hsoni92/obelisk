@@ -536,6 +536,11 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	if err := deployments.ValidateDeploymentKind(req.Kind); err != nil {
+		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	req.Kind = deployments.NormalizeDeploymentKind(req.Kind)
 	created, err := mgr.Store.CreateDeployment(req)
 	if err != nil {
 		writeDeployJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -603,6 +608,7 @@ func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Reques
 		CPULimit             *float64                  `json:"cpu_limit"`
 		EnvVars              []deployments.EnvVar      `json:"env_vars"`
 		Redeploy             *bool                     `json:"redeploy"`
+		Kind                 *string                   `json:"kind"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -651,6 +657,13 @@ func (s *Server) handlePatchDeploymentByID(w http.ResponseWriter, r *http.Reques
 	}
 	if patch.EnvVars != nil {
 		existing.EnvVars = patch.EnvVars
+	}
+	if patch.Kind != nil {
+		if err := deployments.ValidateDeploymentKind(*patch.Kind); err != nil {
+			writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		existing.Kind = deployments.NormalizeDeploymentKind(*patch.Kind)
 	}
 	updated, err := mgr.Store.UpdateDeployment(existing)
 	if err != nil {

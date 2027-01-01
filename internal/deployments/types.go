@@ -96,6 +96,8 @@ func PrimaryAPIKeyToken(keys []DeploymentAPIKey) string {
 type Deployment struct {
 	ID                   string             `json:"id"`
 	Name                 string             `json:"name"`
+	// Kind groups deployments for project discovery (consumers filter on kind).
+	Kind                 string             `json:"kind,omitempty"`
 	ProjectID            string             `json:"project_id,omitempty"`
 	RegistryCredentialID string             `json:"registry_credential_id,omitempty"`
 	Image                string             `json:"image"`

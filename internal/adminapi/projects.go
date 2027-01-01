@@ -10,6 +10,7 @@ import (
 
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/credentials"
+	"github.com/hsoni92/obelisk/internal/deployments"
 	disc "github.com/hsoni92/obelisk/internal/discovery"
 	"github.com/hsoni92/obelisk/internal/gatewaykeys"
 	"github.com/hsoni92/obelisk/internal/mail"
@@ -339,6 +340,7 @@ func (s *Server) projectDiscoveryDeployments(r *http.Request, cfg string, p obel
 				Ref:       ref,
 				ID:        d.ID,
 				Name:      d.Name,
+				Kind:      deployments.NormalizeDeploymentKind(d.Kind),
 				PublicURL: d.PublicURL,
 			}
 		}
@@ -359,6 +361,7 @@ func (s *Server) projectDiscoveryDeployments(r *http.Request, cfg string, p obel
 					Ref:       ref,
 					ID:        d.ID,
 					Name:      d.Name,
+					Kind:      deployments.NormalizeDeploymentKind(d.Kind),
 					PeerID:    pr.ID,
 					PublicURL: d.PublicURL,
 				}
