@@ -42,6 +42,8 @@ export interface DeploymentAPIKey {
 export interface Deployment {
   id: string;
   name: string;
+  /** Discovery grouping label; multiple deployments may share a kind. */
+  kind?: string;
   project_id?: string;
   registry_credential_id?: string;
   image: string;

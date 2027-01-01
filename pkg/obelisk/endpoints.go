@@ -19,6 +19,8 @@ type Connections struct {
 type InstanceConnection struct {
 	ID                 string               `json:"id"`
 	Type               string               `json:"type"`
+	// Kind is set on deployment connections for consumer grouping (multiple replicas may share a kind).
+	Kind               string               `json:"kind,omitempty"`
 	DisplayName        string               `json:"display_name,omitempty"`
 	Use                string               `json:"use,omitempty"`
 	TLS                *ConnectionTLS       `json:"tls,omitempty"`

@@ -72,6 +72,45 @@ func TestBuildProjectDiscovery_FederatedMembership(t *testing.T) {
 	}
 }
 
+func TestBuildProjectDiscovery_DeploymentKind(t *testing.T) {
+	spec := DefaultSpec("vps")
+	ref := DeploymentMemberRef("", "speech-west")
+	spec.Projects = []Project{{
+		ID:          "app",
+		Name:        "app",
+		InstanceIDs: []string{ref, DeploymentMemberRef("", "speech-east")},
+	}}
+	out := BuildProjectDiscovery(spec, spec.Projects[0], nil, time.Now(), ProjectDiscoveryExtras{
+		Deployments: map[string]DeploymentDiscoveryInfo{
+			ref: {
+				Ref:       ref,
+				ID:        "dep1",
+				Name:      "speech-west",
+				Kind:      "speech",
+				PublicURL: "https://edge.example/speech-west",
+			},
+			DeploymentMemberRef("", "speech-east"): {
+				Ref:       DeploymentMemberRef("", "speech-east"),
+				ID:        "dep2",
+				Name:      "speech-east",
+				Kind:      "speech",
+				PublicURL: "https://edge.example/speech-east",
+			},
+		},
+	}, "")
+	if len(out.Instances) != 2 {
+		t.Fatalf("got %d instances", len(out.Instances))
+	}
+	for _, ic := range out.Instances {
+		if ic.Kind != "speech" || ic.Type != "deployment" {
+			t.Fatalf("instance %+v", ic)
+		}
+	}
+	if out.Instances[0].ID == out.Instances[1].ID {
+		t.Fatal("expected distinct deployment ids")
+	}
+}
+
 func TestValidateProjectInstanceRefs(t *testing.T) {
 	spec := DefaultSpec("vps")
 	spec.Instances = []ServiceInstance{{ID: "x", Type: "redis", Enabled: true}}

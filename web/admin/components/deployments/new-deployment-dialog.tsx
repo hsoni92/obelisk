@@ -108,6 +108,7 @@ function Wizard({
   const { image, tag } = splitRef(ref);
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
+  const [kind, setKind] = useState("default");
   const [ports, setPorts] = useState<PortDraft[]>([
     { hostPort: DEFAULTS.hostPort, containerPort: DEFAULTS.containerPort },
   ]);
@@ -248,6 +249,7 @@ function Wizard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name,
+          kind: kind.trim() || "default",
           registry_credential_id: regId || undefined,
           image: image.trim(),
           tag: tag.trim() || "latest",
@@ -393,6 +395,21 @@ function Wizard({
                     setNameTouched(true);
                   }}
                   placeholder="my-api"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="dep-kind">Kind</Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Discovery label when this deployment is in a project. Replicas can share a kind.
+                </p>
+                <Input
+                  id="dep-kind"
+                  value={kind}
+                  onChange={(e) => setKind(e.target.value)}
+                  className="font-mono text-sm"
+                  placeholder="default"
+                  spellCheck={false}
                 />
               </div>
             </>

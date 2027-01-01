@@ -104,6 +104,7 @@ function formatMemberRef(ref: string) {
 type DeploymentOption = {
   id: string;
   name: string;
+  kind?: string;
   status?: string;
   remote?: boolean;
   peer_id?: string;
@@ -226,7 +227,9 @@ export function ProjectsPanel({ createSignal = 0 }: Props) {
         const peerLabel =
           d.remote &&
           (d.peer_name?.trim() || d.peer_id);
-        const label = peerLabel ? `${d.name} (${peerLabel})` : d.name;
+        const kindTag = d.kind?.trim() && d.kind.trim() !== "default" ? d.kind.trim() : null;
+        const baseLabel = peerLabel ? `${d.name} (${peerLabel})` : d.name;
+        const label = kindTag ? `${baseLabel} · kind:${kindTag}` : baseLabel;
         return {
           ref,
           label,

@@ -65,6 +65,7 @@ type DeploymentDiscoveryInfo struct {
 	Ref       string
 	ID        string
 	Name      string
+	Kind      string
 	PeerID    string
 	PublicURL string
 	Token     string
@@ -84,9 +85,14 @@ func buildDeploymentConnection(info DeploymentDiscoveryInfo) (InstanceConnection
 	if strings.TrimSpace(info.PeerID) != "" {
 		display = fmt.Sprintf("%s (%s)", name, strings.TrimSpace(info.PeerID))
 	}
+	kind := strings.TrimSpace(info.Kind)
+	if kind == "" {
+		kind = "default"
+	}
 	ic := InstanceConnection{
 		ID:          id,
 		Type:        "deployment",
+		Kind:        kind,
 		DisplayName: display,
 		RouteID:     info.Ref,
 		PublicPath:  url,
