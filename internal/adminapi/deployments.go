@@ -10,6 +10,7 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -376,6 +377,24 @@ type deploymentView struct {
 	PeerName string `json:"peer_name,omitempty"`
 }
 
+func newPeerForwardReverseProxy(upstreamHost string, rt http.RoundTripper, path, rawQuery string, prepare func(*http.Request)) *httputil.ReverseProxy {
+	target := &url.URL{Scheme: "http", Host: upstreamHost}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.Transport = rt
+	origDirector := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		origDirector(req)
+		req.URL.Path = path
+		req.URL.RawPath = ""
+		req.URL.RawQuery = rawQuery
+		req.Header.Del("Accept-Encoding")
+		if prepare != nil {
+			prepare(req)
+		}
+	}
+	return proxy
+}
+
 func (s *Server) proxyDeploymentToPeerIfRequested(w http.ResponseWriter, r *http.Request) bool {
 	peerID := strings.TrimSpace(r.URL.Query().Get("peer_id"))
 	if peerID == "" {
@@ -388,9 +407,20 @@ func (s *Server) proxyDeploymentToPeerIfRequested(w http.ResponseWriter, r *http
 	}
 	q := r.URL.Query()
 	q.Del("peer_id")
+	rawQuery := q.Encode()
+	if isDeploymentWebSocketUpgrade(r) {
+		proxy := newPeerForwardReverseProxy(upstreamHost, rt, r.URL.Path, rawQuery, func(req *http.Request) {
+			s.setPeerAuthHeader(req, peerID)
+		})
+		proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+			writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("peer request failed: %v", err)})
+		}
+		proxy.ServeHTTP(w, r)
+		return true
+	}
 	targetURL := fmt.Sprintf("http://%s%s", upstreamHost, r.URL.Path)
-	if enc := q.Encode(); enc != "" {
-		targetURL += "?" + enc
+	if rawQuery != "" {
+		targetURL += "?" + rawQuery
 	}
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, r.Body)
 	if err != nil {
@@ -1318,13 +1348,23 @@ func (s *Server) proxyAppToPeerByName(w http.ResponseWriter, r *http.Request, na
 		targetPath := r.URL.Path
 		q := r.URL.Query()
 		q.Set("local_only", "1")
-		targetURL := fmt.Sprintf("http://%s%s?%s", upstreamHost, targetPath, q.Encode())
+		rawQuery := q.Encode()
+		prepare := func(req *http.Request) { s.setPeerAuthHeader(req, p.ID) }
+		if isDeploymentWebSocketUpgrade(r) {
+			proxy := newPeerForwardReverseProxy(upstreamHost, rt, targetPath, rawQuery, prepare)
+			proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+				writeDeployJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("peer app request failed: %v", err)})
+			}
+			proxy.ServeHTTP(w, r)
+			return true
+		}
+		targetURL := fmt.Sprintf("http://%s%s?%s", upstreamHost, targetPath, rawQuery)
 		req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, r.Body)
 		if err != nil {
 			writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return true
 		}
-		s.setPeerAuthHeader(req, p.ID)
+		prepare(req)
 		for k, vals := range r.Header {
 			switch strings.ToLower(k) {
 			case "host", "connection", "content-length", "accept-encoding":
@@ -1380,10 +1420,61 @@ func (s *Server) handleProxyDeploymentRequest(w http.ResponseWriter, r *http.Req
 	proxyToDeployment(w, r, d, targetPath)
 }
 
+func isDeploymentWebSocketUpgrade(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
+		return false
+	}
+	for _, part := range strings.Split(r.Header.Get("Connection"), ",") {
+		if strings.EqualFold(strings.TrimSpace(part), "upgrade") {
+			return true
+		}
+	}
+	return false
+}
+
+func newDeploymentReverseProxy(baseURL, targetPath, rawQuery string) (*httputil.ReverseProxy, error) {
+	target, err := url.Parse(strings.TrimRight(baseURL, "/"))
+	if err != nil {
+		return nil, err
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.Transport = &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:     false,
+		ResponseHeaderTimeout: 0,
+	}
+	origDirector := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		origDirector(req)
+		req.URL.Path = targetPath
+		req.URL.RawPath = ""
+		req.URL.RawQuery = rawQuery
+		req.Header.Del("Accept-Encoding")
+	}
+	return proxy, nil
+}
+
 func proxyToDeployment(w http.ResponseWriter, r *http.Request, d deployments.Deployment, targetPath string) {
 	baseURL, err := deploymentBaseURL(d)
 	if err != nil {
 		writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	if isDeploymentWebSocketUpgrade(r) {
+		proxy, err := newDeploymentReverseProxy(baseURL, targetPath, r.URL.RawQuery)
+		if err != nil {
+			writeDeployJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		proxy.ServeHTTP(w, r)
 		return
 	}
 
