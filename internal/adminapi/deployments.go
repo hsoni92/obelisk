@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -387,6 +388,7 @@ func newPeerForwardReverseProxy(upstreamHost string, rt http.RoundTripper, path,
 		req.URL.Path = path
 		req.URL.RawPath = ""
 		req.URL.RawQuery = rawQuery
+		req.Host = target.Host
 		req.Header.Del("Accept-Encoding")
 		if prepare != nil {
 			prepare(req)
@@ -1427,12 +1429,38 @@ func isDeploymentWebSocketUpgrade(r *http.Request) bool {
 	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
 		return false
 	}
-	for _, part := range strings.Split(r.Header.Get("Connection"), ",") {
-		if strings.EqualFold(strings.TrimSpace(part), "upgrade") {
-			return true
+	return httpConnectionIncludesUpgrade(r.Header)
+}
+
+func httpConnectionIncludesUpgrade(h http.Header) bool {
+	for _, conn := range h.Values("Connection") {
+		for _, part := range strings.Split(conn, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), "upgrade") {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+var (
+	deploymentWSProxyTransport     *http.Transport
+	deploymentWSProxyTransportOnce sync.Once
+)
+
+func deploymentWebSocketTransport() *http.Transport {
+	deploymentWSProxyTransportOnce.Do(func() {
+		deploymentWSProxyTransport = &http.Transport{
+			Proxy: http.ProxyFromEnvironment,
+			DialContext: (&net.Dialer{
+				Timeout:   30 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			ForceAttemptHTTP2:     false,
+			ResponseHeaderTimeout: 0,
+		}
+	})
+	return deploymentWSProxyTransport
 }
 
 func newDeploymentReverseProxy(baseURL, targetPath, rawQuery string) (*httputil.ReverseProxy, error) {
@@ -1441,21 +1469,14 @@ func newDeploymentReverseProxy(baseURL, targetPath, rawQuery string) (*httputil.
 		return nil, err
 	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
-	proxy.Transport = &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			Timeout:   30 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		ForceAttemptHTTP2:     false,
-		ResponseHeaderTimeout: 0,
-	}
+	proxy.Transport = deploymentWebSocketTransport()
 	origDirector := proxy.Director
 	proxy.Director = func(req *http.Request) {
 		origDirector(req)
 		req.URL.Path = targetPath
 		req.URL.RawPath = ""
 		req.URL.RawQuery = rawQuery
+		req.Host = target.Host
 		req.Header.Del("Accept-Encoding")
 	}
 	return proxy, nil
