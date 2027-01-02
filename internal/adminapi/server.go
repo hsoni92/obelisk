@@ -1,13 +1,16 @@
 package adminapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hsoni92/obelisk/internal/blueprint"
+	"github.com/hsoni92/obelisk/internal/cirunners"
 	"github.com/hsoni92/obelisk/internal/config"
 	"github.com/hsoni92/obelisk/internal/controller"
 	"github.com/hsoni92/obelisk/internal/credentials"
@@ -45,6 +48,12 @@ type Server struct {
 	historyStore          *history.Store
 	deploymentsOnce       sync.Once
 	deploymentsMgr        *deployments.Manager
+	ciRunnersOnce         sync.Once
+	ciRunnersMgr          *cirunners.Manager
+	ciRunnerLoopMu        sync.Mutex
+	ciRunnerLoopCancel    context.CancelFunc
+	ciRunnerLoopParent    context.Context
+	ciRunnerLoopEvery     time.Duration
 	Vitals                *vitals.Store
 	// Connectivity is the gateway peer monitor. Nil on hosts that do not run one.
 	Connectivity *peer.Monitor
@@ -167,6 +176,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/deployments/{id}/metrics", s.handleDeploymentMetrics)
 	mux.HandleFunc("GET /api/v1/deployments/{id}/openapi", s.handleGetDeploymentOpenAPI)
 	mux.HandleFunc("/api/v1/deployments/{id}/proxy/{path...}", s.handleProxyDeploymentRequest)
+	mux.HandleFunc("GET /api/v1/workflows/ci-runners", s.handleGetCIRunnersFeature)
+	mux.HandleFunc("PATCH /api/v1/workflows/ci-runners", s.handlePatchCIRunnersFeature)
+	mux.HandleFunc("GET /api/v1/ci-runners", s.handleListCIRunners)
+	mux.HandleFunc("POST /api/v1/ci-runners", s.handlePostCIRunner)
+	mux.HandleFunc("GET /api/v1/ci-runners/{id}", s.handleGetCIRunner)
+	mux.HandleFunc("PATCH /api/v1/ci-runners/{id}", s.handlePatchCIRunner)
+	mux.HandleFunc("DELETE /api/v1/ci-runners/{id}", s.handleDeleteCIRunner)
+	mux.HandleFunc("GET /api/v1/ci-runners/{id}/logs", s.handleCIRunnerLogs)
+	mux.HandleFunc("POST /api/v1/ci-runners/{id}/reauthenticate", s.handleCIRunnerReauthenticate)
 	mux.HandleFunc("/apps/{name}", s.handleProxyAppByName)
 	mux.HandleFunc("/apps/{name}/{path...}", s.handleProxyAppByName)
 	mux.HandleFunc("GET /api/v1/sandboxes", s.handleListSandboxes)
@@ -334,6 +352,12 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordAudit("Config", "updated", "Cluster configuration saved")
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		s.syncCIRunnerReconcileLoop()
+		s.reconcileCIRunnersNow(ctx)
+	}()
 	writeJSON(w, map[string]string{"status": "saved"})
 }
 

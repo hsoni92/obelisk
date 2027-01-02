@@ -13,10 +13,11 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 
-export type NavGroupId = "workspace" | "workloads" | "gateways" | "operations";
+export type NavGroupId = "workspace" | "workloads" | "workflows" | "gateways" | "operations";
 
 export type ConsoleNavItem = {
   id: NavId;
@@ -48,6 +49,13 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
       { id: "services", label: "Services", icon: LayoutDashboard, group: "workloads" },
       { id: "sandboxes", label: "Sandboxes", icon: Box, group: "workloads" },
       { id: "deployments", label: "Deployments", icon: Rocket, group: "workloads" },
+    ],
+  },
+  {
+    id: "workflows",
+    label: "Workflows",
+    items: [
+      { id: "ci-runners", label: "CI Runners", icon: Workflow, group: "workflows" },
     ],
   },
   {

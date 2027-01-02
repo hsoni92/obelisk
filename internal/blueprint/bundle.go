@@ -43,6 +43,7 @@ type Secrets struct {
 	OpenRouter         json.RawMessage                        `json:"openrouter,omitempty"`
 	Mail               json.RawMessage                        `json:"mail,omitempty"`
 	MCP                json.RawMessage                        `json:"mcp,omitempty"`
+	CI                 json.RawMessage                        `json:"ci,omitempty"`
 }
 
 // Bundle is a packed v1 blueprint.

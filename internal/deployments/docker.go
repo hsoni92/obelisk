@@ -35,6 +35,7 @@ type DockerRunner interface {
 	Logs(ctx context.Context, containerIDOrName string, tail int) (string, error)
 	ContainerState(ctx context.Context, containerIDOrName string) (ContainerState, error)
 	ListManagedContainers(ctx context.Context) ([]ManagedContainer, error)
+	ListLabeledContainers(ctx context.Context, labelKey, labelValue string) ([]LabeledContainer, error)
 	DisableRestartAndStop(ctx context.Context, containerIDOrName string) error
 	Pause(ctx context.Context, containerIDOrName string) error
 	Unpause(ctx context.Context, containerIDOrName string) error
@@ -42,6 +43,11 @@ type DockerRunner interface {
 
 // CLIDockerRunner executes container operations via the local docker CLI.
 type CLIDockerRunner struct{}
+
+// DockerCLI returns the docker binary used for deployment and CI runner containers.
+func DockerCLI() string {
+	return dockerBinary()
+}
 
 func dockerBinary() string {
 	if p := strings.TrimSpace(os.Getenv("OBELISK_DOCKER_BIN")); p != "" {

@@ -37,6 +37,10 @@ exposure:
     rustfs_s3:
       enabled: false
 projects: []
+# workflows:
+#   ci_runners:
+#     enabled: false
+# ci_runners: []
 # blueprint:
 #   github:
 #     repository: owner/obelisk-appliance

@@ -18,6 +18,8 @@ type Spec struct {
 	Projects          []Project         `yaml:"projects"`
 	PeerGateway       PeerGateway       `yaml:"peer_gateway,omitempty" json:"peer_gateway,omitempty"`
 	Peers             []PeerAdmission   `yaml:"peers,omitempty" json:"peers,omitempty"`
+	Workflows         Workflows         `yaml:"workflows,omitempty" json:"workflows,omitempty"`
+	CIRunners         []CIRunner        `yaml:"ci_runners,omitempty" json:"ci_runners,omitempty"`
 }
 
 type Deployment struct {
@@ -166,5 +168,7 @@ func DefaultSpec(profile string) Spec {
 		OpenRouterGateway: OpenRouterGateway{Enabled: false},
 		MailGateway:       MailGateway{Enabled: false},
 		MCPGateway:        MCPGateway{Enabled: false},
+		Workflows:         Workflows{CIRunners: CIRunnersFeature{Enabled: false}},
+		CIRunners:         []CIRunner{},
 	}
 }

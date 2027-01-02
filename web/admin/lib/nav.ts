@@ -3,6 +3,7 @@ export type NavId =
   | "services"
   | "sandboxes"
   | "deployments"
+  | "ci-runners"
   | "projects"
   | "vault"
   | "dr"
@@ -18,6 +19,7 @@ export const NAV_ROUTES: Record<NavId, string> = {
   services: "/services",
   sandboxes: "/sandboxes",
   deployments: "/deployments",
+  "ci-runners": "/workflows/ci-runners",
   projects: "/projects",
   vault: "/vault",
   dr: "/dr",
@@ -52,6 +54,11 @@ export const PAGE_TITLES: Record<
     title: "Deployments",
     subtitle:
       "Deploy Docker containers with automatic registry polling, health-check & swap, and 1-click rollback.",
+  },
+  "ci-runners": {
+    title: "CI Runners",
+    subtitle:
+      "Self-hosted GitHub Actions, GitLab CI, and Buildkite agents — on this machine or a paired peer.",
   },
   projects: {
     title: "Projects",
