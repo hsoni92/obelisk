@@ -36,7 +36,7 @@ func (f *fakeDocker) DisableRestartAndStop(context.Context, string) error { retu
 func (f *fakeDocker) Pause(context.Context, string) error                   { return nil }
 func (f *fakeDocker) Unpause(context.Context, string) error                 { return nil }
 
-func TestTeardownAllWhenFeatureDisabled(t *testing.T) {
+func TestReconcileTearsDownWhenFeatureDisabled(t *testing.T) {
 	dir := t.TempDir()
 	cfg := dir + "/obelisk.yaml"
 	fake := &fakeDocker{}
@@ -46,5 +46,15 @@ func TestTeardownAllWhenFeatureDisabled(t *testing.T) {
 	spec.CIRunners = []obelisk.CIRunner{{ID: "a", Provider: obelisk.CIRunnerProviderGitHub, Enabled: true}}
 	if err := mgr.Reconcile(context.Background(), spec, CredentialsFile{}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestConfigHashIncludesExtraEnv(t *testing.T) {
+	base := obelisk.CIRunner{ID: "x", Provider: obelisk.CIRunnerProviderGitHub, Labels: []string{"a"}}
+	h1, _ := configHash(base)
+	base.ExtraEnv = []obelisk.CIRunnerEnvVar{{Key: "FOO", Value: "bar"}}
+	h2, _ := configHash(base)
+	if h1 == h2 {
+		t.Fatal("expected hash to change when extra_env changes")
 	}
 }

@@ -129,7 +129,11 @@ func (m *Manager) ensureRunner(ctx context.Context, runner obelisk.CIRunner, sec
 		return err
 	}
 
+	wasMissingToken := runner.Provider == obelisk.CIRunnerProviderGitHub && strings.TrimSpace(sec.RegistrationToken) == ""
 	sec = m.resolveGitHubToken(ctx, runner, sec)
+	if wasMissingToken && strings.TrimSpace(sec.RegistrationToken) != "" {
+		_ = m.persistRunnerSecrets(runner.ID, sec)
+	}
 
 	switch runner.Provider {
 	case obelisk.CIRunnerProviderGitLab:
@@ -217,8 +221,29 @@ func (m *Manager) ensureRunner(ctx context.Context, runner obelisk.CIRunner, sec
 	}
 
 	name := ContainerName(runner.ID)
+	// Remove a leaked container with the same name but missing labels.
+	_ = m.Docker.StopAndRemove(ctx, name)
 	_, err = m.Docker.Run(ctx, name, image, nil, env, volumes, labels, deployments.ProductionRestartPolicy, limits)
 	return err
+}
+
+func (m *Manager) persistRunnerSecrets(runnerID string, sec RunnerSecrets) error {
+	creds, _, err := LoadCredentials(m.ConfigPath)
+	if err != nil {
+		return err
+	}
+	if creds.Runners == nil {
+		creds.Runners = map[string]RunnerSecrets{}
+	}
+	cur := creds.Runners[runnerID]
+	if strings.TrimSpace(sec.RegistrationToken) != "" {
+		cur.RegistrationToken = sec.RegistrationToken
+	}
+	if strings.TrimSpace(sec.GitHubURL) != "" {
+		cur.GitHubURL = sec.GitHubURL
+	}
+	creds.Runners[runnerID] = cur
+	return SaveCredentials(m.ConfigPath, creds)
 }
 
 func (m *Manager) resolveGitHubToken(ctx context.Context, runner obelisk.CIRunner, sec RunnerSecrets) RunnerSecrets {
@@ -243,6 +268,18 @@ func (m *Manager) resolveGitHubToken(ctx context.Context, runner obelisk.CIRunne
 }
 
 func configHash(runner obelisk.CIRunner) (string, error) {
+	var envParts []string
+	for _, e := range runner.ExtraEnv {
+		if e.SecretRef != "" {
+			envParts = append(envParts, e.Key+"=ref:"+e.SecretRef)
+		} else {
+			envParts = append(envParts, e.Key+"="+e.Value)
+		}
+	}
+	vaultKey := ""
+	if runner.VaultEnv != nil {
+		vaultKey = runner.VaultEnv.Project + "/" + runner.VaultEnv.Environment
+	}
 	s := strings.Join([]string{
 		runner.Provider,
 		runner.GitLabURL,
@@ -251,6 +288,8 @@ func configHash(runner obelisk.CIRunner) (string, error) {
 		strings.Join(runner.BuildkiteTags, ","),
 		RunnerImage(runner.Provider),
 		fmt.Sprintf("%d:%f", runner.Resources.MemoryMB, runner.Resources.CPUs),
+		vaultKey,
+		strings.Join(envParts, ","),
 	}, "|")
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:16]), nil

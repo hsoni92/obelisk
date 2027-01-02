@@ -7,6 +7,8 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -294,6 +296,12 @@ func (s *Server) handlePostCIRunner(w http.ResponseWriter, r *http.Request) {
 	if len(req.Labels) == 0 && req.Provider == obelisk.CIRunnerProviderGitHub {
 		req.CIRunner.Labels = obelisk.DefaultCIRunnerLabels(cirunners.HostArchLabel())
 	}
+	if len(req.Tags) == 0 && req.Provider == obelisk.CIRunnerProviderGitLab {
+		req.CIRunner.Tags = []string{"obelisk", "docker", cirunners.HostArchLabel()}
+	}
+	if len(req.BuildkiteTags) == 0 && req.Provider == obelisk.CIRunnerProviderBuildkite {
+		req.CIRunner.BuildkiteTags = []string{"obelisk", cirunners.HostArchLabel()}
+	}
 	spec.CIRunners = append(spec.CIRunners, req.CIRunner)
 
 	creds, _, err := cirunners.LoadCredentials(cfg)
@@ -400,6 +408,11 @@ func (s *Server) handlePatchCIRunner(w http.ResponseWriter, r *http.Request) {
 	}
 	if patch.Resources != nil {
 		runner.Resources = *patch.Resources
+	}
+	obelisk.NormalizeCIRunner(runner)
+	if err := obelisk.ValidateCIRunner(*runner); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 	if patch.Secrets != nil {
 		creds, _, err := cirunners.LoadCredentials(cfg)
@@ -593,10 +606,20 @@ func (s *Server) handleCIRunnerReauthenticate(w http.ResponseWriter, r *http.Req
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if runner.Provider == obelisk.CIRunnerProviderGitLab {
+		_ = os.Remove(filepath.Join(cirunners.WorkDir(s.ciRunnersLibRoot(), runner.ID), "config.toml"))
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	s.reconcileCIRunnersNow(ctx)
 	writeJSON(w, s.buildCIRunnerView(cfg, spec, *runner))
+}
+
+func (s *Server) ciRunnersLibRoot() string {
+	if v := strings.TrimSpace(os.Getenv("OBELISK_LIB_DIR")); v != "" {
+		return v
+	}
+	return filepath.Dir(config.EnsureReadablePath(s.ConfigPath))
 }
 
 // RunCIRunnerReconciler polls spec and reconciles runners until ctx is cancelled.
@@ -610,11 +633,9 @@ func (s *Server) RunCIRunnerReconciler(ctx context.Context, interval time.Durati
 		if err != nil {
 			return
 		}
-		if !spec.Workflows.CIRunners.Enabled {
-			return
-		}
 		creds, _, _ := cirunners.LoadCredentials(cfg)
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		// Reconcile tears down containers when workflows.ci_runners.enabled is false.
 		_ = s.ciRunnersManager().Reconcile(cctx, spec, creds)
 		cancel()
 	}
