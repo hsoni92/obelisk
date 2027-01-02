@@ -40,7 +40,7 @@ runs-on: [self-hosted, obelisk, linux, arm64]
 - **Hooks** (optional): place executable hook scripts on the host at  
   `/var/lib/obelisk/ci-runners/<runner_id>/hooks/`  
   (same path under `OBELISK_LIB_DIR` if set). They are bind-mounted to `/buildkite/hooks` in the official `buildkite/agent` image and survive container recreates (tag changes, token rotation, config updates).
-- **Image**: Obelisk pins `buildkite/agent` (minimal Alpine). It does **not** include Node, pnpm, or custom tooling. Run UI/tooling builds inside a job Docker image in the pipeline, or maintain a custom agent image (future: optional `image` on the runner spec).
+- **Image**: Obelisk pins a specific `buildkite/agent` release (currently v4.x per [version support policy](https://buildkite.com/docs/agent/version-support-policy)). The stock image does **not** include Node, pnpm, or custom tooling. Run UI/tooling builds inside a job Docker image in the pipeline, or maintain a custom agent image (future: optional `image` on the runner spec). After an Obelisk upgrade bumps the pin, the reconciler recreates the runner container on the next apply.
 
 ### Private GitHub over HTTPS
 
