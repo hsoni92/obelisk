@@ -127,7 +127,7 @@ func (s *Server) proxyCIRunnerToPeerIfRequested(w http.ResponseWriter, r *http.R
 	s.setPeerAuthHeader(req, peerID)
 	for k, vals := range r.Header {
 		switch strings.ToLower(k) {
-		case "host", "connection", "content-length", "accept-encoding":
+		case "host", "connection", "content-length", "accept-encoding", "x-obelisk-peer-token-hash":
 			continue
 		}
 		for _, v := range vals {

@@ -27,14 +27,18 @@ func (s *Server) isAuthorizedPeerRequest(r *http.Request) bool {
 	if got == "" {
 		return false
 	}
-	// Only allow peer-authenticated access to local deployment endpoints and
-	// app proxy endpoints.
+	// Only allow peer-authenticated access to local deployment endpoints,
+	// app proxy endpoints, and CI runner endpoints forwarded from a gateway.
 	if r.URL.Path == "/api/v1/deployments" && r.Method == http.MethodGet && r.URL.Query().Get("local_only") == "1" {
 		// allowed
 	} else if strings.HasPrefix(r.URL.Path, "/api/v1/deployments/") {
 		// allowed (detail/openapi/logs/proxy forwarded from gateway)
 	} else if strings.HasPrefix(r.URL.Path, "/apps/") && r.URL.Query().Get("local_only") == "1" {
 		// allowed
+	} else if r.URL.Path == "/api/v1/workflows/ci-runners" ||
+		r.URL.Path == "/api/v1/ci-runners" ||
+		strings.HasPrefix(r.URL.Path, "/api/v1/ci-runners/") {
+		// allowed (forwarded from gateway)
 	} else {
 		return false
 	}

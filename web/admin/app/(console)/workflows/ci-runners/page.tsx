@@ -8,6 +8,7 @@ import { CIRunnerSnippets } from "@/components/workflows/ci-runners/snippets";
 import type { CIRunner, CIRunnersFeature } from "@/components/workflows/ci-runners/types";
 import { peerQuery, providerLabel } from "@/components/workflows/ci-runners/types";
 import { federatedPeerLabel } from "@/lib/federated-peer-label";
+import { formatPeerLabel } from "@/lib/peer-label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -41,8 +42,31 @@ export default function CIRunnersPage() {
         setRunners(data.runners ?? []);
       }
       if (pRes.ok) {
-        const data = await pRes.json();
-        setPeers(data.peers ?? []);
+        const data = await pRes.json().catch(() => ({}));
+        const list = Array.isArray(data.peers) ? data.peers : [];
+        const mapped = list
+          .filter((p: { id?: string; admitted?: boolean }) => p.id && p.admitted !== false)
+          .map(
+            (p: {
+              id: string;
+              machine_id?: string;
+              identity?: { machine_name?: string; hostname?: string };
+              admitted?: boolean;
+            }) => ({
+              id: p.id,
+              name: formatPeerLabel({
+                id: p.id,
+                machine_id: p.machine_id,
+                machine_name: p.identity?.machine_name,
+              }),
+              admitted: p.admitted,
+            }),
+          )
+          .sort((a: { id: string; name: string }, b: { id: string; name: string }) => {
+            const cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+            return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
+          });
+        setPeers(mapped);
       }
     } catch (e) {
       toast.error("Failed to load CI runners", e instanceof Error ? e.message : undefined);
