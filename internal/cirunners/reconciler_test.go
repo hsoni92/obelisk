@@ -9,7 +9,8 @@ import (
 )
 
 type fakeDocker struct {
-	stopped []string
+	stopped   []string
+	ciRunning []deployments.LabeledContainer
 }
 
 func (f *fakeDocker) Login(context.Context, deployments.RegistryCredential) error { return nil }
@@ -32,6 +33,12 @@ func (f *fakeDocker) ContainerState(context.Context, string) (deployments.Contai
 func (f *fakeDocker) ListManagedContainers(context.Context) ([]deployments.ManagedContainer, error) {
 	return nil, nil
 }
+func (f *fakeDocker) ListLabeledContainers(_ context.Context, key, value string) ([]deployments.LabeledContainer, error) {
+	if key == LabelManaged && value == ManagedValue {
+		return f.ciRunning, nil
+	}
+	return nil, nil
+}
 func (f *fakeDocker) DisableRestartAndStop(context.Context, string) error { return nil }
 func (f *fakeDocker) Pause(context.Context, string) error                   { return nil }
 func (f *fakeDocker) Unpause(context.Context, string) error                 { return nil }
@@ -39,7 +46,17 @@ func (f *fakeDocker) Unpause(context.Context, string) error                 { re
 func TestReconcileTearsDownWhenFeatureDisabled(t *testing.T) {
 	dir := t.TempDir()
 	cfg := dir + "/obelisk.yaml"
-	fake := &fakeDocker{}
+	fake := &fakeDocker{
+		ciRunning: []deployments.LabeledContainer{{
+			ID:   "deadbeef",
+			Name: ContainerName("a"),
+			Labels: map[string]string{
+				LabelManaged:  ManagedValue,
+				LabelRunnerID: "a",
+			},
+			State: deployments.ContainerState{Status: "running"},
+		}},
+	}
 	mgr := NewManager(cfg, fake, nil)
 	spec := obelisk.DefaultSpec("vps")
 	spec.Workflows.CIRunners.Enabled = false
@@ -47,14 +64,27 @@ func TestReconcileTearsDownWhenFeatureDisabled(t *testing.T) {
 	if err := mgr.Reconcile(context.Background(), spec, CredentialsFile{}); err != nil {
 		t.Fatal(err)
 	}
+	if len(fake.stopped) != 1 || fake.stopped[0] != "deadbeef" {
+		t.Fatalf("expected one teardown, got stopped=%v", fake.stopped)
+	}
 }
 
 func TestConfigHashIncludesExtraEnv(t *testing.T) {
+	sec := RunnerSecrets{GitHubURL: "https://github.com/o/r", RegistrationToken: "t"}
 	base := obelisk.CIRunner{ID: "x", Provider: obelisk.CIRunnerProviderGitHub, Labels: []string{"a"}}
-	h1, _ := configHash(base)
+	h1, _ := configHash(base, sec)
 	base.ExtraEnv = []obelisk.CIRunnerEnvVar{{Key: "FOO", Value: "bar"}}
-	h2, _ := configHash(base)
+	h2, _ := configHash(base, sec)
 	if h1 == h2 {
 		t.Fatal("expected hash to change when extra_env changes")
+	}
+}
+
+func TestConfigHashIncludesSecrets(t *testing.T) {
+	runner := obelisk.CIRunner{ID: "x", Provider: obelisk.CIRunnerProviderBuildkite}
+	h1, _ := configHash(runner, RunnerSecrets{BuildkiteToken: "a"})
+	h2, _ := configHash(runner, RunnerSecrets{BuildkiteToken: "b"})
+	if h1 == h2 {
+		t.Fatal("expected hash to change when secrets change")
 	}
 }

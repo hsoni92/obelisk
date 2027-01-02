@@ -2,10 +2,7 @@ package cirunners
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"os/exec"
-	"strings"
 
 	"github.com/hsoni92/obelisk/internal/deployments"
 )
@@ -20,55 +17,34 @@ type RunningRunner struct {
 	State        deployments.ContainerState
 }
 
-// ListManaged lists Obelisk CI runner containers.
+// ListManaged lists Obelisk CI runner containers via the docker CLI binary.
 func ListManaged(ctx context.Context, dockerBin string) ([]RunningRunner, error) {
-	if dockerBin == "" {
-		dockerBin = "docker"
+	_ = dockerBin
+	return ListManagedFromDocker(ctx, &deployments.CLIDockerRunner{})
+}
+
+// ListManagedFromDocker lists CI runners using the injected DockerRunner (testable).
+func ListManagedFromDocker(ctx context.Context, d deployments.DockerRunner) ([]RunningRunner, error) {
+	if d == nil {
+		return nil, fmt.Errorf("docker runner required")
 	}
-	out, err := exec.CommandContext(ctx, dockerBin, "ps", "-aq", "--filter", "label="+LabelManaged+"="+ManagedValue).Output()
+	items, err := d.ListLabeledContainers(ctx, LabelManaged, ManagedValue)
 	if err != nil {
-		return nil, fmt.Errorf("docker ps: %w", err)
-	}
-	ids := strings.Fields(string(out))
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	raw, err := exec.CommandContext(ctx, dockerBin, append([]string{"inspect"}, ids...)...).Output()
-	if err != nil {
-		return nil, fmt.Errorf("docker inspect: %w", err)
-	}
-	var items []struct {
-		ID     string `json:"Id"`
-		Name   string `json:"Name"`
-		Config struct {
-			Labels map[string]string `json:"Labels"`
-		} `json:"Config"`
-		State struct {
-			Status     string `json:"Status"`
-			ExitCode   int    `json:"ExitCode"`
-			Error      string `json:"Error"`
-			Restarting bool   `json:"Restarting"`
-		} `json:"State"`
-		RestartCount int `json:"RestartCount"`
-	}
-	if err := json.Unmarshal(raw, &items); err != nil {
 		return nil, err
 	}
 	res := make([]RunningRunner, 0, len(items))
 	for _, it := range items {
+		labels := it.Labels
+		if labels == nil {
+			labels = map[string]string{}
+		}
 		res = append(res, RunningRunner{
-			ID:          it.Config.Labels[LabelRunnerID],
-			Name:        strings.TrimPrefix(it.Name, "/"),
-			Provider:    it.Config.Labels[LabelProvider],
+			ID:          labels[LabelRunnerID],
+			Name:        it.Name,
+			Provider:    labels[LabelProvider],
 			ContainerID: it.ID,
-			ConfigHash:  it.Config.Labels["obelisk.ci_runner.config_hash"],
-			State: deployments.ContainerState{
-				Status:       it.State.Status,
-				ExitCode:     it.State.ExitCode,
-				Error:        it.State.Error,
-				Restarting:   it.State.Restarting,
-				RestartCount: it.RestartCount,
-			},
+			ConfigHash:  labels["obelisk.ci_runner.config_hash"],
+			State:       it.State,
 		})
 	}
 	return res, nil

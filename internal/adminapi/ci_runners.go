@@ -41,8 +41,8 @@ type ciRunnerView struct {
 }
 
 type ciRunnersFeatureResponse struct {
-	Enabled         bool `json:"enabled"`
-	RunnerCount     int  `json:"runner_count"`
+	Enabled          bool `json:"enabled"`
+	RunnerCount      int  `json:"runner_count"`
 	ReconcilerActive bool `json:"reconciler_active"`
 }
 
@@ -89,7 +89,7 @@ func (s *Server) reconcileCIRunnersNow(ctx context.Context) {
 func (s *Server) buildCIRunnerView(cfg string, spec obelisk.Spec, runner obelisk.CIRunner) ciRunnerView {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	running, _ := cirunners.ListManaged(ctx, deployments.DockerCLI())
+	running, _ := cirunners.ListManagedFromDocker(ctx, s.ciRunnersManager().Docker)
 	var match *cirunners.RunningRunner
 	for i := range running {
 		if running[i].ID == runner.ID {
@@ -194,7 +194,7 @@ func (s *Server) handleGetCIRunnersFeature(w http.ResponseWriter, _ *http.Reques
 	writeJSON(w, ciRunnersFeatureResponse{
 		Enabled:          spec.Workflows.CIRunners.Enabled,
 		RunnerCount:      len(spec.CIRunners),
-		ReconcilerActive: spec.Workflows.CIRunners.Enabled,
+		ReconcilerActive: s.ciRunnerReconcileLoopActive(),
 	})
 }
 
@@ -228,6 +228,11 @@ func (s *Server) handlePatchCIRunnersFeature(w http.ResponseWriter, r *http.Requ
 	featureOn := spec.Workflows.CIRunners.Enabled
 	runnerCount := len(spec.CIRunners)
 	s.mu.Unlock()
+	if !featureOn {
+		s.stopCIRunnerReconcileLoop()
+	} else {
+		s.syncCIRunnerReconcileLoop()
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	if !featureOn {
@@ -238,7 +243,7 @@ func (s *Server) handlePatchCIRunnersFeature(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, ciRunnersFeatureResponse{
 		Enabled:          featureOn,
 		RunnerCount:      runnerCount,
-		ReconcilerActive: featureOn,
+		ReconcilerActive: s.ciRunnerReconcileLoopActive(),
 	})
 }
 
@@ -531,9 +536,18 @@ func (s *Server) handleDeleteCIRunner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	spec.CIRunners = kept
-	creds, _, _ := cirunners.LoadCredentials(cfg)
+	creds, _, err := cirunners.LoadCredentials(cfg)
+	if err != nil {
+		s.mu.Unlock()
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	delete(creds.Runners, id)
-	_ = cirunners.SaveCredentials(cfg, creds)
+	if err := cirunners.SaveCredentials(cfg, creds); err != nil {
+		s.mu.Unlock()
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	if err := config.Save(cfg, spec); err != nil {
 		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -572,7 +586,7 @@ func (s *Server) handleCIRunnerLogs(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	running, err := cirunners.ListManaged(ctx, deployments.DockerCLI())
+	running, err := cirunners.ListManagedFromDocker(ctx, s.ciRunnersManager().Docker)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -598,17 +612,31 @@ func (s *Server) handleCIRunnerLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func redactCILogs(s string) string {
-	// Best-effort redaction of token-like env lines in logs.
 	lines := strings.Split(s, "\n")
 	for i, line := range lines {
-		lower := strings.ToLower(line)
-		if strings.Contains(lower, "token") || strings.Contains(lower, "pat") {
-			if idx := strings.Index(line, "="); idx > 0 {
-				lines[i] = line[:idx+1] + "***"
-			}
-		}
+		lines[i] = redactCILogLine(line)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func redactCILogLine(line string) string {
+	lower := strings.ToLower(strings.TrimSpace(line))
+	if strings.HasPrefix(lower, "authorization:") {
+		parts := strings.SplitN(line, ":", 2)
+		if len(parts) == 2 {
+			return parts[0] + ": ***"
+		}
+	}
+	if strings.HasPrefix(lower, "bearer ") {
+		return "Bearer ***"
+	}
+	if idx := strings.Index(line, "="); idx > 0 {
+		key := strings.ToLower(line[:idx])
+		if strings.Contains(key, "token") || strings.Contains(key, "secret") || strings.Contains(key, "pat") || strings.Contains(key, "password") {
+			return line[:idx+1] + "***"
+		}
+	}
+	return line
 }
 
 func (s *Server) handleCIRunnerReauthenticate(w http.ResponseWriter, r *http.Request) {
@@ -678,20 +706,67 @@ func (s *Server) ciRunnersLibRoot() string {
 	return filepath.Dir(config.EnsureReadablePath(s.ConfigPath))
 }
 
-// RunCIRunnerReconciler polls spec and reconciles runners until ctx is cancelled.
-func (s *Server) RunCIRunnerReconciler(ctx context.Context, interval time.Duration) {
+// InitCIRunnerReconciler stores the parent context and starts the reconcile loop only when the feature is enabled.
+func (s *Server) InitCIRunnerReconciler(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = 30 * time.Second
 	}
+	s.ciRunnerLoopMu.Lock()
+	s.ciRunnerLoopParent = ctx
+	s.ciRunnerLoopEvery = interval
+	s.ciRunnerLoopMu.Unlock()
+	s.syncCIRunnerReconcileLoop()
+}
+
+func (s *Server) ciRunnerReconcileLoopActive() bool {
+	s.ciRunnerLoopMu.Lock()
+	defer s.ciRunnerLoopMu.Unlock()
+	return s.ciRunnerLoopCancel != nil
+}
+
+func (s *Server) stopCIRunnerReconcileLoop() {
+	s.ciRunnerLoopMu.Lock()
+	defer s.ciRunnerLoopMu.Unlock()
+	if s.ciRunnerLoopCancel != nil {
+		s.ciRunnerLoopCancel()
+		s.ciRunnerLoopCancel = nil
+	}
+}
+
+func (s *Server) syncCIRunnerReconcileLoop() {
+	cfg := config.EnsureReadablePath(s.ConfigPath)
+	spec, err := config.Load(cfg)
+	enabled := err == nil && obelisk.CIRunnersFeatureEnabled(spec)
+
+	s.ciRunnerLoopMu.Lock()
+	defer s.ciRunnerLoopMu.Unlock()
+	if s.ciRunnerLoopParent == nil {
+		return
+	}
+	if !enabled {
+		if s.ciRunnerLoopCancel != nil {
+			s.ciRunnerLoopCancel()
+			s.ciRunnerLoopCancel = nil
+		}
+		return
+	}
+	if s.ciRunnerLoopCancel != nil {
+		return
+	}
+	cctx, cancel := context.WithCancel(s.ciRunnerLoopParent)
+	s.ciRunnerLoopCancel = cancel
+	go s.runCIRunnerReconcileLoop(cctx, s.ciRunnerLoopEvery)
+}
+
+func (s *Server) runCIRunnerReconcileLoop(ctx context.Context, interval time.Duration) {
 	tick := func() {
 		cfg := config.EnsureReadablePath(s.ConfigPath)
 		spec, err := config.Load(cfg)
-		if err != nil {
+		if err != nil || !obelisk.CIRunnersFeatureEnabled(spec) {
 			return
 		}
 		creds, _, _ := cirunners.LoadCredentials(cfg)
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-		// Reconcile tears down containers when workflows.ci_runners.enabled is false.
 		_ = s.ciRunnersManager().Reconcile(cctx, spec, creds)
 		cancel()
 	}

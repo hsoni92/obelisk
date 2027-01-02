@@ -35,6 +35,7 @@ type DockerRunner interface {
 	Logs(ctx context.Context, containerIDOrName string, tail int) (string, error)
 	ContainerState(ctx context.Context, containerIDOrName string) (ContainerState, error)
 	ListManagedContainers(ctx context.Context) ([]ManagedContainer, error)
+	ListLabeledContainers(ctx context.Context, labelKey, labelValue string) ([]LabeledContainer, error)
 	DisableRestartAndStop(ctx context.Context, containerIDOrName string) error
 	Pause(ctx context.Context, containerIDOrName string) error
 	Unpause(ctx context.Context, containerIDOrName string) error

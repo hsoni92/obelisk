@@ -23,9 +23,8 @@ type Manager struct {
 	ResolveVaultEnv VaultEnvResolver
 	Logf           func(string, ...any)
 
-	mu        sync.Mutex
-	lastErr   map[string]string
-	dockerBin string
+	mu      sync.Mutex
+	lastErr map[string]string
 }
 
 func NewManager(configPath string, docker deployments.DockerRunner, resolve SecretResolver) *Manager {
@@ -34,8 +33,11 @@ func NewManager(configPath string, docker deployments.DockerRunner, resolve Secr
 		Docker:     docker,
 		Resolve:    resolve,
 		lastErr:    map[string]string{},
-		dockerBin:  deployments.DockerCLI(),
 	}
+}
+
+func (m *Manager) listManaged(ctx context.Context) ([]RunningRunner, error) {
+	return ListManagedFromDocker(ctx, m.Docker)
 }
 
 func (m *Manager) logf(format string, args ...any) {
@@ -60,7 +62,7 @@ func (m *Manager) Reconcile(ctx context.Context, spec obelisk.Spec, creds Creden
 		return m.teardownAllLocked(ctx)
 	}
 
-	running, err := ListManaged(ctx, m.dockerBin)
+	running, err := m.listManaged(ctx)
 	if err != nil {
 		return err
 	}
@@ -106,7 +108,7 @@ func (m *Manager) TeardownAll(ctx context.Context) error {
 }
 
 func (m *Manager) teardownAllLocked(ctx context.Context) error {
-	running, err := ListManaged(ctx, m.dockerBin)
+	running, err := m.listManaged(ctx)
 	if err != nil {
 		return err
 	}
@@ -139,7 +141,7 @@ func (m *Manager) ensureRunner(ctx context.Context, runner obelisk.CIRunner, sec
 	switch runner.Provider {
 	case obelisk.CIRunnerProviderGitLab:
 		tags := strings.Join(runner.Tags, ",")
-		if err := EnsureGitLabRunnerRegistered(ctx, m.dockerBin, workDir, runner.GitLabURL, sec.GitLabToken, runner.ID, tags); err != nil {
+		if err := EnsureGitLabRunnerRegistered(ctx, deployments.DockerCLI(), workDir, runner.GitLabURL, sec.GitLabToken, runner.ID, tags); err != nil {
 			return err
 		}
 	case obelisk.CIRunnerProviderBuildkite:
@@ -155,12 +157,12 @@ func (m *Manager) ensureRunner(ctx context.Context, runner obelisk.CIRunner, sec
 		}
 	}
 
-	hash, err := configHash(runner)
+	hash, err := configHash(runner, sec)
 	if err != nil {
 		return err
 	}
 
-	running, _ := ListManaged(ctx, m.dockerBin)
+	running, _ := m.listManaged(ctx)
 	var existing *RunningRunner
 	for i := range running {
 		if running[i].ID == runner.ID {
@@ -268,7 +270,19 @@ func (m *Manager) resolveGitHubToken(ctx context.Context, runner obelisk.CIRunne
 	return sec
 }
 
-func configHash(runner obelisk.CIRunner) (string, error) {
+func secretsHash(sec RunnerSecrets) string {
+	s := strings.Join([]string{
+		sec.RegistrationToken,
+		sec.GitHubPAT,
+		sec.GitHubURL,
+		sec.GitLabToken,
+		sec.BuildkiteToken,
+	}, "\x00")
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:8])
+}
+
+func configHash(runner obelisk.CIRunner, sec RunnerSecrets) (string, error) {
 	var envParts []string
 	for _, e := range runner.ExtraEnv {
 		if e.SecretRef != "" {
@@ -292,6 +306,7 @@ func configHash(runner obelisk.CIRunner) (string, error) {
 		fmt.Sprintf("%d:%f", runner.Resources.MemoryMB, runner.Resources.CPUs),
 		vaultKey,
 		strings.Join(envParts, ","),
+		secretsHash(sec),
 	}, "|")
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:16]), nil

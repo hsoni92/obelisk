@@ -50,6 +50,10 @@ type Server struct {
 	deploymentsMgr        *deployments.Manager
 	ciRunnersOnce         sync.Once
 	ciRunnersMgr          *cirunners.Manager
+	ciRunnerLoopMu        sync.Mutex
+	ciRunnerLoopCancel    context.CancelFunc
+	ciRunnerLoopParent    context.Context
+	ciRunnerLoopEvery     time.Duration
 	Vitals                *vitals.Store
 	// Connectivity is the gateway peer monitor. Nil on hosts that do not run one.
 	Connectivity *peer.Monitor
@@ -351,6 +355,7 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
+		s.syncCIRunnerReconcileLoop()
 		s.reconcileCIRunnersNow(ctx)
 	}()
 	writeJSON(w, map[string]string{"status": "saved"})

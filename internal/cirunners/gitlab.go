@@ -10,6 +10,8 @@ import (
 	"strings"
 )
 
+const gitlabRegistrationTokenFile = ".registration_token"
+
 // EnsureGitLabRunnerRegistered runs gitlab-runner register once if config.toml is missing.
 func EnsureGitLabRunnerRegistered(ctx context.Context, dockerBin, workDir, gitlabURL, token, runnerID, tagList string) error {
 	cfg := filepath.Join(workDir, "config.toml")
@@ -25,21 +27,32 @@ func EnsureGitLabRunnerRegistered(ctx context.Context, dockerBin, workDir, gitla
 	if err := os.MkdirAll(workDir, 0o700); err != nil {
 		return err
 	}
+	tokenPath := filepath.Join(workDir, gitlabRegistrationTokenFile)
+	if err := os.WriteFile(tokenPath, []byte(token), 0o600); err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tokenPath) }()
+
 	if tagList == "" {
 		tagList = "obelisk,docker"
 	}
+	registerScript := strings.Join([]string{
+		"set -e",
+		"gitlab-runner register --non-interactive",
+		"--url " + shellQuote(gitlabURL),
+		"--token \"$(cat /etc/gitlab-runner/" + gitlabRegistrationTokenFile + ")\"",
+		"--executor docker",
+		"--docker-image alpine:latest",
+		"--description " + shellQuote("obelisk-"+runnerID),
+		"--tag-list " + shellQuote(tagList),
+		"--docker-volumes " + shellQuote(dockerSocketHostPath + ":" + dockerSocketHostPath),
+		"rm -f /etc/gitlab-runner/" + gitlabRegistrationTokenFile,
+	}, " ")
 	args := []string{"run", "--rm",
 		"-v", workDir + ":/etc/gitlab-runner",
 		"-v", dockerSocketHostPath + ":" + dockerSocketHostPath,
 		imageGitLabRunner,
-		"register", "--non-interactive",
-		"--url", gitlabURL,
-		"--token", token,
-		"--executor", "docker",
-		"--docker-image", "alpine:latest",
-		"--description", "obelisk-" + runnerID,
-		"--tag-list", tagList,
-		"--docker-volumes", dockerSocketHostPath + ":" + dockerSocketHostPath,
+		"sh", "-ec", registerScript,
 	}
 	cmd := exec.CommandContext(ctx, dockerBin, args...)
 	var stderr bytes.Buffer
@@ -48,6 +61,10 @@ func EnsureGitLabRunnerRegistered(ctx context.Context, dockerBin, workDir, gitla
 		return fmt.Errorf("gitlab-runner register: %w (%s)", err, strings.TrimSpace(stderr.String()))
 	}
 	return nil
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
 
 // PatchGitLabConfigDockerSocket ensures docker socket volume appears in config if register omitted it.
@@ -60,6 +77,5 @@ func PatchGitLabConfigDockerSocket(workDir string) error {
 	if bytes.Contains(data, []byte(dockerSocketHostPath)) {
 		return nil
 	}
-	// Append a runner-level docker volumes snippet is complex; register path already sets it.
 	return nil
 }

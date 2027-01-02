@@ -52,6 +52,10 @@ func (m *mockDockerRunner) ListManagedContainers(_ context.Context) ([]ManagedCo
 	return m.managed, nil
 }
 
+func (m *mockDockerRunner) ListLabeledContainers(_ context.Context, _, _ string) ([]LabeledContainer, error) {
+	return nil, nil
+}
+
 func (m *mockDockerRunner) DisableRestartAndStop(_ context.Context, id string) error {
 	m.disabled = append(m.disabled, id)
 	return nil
