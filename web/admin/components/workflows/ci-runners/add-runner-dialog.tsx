@@ -133,7 +133,14 @@ export function AddCIRunnerDialog(props: {
     }
   };
 
-  const admittedPeers = (props.peers ?? []).filter((p) => p.admitted !== false);
+  const admittedPeers = (props.peers ?? [])
+    .filter((p) => p.admitted !== false)
+    .sort((a, b) => {
+      const aLabel = a.name || a.id;
+      const bLabel = b.name || b.id;
+      const cmp = aLabel.localeCompare(bLabel, undefined, { sensitivity: "base" });
+      return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
+    });
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
