@@ -275,6 +275,7 @@
           "provider": { "enum": ["github", "gitlab", "buildkite"] },
           "enabled": { "type": "boolean" },
           "labels": { "type": "array", "items": { "type": "string" } },
+          "github_scope": { "enum": ["repo", "org"] },
           "gitlab_url": { "type": "string" },
           "tags": { "type": "array", "items": { "type": "string" } },
           "buildkite_tags": { "type": "array", "items": { "type": "string" } },

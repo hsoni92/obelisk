@@ -43,6 +43,11 @@ type DockerRunner interface {
 // CLIDockerRunner executes container operations via the local docker CLI.
 type CLIDockerRunner struct{}
 
+// DockerCLI returns the docker binary used for deployment and CI runner containers.
+func DockerCLI() string {
+	return dockerBinary()
+}
+
 func dockerBinary() string {
 	if p := strings.TrimSpace(os.Getenv("OBELISK_DOCKER_BIN")); p != "" {
 		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0111 != 0 {

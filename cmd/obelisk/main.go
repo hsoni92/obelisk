@@ -49,6 +49,8 @@ func main() {
 		cmdCleanup(os.Args[2:])
 	case "security":
 		cmdSecurity(os.Args[2:])
+	case "ci":
+		cmdCI(os.Args[2:])
 	case "start":
 		cmdStart(os.Args[2:])
 	case "stop":
@@ -98,6 +100,7 @@ Commands:
                      start/stop/restart ONLY the obelisk namespace (k3s keeps running)
                      --system: whole-node k3s control for dedicated appliances
   cleanup [--dry-run] [--deep]
+  ci runners [--json] [--config path] | ci enable | ci disable [--config path]
   uninstall [--dry-run] [--yes] [--tier full|platform] [--keep-data] [--remove-k3s] [--root path]
 `)
 }

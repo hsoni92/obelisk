@@ -31,6 +31,7 @@ export function AddCIRunnerDialog(props: {
   const [githubURL, setGithubURL] = useState("");
   const [registrationToken, setRegistrationToken] = useState("");
   const [githubPAT, setGithubPAT] = useState("");
+  const [githubScope, setGithubScope] = useState<"repo" | "org">("repo");
   const [gitlabURL, setGitlabURL] = useState("https://gitlab.com");
   const [gitlabToken, setGitlabToken] = useState("");
   const [buildkiteToken, setBuildkiteToken] = useState("");
@@ -90,6 +91,7 @@ export function AddCIRunnerDialog(props: {
     };
     if (provider === "github") {
       body.labels = labels.split(",").map((s) => s.trim()).filter(Boolean);
+      body.github_scope = githubScope;
     }
     if (provider === "gitlab") {
       body.gitlab_url = gitlabURL.trim();
@@ -102,11 +104,15 @@ export function AddCIRunnerDialog(props: {
     setSubmitting(true);
     try {
       if (peerId) {
-        await fetch(`/api/v1/workflows/ci-runners${qs}`, {
+        const en = await fetch(`/api/v1/workflows/ci-runners${qs}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ enabled: true }),
         });
+        if (!en.ok) {
+          const t = await en.text();
+          throw new Error(t || "failed to enable CI runners on peer");
+        }
       }
       const res = await fetch(`/api/v1/ci-runners${qs}`, {
         method: "POST",
@@ -174,8 +180,25 @@ export function AddCIRunnerDialog(props: {
           {provider === "github" ? (
             <>
               <div className="space-y-2">
-                <Label>Repository URL</Label>
-                <Input value={githubURL} onChange={(e) => setGithubURL(e.target.value)} placeholder="https://github.com/org/repo" className="h-9 text-[13px]" />
+                <Label>GitHub scope</Label>
+                <Select value={githubScope} onValueChange={(v) => setGithubScope(v as "repo" | "org")}>
+                  <SelectTrigger className="h-9">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="repo">Repository</SelectItem>
+                    <SelectItem value="org">Organization</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>{githubScope === "org" ? "Organization URL" : "Repository URL"}</Label>
+                <Input
+                  value={githubURL}
+                  onChange={(e) => setGithubURL(e.target.value)}
+                  placeholder={githubScope === "org" ? "https://github.com/myorg" : "https://github.com/org/repo"}
+                  className="h-9 text-[13px]"
+                />
               </div>
               <div className="space-y-2">
                 <Label>Registration token</Label>

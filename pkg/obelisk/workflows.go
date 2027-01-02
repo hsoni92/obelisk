@@ -11,6 +11,9 @@ const (
 	CIRunnerProviderGitLab    = "gitlab"
 	CIRunnerProviderBuildkite = "buildkite"
 
+	CIRunnerGitHubScopeRepo = "repo"
+	CIRunnerGitHubScopeOrg  = "org"
+
 	CIRunnerStateConnected              = "connected"
 	CIRunnerStateRegistering            = "registering"
 	CIRunnerStateWaitingForJobs         = "waiting_for_jobs"
@@ -38,6 +41,8 @@ type CIRunner struct {
 	Provider      string            `yaml:"provider" json:"provider"`
 	Enabled       bool              `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	Labels        []string          `yaml:"labels,omitempty" json:"labels,omitempty"`
+	// GitHubScope is repo (default) or org for self-hosted GitHub Actions runners.
+	GitHubScope   string            `yaml:"github_scope,omitempty" json:"github_scope,omitempty"`
 	GitLabURL     string            `yaml:"gitlab_url,omitempty" json:"gitlab_url,omitempty"`
 	Tags          []string          `yaml:"tags,omitempty" json:"tags,omitempty"`
 	BuildkiteTags []string          `yaml:"buildkite_tags,omitempty" json:"buildkite_tags,omitempty"`
@@ -99,6 +104,13 @@ func NormalizeCIRunner(r *CIRunner) {
 	if r.Provider == CIRunnerProviderGitLab && r.GitLabURL == "" {
 		r.GitLabURL = "https://gitlab.com"
 	}
+	r.GitHubScope = strings.TrimSpace(strings.ToLower(r.GitHubScope))
+	if r.Provider == CIRunnerProviderGitHub && r.GitHubScope == "" {
+		r.GitHubScope = CIRunnerGitHubScopeRepo
+	}
+	if r.GitHubScope != "" && r.GitHubScope != CIRunnerGitHubScopeRepo && r.GitHubScope != CIRunnerGitHubScopeOrg {
+		r.GitHubScope = CIRunnerGitHubScopeRepo
+	}
 	if r.Labels == nil {
 		r.Labels = []string{}
 	}
@@ -141,6 +153,13 @@ func ValidateCIRunner(r CIRunner) error {
 	}
 	if r.Provider == CIRunnerProviderGitLab && strings.TrimSpace(r.GitLabURL) == "" {
 		return fmt.Errorf("ci runner %q: gitlab_url required", r.ID)
+	}
+	if r.Provider == CIRunnerProviderGitHub {
+		switch r.GitHubScope {
+		case "", CIRunnerGitHubScopeRepo, CIRunnerGitHubScopeOrg:
+		default:
+			return fmt.Errorf("ci runner %q: github_scope must be repo or org", r.ID)
+		}
 	}
 	if r.Resources.MemoryMB < 0 || r.Resources.CPUs < 0 {
 		return fmt.Errorf("ci runner %q: resource limits must be non-negative", r.ID)

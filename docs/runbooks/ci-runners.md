@@ -16,7 +16,8 @@ Self-hosted **GitHub Actions**, **GitLab CI**, and **Buildkite** agents managed 
 
 ### GitHub Actions
 
-- **Repository URL** — `https://github.com/org/repo`
+- **Scope** — repository (`https://github.com/org/repo`) or organization (`https://github.com/org`)
+- Set `github_scope: org` in yaml or pick **Organization** in the wizard
 - **Registration token** from repo **Settings → Actions → Runners**
 - Optional **GitHub PAT** for automatic re-registration after volume loss (DR)
 

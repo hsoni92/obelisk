@@ -48,13 +48,31 @@ type ciRunnersFeatureResponse struct {
 
 func (s *Server) ciRunnersManager() *cirunners.Manager {
 	s.ciRunnersOnce.Do(func() {
-		s.ciRunnersMgr = cirunners.NewManager(
+		mgr := cirunners.NewManager(
 			s.ConfigPath,
 			&deployments.CLIDockerRunner{},
 			s.resolveDeploymentSecret,
 		)
+		mgr.ResolveVaultEnv = s.resolveCIVaultEnv
+		s.ciRunnersMgr = mgr
 	})
 	return s.ciRunnersMgr
+}
+
+func (s *Server) resolveCIVaultEnv(ctx context.Context, project, env string) (map[string]string, error) {
+	store, err := s.vaultStore()
+	if err != nil {
+		return nil, err
+	}
+	secrets, err := store.ListSecrets(ctx, project, env, true)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(secrets))
+	for _, sec := range secrets {
+		out[sec.Name] = sec.Value
+	}
+	return out, nil
 }
 
 func (s *Server) reconcileCIRunnersNow(ctx context.Context) {
@@ -71,7 +89,7 @@ func (s *Server) reconcileCIRunnersNow(ctx context.Context) {
 func (s *Server) buildCIRunnerView(cfg string, spec obelisk.Spec, runner obelisk.CIRunner) ciRunnerView {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	running, _ := cirunners.ListManaged(ctx, "docker")
+	running, _ := cirunners.ListManaged(ctx, deployments.DockerCLI())
 	var match *cirunners.RunningRunner
 	for i := range running {
 		if running[i].ID == runner.ID {
@@ -193,9 +211,9 @@ func (s *Server) handlePatchCIRunnersFeature(w http.ResponseWriter, r *http.Requ
 	}
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	spec, err := config.Load(cfg)
 	if err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -203,20 +221,24 @@ func (s *Server) handlePatchCIRunnersFeature(w http.ResponseWriter, r *http.Requ
 		spec.Workflows.CIRunners.Enabled = *req.Enabled
 	}
 	if err := config.Save(cfg, spec); err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	featureOn := spec.Workflows.CIRunners.Enabled
+	runnerCount := len(spec.CIRunners)
+	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	if !spec.Workflows.CIRunners.Enabled {
+	if !featureOn {
 		_ = s.ciRunnersManager().TeardownAll(ctx)
 	} else {
 		s.reconcileCIRunnersNow(ctx)
 	}
 	writeJSON(w, ciRunnersFeatureResponse{
-		Enabled:          spec.Workflows.CIRunners.Enabled,
-		RunnerCount:      len(spec.CIRunners),
-		ReconcilerActive: spec.Workflows.CIRunners.Enabled,
+		Enabled:          featureOn,
+		RunnerCount:      runnerCount,
+		ReconcilerActive: featureOn,
 	})
 }
 
@@ -271,6 +293,11 @@ func (s *Server) handlePostCIRunner(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "id and provider required", http.StatusBadRequest)
 		return
 	}
+	if req.Provider == obelisk.CIRunnerProviderGitHub && strings.TrimSpace(req.Secrets.GitHubURL) != "" && strings.TrimSpace(req.CIRunner.GitHubScope) == "" {
+		if tgt, err := cirunners.ParseGitHubTarget(req.Secrets.GitHubURL); err == nil {
+			req.CIRunner.GitHubScope = tgt.Scope
+		}
+	}
 	obelisk.NormalizeCIRunner(&req.CIRunner)
 	if err := obelisk.ValidateCIRunner(req.CIRunner); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -278,17 +305,19 @@ func (s *Server) handlePostCIRunner(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	spec, err := config.Load(cfg)
 	if err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	if !spec.Workflows.CIRunners.Enabled {
+		s.mu.Unlock()
 		http.Error(w, "enable CI runners first", http.StatusBadRequest)
 		return
 	}
 	if obelisk.FindCIRunner(spec, req.ID) != nil {
+		s.mu.Unlock()
 		http.Error(w, "runner id already exists", http.StatusConflict)
 		return
 	}
@@ -306,6 +335,7 @@ func (s *Server) handlePostCIRunner(w http.ResponseWriter, r *http.Request) {
 
 	creds, _, err := cirunners.LoadCredentials(cfg)
 	if err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -314,21 +344,27 @@ func (s *Server) handlePostCIRunner(w http.ResponseWriter, r *http.Request) {
 	}
 	creds.Runners[req.ID] = secretsFromRequest(req.Secrets, req.Provider)
 	if err := applyProviderSecretRequirements(req.Provider, creds.Runners[req.ID]); err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	if err := cirunners.SaveCredentials(cfg, creds); err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	if err := config.Save(cfg, spec); err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	saved := req.CIRunner
+	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	s.reconcileCIRunnersNow(ctx)
-	writeJSON(w, s.buildCIRunnerView(cfg, spec, req.CIRunner))
+	spec, _ = config.Load(cfg)
+	writeJSON(w, s.buildCIRunnerView(cfg, spec, saved))
 }
 
 func secretsFromRequest(s ciRunnerSecretsRequest, provider string) cirunners.RunnerSecrets {
@@ -383,14 +419,15 @@ func (s *Server) handlePatchCIRunner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	spec, err := config.Load(cfg)
 	if err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	runner := obelisk.FindCIRunner(spec, id)
 	if runner == nil {
+		s.mu.Unlock()
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -411,12 +448,14 @@ func (s *Server) handlePatchCIRunner(w http.ResponseWriter, r *http.Request) {
 	}
 	obelisk.NormalizeCIRunner(runner)
 	if err := obelisk.ValidateCIRunner(*runner); err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	if patch.Secrets != nil {
 		creds, _, err := cirunners.LoadCredentials(cfg)
 		if err != nil {
+			s.mu.Unlock()
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -427,18 +466,23 @@ func (s *Server) handlePatchCIRunner(w http.ResponseWriter, r *http.Request) {
 		mergeSecrets(&cur, *patch.Secrets)
 		creds.Runners[id] = cur
 		if err := cirunners.SaveCredentials(cfg, creds); err != nil {
+			s.mu.Unlock()
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 	}
 	if err := config.Save(cfg, spec); err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	saved := *runner
+	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	s.reconcileCIRunnersNow(ctx)
-	writeJSON(w, s.buildCIRunnerView(cfg, spec, *runner))
+	spec, _ = config.Load(cfg)
+	writeJSON(w, s.buildCIRunnerView(cfg, spec, saved))
 }
 
 func mergeSecrets(dst *cirunners.RunnerSecrets, patch ciRunnerSecretsRequest) {
@@ -466,9 +510,9 @@ func (s *Server) handleDeleteCIRunner(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	spec, err := config.Load(cfg)
 	if err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -482,6 +526,7 @@ func (s *Server) handleDeleteCIRunner(w http.ResponseWriter, r *http.Request) {
 		kept = append(kept, r)
 	}
 	if !found {
+		s.mu.Unlock()
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -490,9 +535,11 @@ func (s *Server) handleDeleteCIRunner(w http.ResponseWriter, r *http.Request) {
 	delete(creds.Runners, id)
 	_ = cirunners.SaveCredentials(cfg, creds)
 	if err := config.Save(cfg, spec); err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
 	s.reconcileCIRunnersNow(ctx)
@@ -525,7 +572,7 @@ func (s *Server) handleCIRunnerLogs(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	running, err := cirunners.ListManaged(ctx, "docker")
+	running, err := cirunners.ListManaged(ctx, deployments.DockerCLI())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -576,19 +623,21 @@ func (s *Server) handleCIRunnerReauthenticate(w http.ResponseWriter, r *http.Req
 	}
 	cfg := config.EnsureReadablePath(s.ConfigPath)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	spec, err := config.Load(cfg)
 	if err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	runner := obelisk.FindCIRunner(spec, id)
 	if runner == nil {
+		s.mu.Unlock()
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 	creds, _, err := cirunners.LoadCredentials(cfg)
 	if err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -599,20 +648,27 @@ func (s *Server) handleCIRunnerReauthenticate(w http.ResponseWriter, r *http.Req
 	mergeSecrets(&cur, body)
 	creds.Runners[id] = cur
 	if err := applyProviderSecretRequirements(runner.Provider, cur); err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	if err := cirunners.SaveCredentials(cfg, creds); err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if runner.Provider == obelisk.CIRunnerProviderGitLab {
-		_ = os.Remove(filepath.Join(cirunners.WorkDir(s.ciRunnersLibRoot(), runner.ID), "config.toml"))
+	provider := runner.Provider
+	runnerID := runner.ID
+	saved := *runner
+	s.mu.Unlock()
+	if provider == obelisk.CIRunnerProviderGitLab {
+		_ = os.Remove(filepath.Join(cirunners.WorkDir(s.ciRunnersLibRoot(), runnerID), "config.toml"))
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	s.reconcileCIRunnersNow(ctx)
-	writeJSON(w, s.buildCIRunnerView(cfg, spec, *runner))
+	spec, _ = config.Load(cfg)
+	writeJSON(w, s.buildCIRunnerView(cfg, spec, saved))
 }
 
 func (s *Server) ciRunnersLibRoot() string {

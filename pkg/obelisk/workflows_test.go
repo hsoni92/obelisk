@@ -24,6 +24,16 @@ func TestValidateCIRunner(t *testing.T) {
 	}
 }
 
+func TestDefaultSpecCIRunnersDisabled(t *testing.T) {
+	spec := DefaultSpec("vps")
+	if spec.Workflows.CIRunners.Enabled {
+		t.Fatal("workflows.ci_runners.enabled must default false")
+	}
+	if spec.CIRunners == nil || len(spec.CIRunners) != 0 {
+		t.Fatalf("ci_runners want empty slice, got %v", spec.CIRunners)
+	}
+}
+
 func TestValidateCIRunnersDuplicate(t *testing.T) {
 	spec := Spec{CIRunners: []CIRunner{
 		{ID: "a", Provider: CIRunnerProviderGitHub},

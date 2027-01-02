@@ -6,11 +6,11 @@ import (
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
 
-// Pinned images (tags chosen for broad arch support; bump intentionally).
+// Pinned image refs (version tags; bump intentionally on release).
 const (
-	imageGitHubRunner    = "myoung34/github-runner:latest"
-	imageGitLabRunner    = "gitlab/gitlab-runner:latest"
-	imageBuildkiteAgent  = "buildkite/agent:3"
+	imageGitHubRunner   = "myoung34/github-runner:ubuntu-22.04"
+	imageGitLabRunner   = "gitlab/gitlab-runner:v17.6.1"
+	imageBuildkiteAgent = "buildkite/agent:3.62.0"
 	dockerSocketHostPath = "/var/run/docker.sock"
 )
 

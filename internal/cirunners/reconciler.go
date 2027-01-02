@@ -19,11 +19,12 @@ import (
 type Manager struct {
 	ConfigPath string
 	Docker     deployments.DockerRunner
-	Resolve    SecretResolver
-	Logf       func(string, ...any)
+	Resolve        SecretResolver
+	ResolveVaultEnv VaultEnvResolver
+	Logf           func(string, ...any)
 
-	mu       sync.Mutex
-	lastErr  map[string]string
+	mu        sync.Mutex
+	lastErr   map[string]string
 	dockerBin string
 }
 
@@ -33,7 +34,7 @@ func NewManager(configPath string, docker deployments.DockerRunner, resolve Secr
 		Docker:     docker,
 		Resolve:    resolve,
 		lastErr:    map[string]string{},
-		dockerBin:  "docker",
+		dockerBin:  deployments.DockerCLI(),
 	}
 }
 
@@ -191,7 +192,7 @@ func (m *Manager) ensureRunner(ctx context.Context, runner obelisk.CIRunner, sec
 
 	switch runner.Provider {
 	case obelisk.CIRunnerProviderGitHub:
-		env, err = BuildEnv(ctx, runner, sec, m.Resolve)
+		env, err = BuildEnv(ctx, runner, sec, m.Resolve, m.ResolveVaultEnv)
 		if err != nil {
 			return err
 		}
@@ -205,7 +206,7 @@ func (m *Manager) ensureRunner(ctx context.Context, runner obelisk.CIRunner, sec
 			{HostPath: dockerSocketHostPath, ContainerPath: dockerSocketHostPath},
 		}
 	case obelisk.CIRunnerProviderBuildkite:
-		env, err = BuildEnv(ctx, runner, sec, m.Resolve)
+		env, err = BuildEnv(ctx, runner, sec, m.Resolve, m.ResolveVaultEnv)
 		if err != nil {
 			return err
 		}
@@ -258,7 +259,7 @@ func (m *Manager) resolveGitHubToken(ctx context.Context, runner obelisk.CIRunne
 	if pat == "" || url == "" {
 		return sec
 	}
-	tok, err := MintGitHubRegistrationToken(ctx, pat, url)
+	tok, err := MintGitHubRegistrationToken(ctx, pat, url, runner.GitHubScope)
 	if err != nil {
 		m.lastErr[runner.ID] = err.Error()
 		return sec
@@ -283,6 +284,7 @@ func configHash(runner obelisk.CIRunner) (string, error) {
 	s := strings.Join([]string{
 		runner.Provider,
 		runner.GitLabURL,
+		runner.GitHubScope,
 		strings.Join(runner.Labels, ","),
 		strings.Join(runner.Tags, ","),
 		strings.Join(runner.BuildkiteTags, ","),
