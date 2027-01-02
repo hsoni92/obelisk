@@ -9,13 +9,15 @@ import (
 )
 
 type fakeDocker struct {
-	stopped   []string
-	ciRunning []deployments.LabeledContainer
+	stopped      []string
+	ciRunning    []deployments.LabeledContainer
+	lastVolumes  []deployments.VolumeMount
 }
 
 func (f *fakeDocker) Login(context.Context, deployments.RegistryCredential) error { return nil }
 func (f *fakeDocker) Pull(context.Context, string) error                          { return nil }
-func (f *fakeDocker) Run(context.Context, string, string, []deployments.PortMapping, []string, []deployments.VolumeMount, map[string]string, string, deployments.ResourceLimits) (string, error) {
+func (f *fakeDocker) Run(_ context.Context, _ string, _ string, _ []deployments.PortMapping, _ []string, vols []deployments.VolumeMount, _ map[string]string, _ string, _ deployments.ResourceLimits) (string, error) {
+	f.lastVolumes = append([]deployments.VolumeMount(nil), vols...)
 	return "cid", nil
 }
 func (f *fakeDocker) PublishedTCPPort(context.Context, string, int) (int, error) { return 0, nil }
@@ -77,6 +79,36 @@ func TestConfigHashIncludesExtraEnv(t *testing.T) {
 	h2, _ := configHash(base, sec)
 	if h1 == h2 {
 		t.Fatal("expected hash to change when extra_env changes")
+	}
+}
+
+func TestEnsureBuildkiteRunnerMountsHooks(t *testing.T) {
+	dir := t.TempDir()
+	cfg := dir + "/obelisk.yaml"
+	fake := &fakeDocker{}
+	mgr := NewManager(cfg, fake, nil)
+	spec := obelisk.DefaultSpec("vps")
+	spec.Workflows.CIRunners.Enabled = true
+	spec.CIRunners = []obelisk.CIRunner{{
+		ID:            "bk",
+		Provider:      obelisk.CIRunnerProviderBuildkite,
+		Enabled:       true,
+		BuildkiteTags: DefaultBuildkiteTags(),
+	}}
+	creds := CredentialsFile{Runners: map[string]RunnerSecrets{"bk": {BuildkiteToken: "tok"}}}
+	if err := mgr.Reconcile(context.Background(), spec, creds); err != nil {
+		t.Fatal(err)
+	}
+	workDir := WorkDir(dir, "bk")
+	hooksHost := BuildkiteHooksDir(workDir)
+	foundHooks := false
+	for _, v := range fake.lastVolumes {
+		if v.HostPath == hooksHost && v.ContainerPath == BuildkiteHooksContainerPath {
+			foundHooks = true
+		}
+	}
+	if !foundHooks {
+		t.Fatalf("expected hooks mount from %s, volumes=%v", hooksHost, fake.lastVolumes)
 	}
 }
 

@@ -37,3 +37,9 @@ func HostArchLabel() string {
 		return "amd64"
 	}
 }
+
+// DefaultBuildkiteTags returns agent tags for a new Buildkite runner when none are set.
+// docker=true matches the mounted Docker socket so pipeline steps requiring Docker can schedule.
+func DefaultBuildkiteTags() []string {
+	return []string{"obelisk", "queue=default", "docker=true", HostArchLabel()}
+}

@@ -36,12 +36,13 @@ export function CIRunnerSnippets({ runner }: { runner: CIRunner }) {
       </div>
     );
   }
-  const tags = (runner.buildkite_tags ?? ["obelisk"]).join(" ");
+  const defaultTags = ["obelisk", "queue=default", "docker=true"];
+  const tags = (runner.buildkite_tags?.length ? runner.buildkite_tags : defaultTags).join(" ");
   const yaml = `agents:\n  queue: default\ntags:\n  - "${tags.replace(/ /g, '"\n  - "')}"`;
   return (
     <div className="space-y-2">
       <p className="text-[11px] text-muted-foreground">Agent tags: {tags}</p>
-      <pre className="rounded-lg bg-muted/60 p-3 text-[11px]">{`tags: [${(runner.buildkite_tags ?? ["obelisk"]).map((t) => `"${t}"`).join(", ")}]`}</pre>
+      <pre className="rounded-lg bg-muted/60 p-3 text-[11px]">{`tags: [${(runner.buildkite_tags?.length ? runner.buildkite_tags : defaultTags).map((t) => `"${t}"`).join(", ")}]`}</pre>
       <Button type="button" size="sm" variant="outline" onClick={() => copy(yaml)}>
         Copy pipeline tags
       </Button>

@@ -148,6 +148,10 @@ func (m *Manager) ensureRunner(ctx context.Context, runner obelisk.CIRunner, sec
 		if strings.TrimSpace(sec.BuildkiteToken) == "" {
 			return fmt.Errorf("buildkite agent token required (authentication required)")
 		}
+		hooksDir := BuildkiteHooksDir(workDir)
+		if err := os.MkdirAll(hooksDir, 0o755); err != nil {
+			return err
+		}
 	case obelisk.CIRunnerProviderGitHub:
 		if strings.TrimSpace(sec.GitHubURL) == "" {
 			return fmt.Errorf("github_url required in credentials")
@@ -214,6 +218,7 @@ func (m *Manager) ensureRunner(ctx context.Context, runner obelisk.CIRunner, sec
 		}
 		volumes = []deployments.VolumeMount{
 			{HostPath: workDir, ContainerPath: "/var/lib/buildkite-agent"},
+			{HostPath: BuildkiteHooksDir(workDir), ContainerPath: BuildkiteHooksContainerPath},
 			{HostPath: dockerSocketHostPath, ContainerPath: dockerSocketHostPath},
 		}
 	}
