@@ -2,10 +2,34 @@ package cirunners
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/hsoni92/obelisk/pkg/obelisk"
 )
+
+func TestBuildEnvBuildkiteTags(t *testing.T) {
+	runner := obelisk.CIRunner{
+		ID:            "bk",
+		Provider:      obelisk.CIRunnerProviderBuildkite,
+		BuildkiteTags: DefaultBuildkiteTags(),
+	}
+	sec := RunnerSecrets{BuildkiteToken: "tok"}
+	env, err := BuildEnv(context.Background(), runner, sec, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tags string
+	for _, e := range env {
+		if strings.HasPrefix(e, "BUILDKITE_AGENT_TAGS=") {
+			tags = e
+		}
+	}
+	want := "BUILDKITE_AGENT_TAGS=obelisk,queue=default,docker=true," + HostArchLabel()
+	if tags != want {
+		t.Fatalf("tags env %q, want %q", tags, want)
+	}
+}
 
 func TestBuildEnvVaultEnv(t *testing.T) {
 	runner := obelisk.CIRunner{

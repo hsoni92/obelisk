@@ -334,7 +334,7 @@ func (s *Server) handlePostCIRunner(w http.ResponseWriter, r *http.Request) {
 		req.CIRunner.Tags = []string{"obelisk", "docker", cirunners.HostArchLabel()}
 	}
 	if len(req.BuildkiteTags) == 0 && req.Provider == obelisk.CIRunnerProviderBuildkite {
-		req.CIRunner.BuildkiteTags = []string{"obelisk", cirunners.HostArchLabel()}
+		req.CIRunner.BuildkiteTags = cirunners.DefaultBuildkiteTags()
 	}
 	spec.CIRunners = append(spec.CIRunners, req.CIRunner)
 

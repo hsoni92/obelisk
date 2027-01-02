@@ -140,7 +140,7 @@ ci_runners:
   - id: bk-agent
     provider: buildkite
     enabled: true
-    buildkite_tags: [obelisk, queue=default]
+    buildkite_tags: [obelisk, queue=default, docker=true]
     resources:
       memory_mb: 4096
       cpus: 2
@@ -160,11 +160,12 @@ ci_runners:
 | --- | --- | --- |
 | **GitHub** | e.g. `ghcr.io/actions/actions-runner` or maintained `myoung34/github-runner` with documented tag pin | `RUNNER_TOKEN` / `config.sh` flow; labels from spec |
 | **GitLab** | `gitlab/gitlab-runner:<pin>` | `gitlab-runner register` non-interactive once; `config.toml` on volume |
-| **Buildkite** | `buildkite/agent:<pin>` | `BUILDKITE_AGENT_TOKEN`; hook dir optional empty v1 |
+| **Buildkite** | `buildkite/agent:<pin>` | `BUILDKITE_AGENT_TOKEN`; default tags include `queue=default` and `docker=true`; host `hooks/` → `/buildkite/hooks` |
 
 All mounts:
 
-* `/var/lib/obelisk/ci-runners/<id>/work` → runner workdir (credentials persist)
+* `/var/lib/obelisk/ci-runners/<id>/` → provider workdir (GitHub `/runner`, GitLab `/etc/gitlab-runner`, Buildkite `/var/lib/buildkite-agent`)
+* Buildkite only: `.../hooks/` → `/buildkite/hooks` (operator-managed hook scripts)
 * `/var/run/docker.sock` → `/var/run/docker.sock` (read-write)
 
 ### GitHub token convenience (D3)

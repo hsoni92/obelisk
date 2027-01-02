@@ -35,14 +35,26 @@ runs-on: [self-hosted, obelisk, linux, arm64]
 
 ### Buildkite
 
-- **Agent token** from agent registration
-- **Tags** for pipeline `agents` blocks
+- **Agent token** from your cluster or agent registration settings.
+- **Tags** for pipeline `agents` / `tags` blocks. When you leave tags empty in the UI or API, Obelisk registers **`obelisk`**, **`queue=default`**, **`docker=true`**, plus the host architecture (`arm64` / `amd64`). That matches the mounted Docker socket so steps that need Docker (for example `docker: true` in Buildkite) can schedule on the runner.
+- **Hooks** (optional): place executable hook scripts on the host at  
+  `/var/lib/obelisk/ci-runners/<runner_id>/hooks/`  
+  (same path under `OBELISK_LIB_DIR` if set). They are bind-mounted to `/buildkite/hooks` in the official `buildkite/agent` image and survive container recreates (tag changes, token rotation, config updates).
+- **Image**: Obelisk pins a specific `buildkite/agent` release (currently v4.x per [version support policy](https://buildkite.com/docs/agent/version-support-policy)). The stock image does **not** include Node, pnpm, or custom tooling. Run UI/tooling builds inside a job Docker image in the pipeline, or maintain a custom agent image (future: optional `image` on the runner spec). After an Obelisk upgrade bumps the pin, the reconciler recreates the runner container on the next apply.
+
+### Private GitHub over HTTPS
+
+For clones that need `GITHUB_TOKEN` or similar, add an **`environment`** (or **`pre-checkout`**) hook under the hooks directory above. Obelisk does not ship repo-specific hooks; follow your pipeline’s documented hook layout (`chmod +x` on the host).
 
 ## Persistence
 
-- Agent state: `/var/lib/obelisk/ci-runners/<runner_id>/`
+- Agent state: `/var/lib/obelisk/ci-runners/<runner_id>/` (Buildkite agent data under that tree; hooks in `hooks/`).
 - Docker socket is mounted for job containers (`/var/run/docker.sock`).
 - CI agents execute **arbitrary code** from your CI platform; use a dedicated peer for untrusted repos when possible.
+
+## CLI / config on appliances
+
+The controller reads the live config under `/var/lib/obelisk/obelisk.yaml` when present (blueprint sync). `obelisk ci runners` uses the same resolution via `config.ResolvePath()` when that file exists. Prefer **Admin UI or API** to change runners; hand-editing yaml alone may not recreate containers until the reconciler applies the new spec.
 
 ## Blueprint
 

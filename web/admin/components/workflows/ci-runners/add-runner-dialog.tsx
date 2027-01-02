@@ -37,7 +37,7 @@ export function AddCIRunnerDialog(props: {
   const [buildkiteToken, setBuildkiteToken] = useState("");
   const [labels, setLabels] = useState("self-hosted, obelisk, linux");
   const [tags, setTags] = useState("obelisk, docker");
-  const [bkTags, setBkTags] = useState("obelisk");
+  const [bkTags, setBkTags] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -98,7 +98,10 @@ export function AddCIRunnerDialog(props: {
       body.tags = tags.split(",").map((s) => s.trim()).filter(Boolean);
     }
     if (provider === "buildkite") {
-      body.buildkite_tags = bkTags.split(",").map((s) => s.trim()).filter(Boolean);
+      const parsed = bkTags.split(",").map((s) => s.trim()).filter(Boolean);
+      if (parsed.length > 0) {
+        body.buildkite_tags = parsed;
+      }
     }
 
     setSubmitting(true);
@@ -245,7 +248,12 @@ export function AddCIRunnerDialog(props: {
               </div>
               <div className="space-y-2">
                 <Label>Tags</Label>
-                <Input value={bkTags} onChange={(e) => setBkTags(e.target.value)} className="h-9 text-[13px]" />
+                <Input
+                  value={bkTags}
+                  onChange={(e) => setBkTags(e.target.value)}
+                  placeholder="obelisk, queue=default, docker=true (defaults if empty)"
+                  className="h-9 text-[13px]"
+                />
               </div>
             </>
           ) : null}

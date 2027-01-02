@@ -10,7 +10,8 @@ import (
 const (
 	imageGitHubRunner   = "myoung34/github-runner:ubuntu-22.04"
 	imageGitLabRunner   = "gitlab/gitlab-runner:v17.6.1"
-	imageBuildkiteAgent = "buildkite/agent:3.62.0"
+	// v3.115 and earlier are unsupported as of 2027-01-01; see Buildkite agent version support policy.
+	imageBuildkiteAgent = "buildkite/agent:4.25.0"
 	dockerSocketHostPath = "/var/run/docker.sock"
 )
 
@@ -36,4 +37,10 @@ func HostArchLabel() string {
 	default:
 		return "amd64"
 	}
+}
+
+// DefaultBuildkiteTags returns agent tags for a new Buildkite runner when none are set.
+// docker=true matches the mounted Docker socket so pipeline steps requiring Docker can schedule.
+func DefaultBuildkiteTags() []string {
+	return []string{"obelisk", "queue=default", "docker=true", HostArchLabel()}
 }
