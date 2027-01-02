@@ -31,3 +31,4 @@ Index of specification documents for obelisk. Add a row when a design is approve
 | [secrets_vault_concepts_brief.md](./secrets_vault_concepts_brief.md) | Ideation | Standalone vault: encrypted SQLite, `vault.snap.enc` in appliance repo, blueprint passphrase |
 | [security_hardening.md](./security_hardening.md) | Proposed | Optional native VPS security stack (CrowdSec, AIDE, Lynis, Trivy, UFW/nftables, updates) + `web/admin` Security page |
 | [machine_naming_and_blueprint_reclaim.md](./machine_naming_and_blueprint_reclaim.md) | Proposed | Human-readable `machine.name` across gateway peers + safe existing-blueprint reclaim with Git lease & fencing epoch |
+| [ci_runners_concepts_brief.md](./ci_runners_concepts_brief.md) | Proposed | Workflows: GitHub/GitLab/Buildkite self-hosted agents; per-machine blueprint; peer placement from gateway |

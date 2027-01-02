@@ -150,6 +150,7 @@ func normalize(spec *obelisk.Spec) {
 	obelisk.NormalizeBlueprint(spec)
 	obelisk.NormalizeDeployment(spec)
 	obelisk.NormalizePeerGateway(spec)
+	obelisk.NormalizeWorkflows(spec)
 	spec.Projects = obelisk.NormalizeProjects(spec.Projects)
 }
 
@@ -198,6 +199,9 @@ func Validate(spec *obelisk.Spec) error {
 		if label, conflict := obelisk.ReservedHostPortConflict(port); conflict {
 			return fmt.Errorf("exposure port %d (%s) is reserved; Obelisk never binds host 80/443", port, label)
 		}
+	}
+	if err := obelisk.ValidateCIRunners(*spec); err != nil {
+		return err
 	}
 	return obelisk.ValidateBackupPolicy(*spec)
 }

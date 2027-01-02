@@ -158,6 +158,7 @@ func main() {
 	})
 	srv := &http.Server{Addr: *addr, Handler: api.Handler()}
 	go api.RunDeploymentReaper(ctx)
+	go api.RunCIRunnerReconciler(ctx, *reconcileEvery)
 	gwSrv := &http.Server{Addr: *gatewayAddr, Handler: gw.Handler()}
 	mailSrv := &http.Server{Addr: *mailGatewayAddr, Handler: mgw.Handler()}
 	mcpSrv := &http.Server{Addr: *mcpGatewayAddr, Handler: mcpgw.Handler()}

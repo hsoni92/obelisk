@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/hsoni92/obelisk/internal/backup"
+	"github.com/hsoni92/obelisk/internal/cirunners"
 	"github.com/hsoni92/obelisk/internal/mail"
 	"github.com/hsoni92/obelisk/internal/mcpgateway"
 	"github.com/hsoni92/obelisk/internal/openrouter"
@@ -61,6 +62,15 @@ func CollectSecrets(configPath string, spec obelisk.Spec) (Secrets, error) {
 		}
 		sec.MCP = raw
 	}
+	if c, ok, err := cirunners.LoadCredentials(configPath); err != nil {
+		return Secrets{}, err
+	} else if ok {
+		raw, err := json.Marshal(c)
+		if err != nil {
+			return Secrets{}, err
+		}
+		sec.CI = raw
+	}
 	return sec, nil
 }
 
@@ -110,6 +120,15 @@ func WriteSidecars(configPath string, sec Secrets) error {
 			return err
 		}
 		if err := mcpgateway.SaveCredentials(configPath, m); err != nil {
+			return err
+		}
+	}
+	if len(sec.CI) > 0 {
+		var c cirunners.CredentialsFile
+		if err := json.Unmarshal(sec.CI, &c); err != nil {
+			return err
+		}
+		if err := cirunners.SaveCredentials(configPath, c); err != nil {
 			return err
 		}
 	}
