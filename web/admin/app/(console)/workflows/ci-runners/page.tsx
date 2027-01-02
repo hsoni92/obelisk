@@ -23,6 +23,9 @@ import { toast } from "@/lib/toast";
 
 export default function CIRunnersPage() {
   const [feature, setFeature] = useState<CIRunnersFeature | null>(null);
+  const [featureLoading, setFeatureLoading] = useState(true);
+  const [featureError, setFeatureError] = useState<string | null>(null);
+  const [toggling, setToggling] = useState(false);
   const [runners, setRunners] = useState<CIRunner[]>([]);
   const [peers, setPeers] = useState<{ id: string; name?: string; admitted?: boolean }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -30,49 +33,71 @@ export default function CIRunnersPage() {
   const [selected, setSelected] = useState<CIRunner | null>(null);
 
   const load = useCallback(async () => {
-    try {
-      const [fRes, rRes, pRes] = await Promise.all([
-        fetch("/api/v1/workflows/ci-runners"),
-        fetch("/api/v1/ci-runners"),
-        fetch("/api/v1/peers"),
-      ]);
-      if (fRes.ok) setFeature(await fRes.json());
-      if (rRes.ok) {
-        const data = await rRes.json();
-        setRunners(data.runners ?? []);
+    const featureTask = (async () => {
+      try {
+        const fRes = await fetch("/api/v1/workflows/ci-runners");
+        if (fRes.ok) {
+          setFeature(await fRes.json());
+          setFeatureError(null);
+        } else {
+          const msg = `HTTP ${fRes.status}`;
+          setFeatureError(msg);
+          toast.error("Failed to load CI runner status", msg);
+        }
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "Network error";
+        setFeatureError(msg);
+        toast.error("Failed to load CI runner status", msg);
+      } finally {
+        setFeatureLoading(false);
       }
-      if (pRes.ok) {
-        const data = await pRes.json().catch(() => ({}));
-        const list = Array.isArray(data.peers) ? data.peers : [];
-        const mapped = list
-          .filter((p: { id?: string; admitted?: boolean }) => p.id && p.admitted !== false)
-          .map(
-            (p: {
-              id: string;
-              machine_id?: string;
-              identity?: { machine_name?: string; hostname?: string };
-              admitted?: boolean;
-            }) => ({
-              id: p.id,
-              name: formatPeerLabel({
+    })();
+
+    const detailsTask = (async () => {
+      try {
+        const [rRes, pRes] = await Promise.all([
+          fetch("/api/v1/ci-runners"),
+          fetch("/api/v1/peers"),
+        ]);
+        if (rRes.ok) {
+          const data = await rRes.json();
+          setRunners(data.runners ?? []);
+        }
+        if (pRes.ok) {
+          const data = await pRes.json().catch(() => ({}));
+          const list = Array.isArray(data.peers) ? data.peers : [];
+          const mapped = list
+            .filter((p: { id?: string; admitted?: boolean }) => p.id && p.admitted !== false)
+            .map(
+              (p: {
+                id: string;
+                machine_id?: string;
+                identity?: { machine_name?: string; hostname?: string };
+                admitted?: boolean;
+              }) => ({
                 id: p.id,
-                machine_id: p.machine_id,
-                machine_name: p.identity?.machine_name,
+                name: formatPeerLabel({
+                  id: p.id,
+                  machine_id: p.machine_id,
+                  machine_name: p.identity?.machine_name,
+                }),
+                admitted: p.admitted,
               }),
-              admitted: p.admitted,
-            }),
-          )
-          .sort((a: { id: string; name: string }, b: { id: string; name: string }) => {
-            const cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
-            return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
-          });
-        setPeers(mapped);
+            )
+            .sort((a: { id: string; name: string }, b: { id: string; name: string }) => {
+              const cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+              return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
+            });
+          setPeers(mapped);
+        }
+      } catch (e) {
+        toast.error("Failed to load CI runners", e instanceof Error ? e.message : undefined);
+      } finally {
+        setLoading(false);
       }
-    } catch (e) {
-      toast.error("Failed to load CI runners", e instanceof Error ? e.message : undefined);
-    } finally {
-      setLoading(false);
-    }
+    })();
+
+    await Promise.all([featureTask, detailsTask]);
   }, []);
 
   useEffect(() => {
@@ -82,17 +107,23 @@ export default function CIRunnersPage() {
   }, [load]);
 
   const toggleFeature = async (enabled: boolean) => {
-    const res = await fetch("/api/v1/workflows/ci-runners", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled }),
-    });
-    if (!res.ok) {
-      toast.error("Could not update CI runners");
-      return;
+    setToggling(true);
+    try {
+      const res = await fetch("/api/v1/workflows/ci-runners", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      if (!res.ok) {
+        toast.error("Could not update CI runners");
+        return;
+      }
+      setFeature(await res.json());
+      setFeatureError(null);
+      await load();
+    } finally {
+      setToggling(false);
     }
-    setFeature(await res.json());
-    await load();
   };
 
   const deleteRunner = async (r: CIRunner) => {
@@ -123,11 +154,22 @@ export default function CIRunnersPage() {
             id="ci-feature"
             checked={feature?.enabled ?? false}
             onCheckedChange={toggleFeature}
-            disabled={loading || feature === null}
+            disabled={featureLoading || feature === null || toggling}
           />
         </div>
 
-        {!feature?.enabled ? (
+        {feature === null && featureError ? (
+          <div className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+            <span>Unable to load CI Runners status ({featureError}).</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
+        ) : featureLoading ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" /> Loading…
+          </div>
+        ) : !feature?.enabled ? (
           <p className="text-sm text-muted-foreground">Turn on CI Runners to add GitHub, GitLab, or Buildkite agents.</p>
         ) : loading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
