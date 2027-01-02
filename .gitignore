@@ -104,4 +104,4 @@ lerna-debug.log*
 # EGM scratch artifacts (before approval)
 .dev/docs
 concepts_brief.md
-design_draft.md
+design_draft.md.relynt/
